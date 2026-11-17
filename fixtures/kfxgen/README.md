@@ -329,6 +329,31 @@ passes, its `blocks/` two records, and it has `inline/NNN.pass1.json.gz`; every 
 `resolver/` is the first resolver built for each file; the dump stops if any later one (the second
 pass's, `_footnote_keys`') gives other values, so it holds for every pass.
 
+## Moving to a new kfxgen commit
+
+1. Read what changed: `git log` and `git diff` between the old `KFXGEN_COMMIT` and the new
+   commit, in the kfxgen checkout (read only).
+2. Record again with `tools/ref/kfxgen_models.sh`, `KFXGEN` set to the checkout: the plain run,
+   `--cascade` and `--convert`, then `--corpus gutenberg/*.epub` with `DECKLE_KFXGEN_CORPUS_OUT=gutenberg/models` for the nine Gutenberg books. One conversion at
+   a time, on these sources only.
+3. Run `cargo test -p deckle-kfxgen` and the corpus (`--release -- --ignored`). Each book whose
+   recorded output changed names what the port must change.
+4. Port the changes, then update `DIVERGENCES.md` where a difference from kfxgen opened or closed.
+
+Two checks before the new commit counts as ported; the recorded books do not cover either:
+
+- **Text patterns.** For each function in the diff that uses a regex, `str.lower`, `casefold`,
+  `isdigit`, `strip` or `\w`, `\d`, `\s`, `\b`, run the Python function and the port on: a
+  dotless and a dotted i (U+0131, U+0130), the Kelvin sign (U+212A), a final sigma, non-ASCII
+  digits (U+0663, U+FF13), U+00A0, U+2028, U+001C to U+001F, a zero-width joiner, and an
+  underscore inside a number. Python's patterns and Rust's treat these differently, and one of
+  them dropped a chapter in kfxgen (a length written `1ın`).
+- **Every raise.** For each `raise`, and each call that can raise (`int()`, `float()`, a dict
+  lookup by a key from the book), added or changed in the diff: find one input that reaches
+  it, run it in Python, and add it to the port's tests with what kfxgen then does (the file
+  is dropped, the element resolves to nothing, or the book fails).
+  `inputs_kfxgen_raises_on_are_raised` in `crates/deckle-kfxgen/src/convert/inline_style.rs` holds the cases so far.
+
 ## Phase 1 timings
 
 `cargo run --release -p deckle-kfxgen --example from_model -- gutenberg/models/<book> out.kfx`
