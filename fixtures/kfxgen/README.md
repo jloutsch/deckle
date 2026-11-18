@@ -328,7 +328,7 @@ The manifest is Calibre's after its transforms: the book's stylesheets are gone,
 | `unreadable_values` | 23 | 206 KB | values kfxgen `ad38ec8` could not read, as calibre passes them on: `1ın`, `1.2.3%` attributes, 400-digit numbers, a 308-digit `rgb()` percentage |
 | `deep_nesting` | 3 | 213 KB | 201 levels of `<div>` with wrappers kfxgen keeps beside them, and 300, of which calibre's tree keeps 256 (the `<html>` counted) |
 
-1,509 KB in all (1,508,976 bytes), with `ua_rules.json` (19 KB).
+1,509 KB in all (1,508,976 bytes), with `ua_rules.json` (19 KB); kept under 1.55 MB.
 
 ## convert/
 

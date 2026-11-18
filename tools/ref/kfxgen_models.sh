@@ -209,7 +209,7 @@ calibre_book() {
 # committed sources that between them hold lists, tables, pictures, notes, vertical and
 # right-to-left text, an embedded font, and every data-kfxgen-* mark kfxgen's plugin makes
 # before the flattener (link colours, horizontal blocks, toc and front matter classes).
-# Kept under 1.51 MB.
+# Kept under 1.55 MB.
 CASCADE_BUILT="css_quirks package_quirks no_toc fake_margins malformed comments_in_tree"
 CASCADE_BUILT="$CASCADE_BUILT refused_selector"
 CASCADE_SOURCES="$CASCADE_BUILT lists notes vertical rtl fonts directions frames navigation"
