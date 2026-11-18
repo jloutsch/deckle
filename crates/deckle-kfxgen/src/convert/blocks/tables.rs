@@ -46,7 +46,9 @@ use crate::convert::href::key_doc;
 use crate::convert::inline::{
     epub_switch_branch, keyword, own_anchor_ids, subtree_anchor_ids, text_of, words,
 };
-use crate::convert::inline_style::{Flags, Segment, make_anchor_mark, normalize_runs_with_anchors};
+use crate::convert::inline_style::{
+    Flags, Segment, make_anchor_mark, normalize_runs_with_anchors, without_negative_opening_margin,
+};
 use crate::convert::resolver::Resolved;
 use crate::convert::{ItemError, Raised};
 use crate::dom::{Dom, NodeId};
@@ -1431,8 +1433,9 @@ impl Walker<'_, '_, '_, '_> {
     ) -> Result<Vec<(PyValue, PyValue)>, ItemError> {
         let dom = self.dom;
         let segments = self.w.inline(cell)?;
-        let (text, spans, marks) = normalize_runs_with_anchors(&segments);
+        let (text, mut spans, marks) = normalize_runs_with_anchors(&segments);
         drop(segments);
+        without_negative_opening_margin(&mut spans)?;
         let mut ids: Vec<String> = own_anchor_ids(dom, cell).map(str::to_owned).collect();
         ids.extend(marks.iter().map(|(id, _)| id.clone()));
         let ids = dedupe(ids);

@@ -13,7 +13,7 @@ use regex::Captures;
 use super::chapters::Block;
 use super::chunks::{ASCII_SPACE, ChapterNow, Chunk, LinkOpen, Marker, Node, space_to_write};
 use super::images::{self, IMG_TOKEN, Images, Picture, Place};
-use super::inline::{Anchors, Flag, Span};
+use super::inline::{Anchors, Flag, Span, without_negative_opening_margin};
 use super::inline_picture_entries::InlinePicture;
 use super::py;
 
@@ -159,6 +159,8 @@ pub(crate) fn cut_after_picture_lines(block: &Block) -> Option<Vec<Block>> {
             if let Some(style) = &mut piece.style {
                 style.indent = None;
             }
+            // Nor a negative margin opening its line (#781), in a list item too.
+            without_negative_opening_margin(&mut piece.spans);
         }
         if hi.is_some() {
             piece.margin_below = 0.0; // the paragraph goes on (#553)

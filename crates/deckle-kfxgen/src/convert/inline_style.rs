@@ -11,6 +11,7 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
+use super::block_style::length_percent;
 use crate::generate::py;
 use crate::generate::typography::luminance;
 use crate::pyvalue::PyValue;
@@ -410,6 +411,157 @@ pub fn make_mono_flag(families: &[String]) -> Flag {
 /// ("size", size), in CSS px as the resolver gives it, a float (#241).
 pub fn make_size_flag(size: PyValue) -> Flag {
     pair(SIZE_FLAG, size)
+}
+
+/// A span's own left and right margin (#781): `(flag, (mag, unit))` on the first and the
+/// last of its runs, the value `parse_css_length`'s (a px still in px).
+pub const MARGIN_LEFT_FLAG: &str = "run-margin-left";
+pub const MARGIN_RIGHT_FLAG: &str = "run-margin-right";
+
+/// `css_run_margin`: a span's declared `margin-left`/`margin-right` as (mag, unit), or None
+/// for none, auto or zero; a negative one kept.
+pub fn css_run_margin(value: &str) -> Result<Option<(String, &'static str)>, Raised> {
+    parse_css_length(value, true)
+}
+
+/// A (mag, unit) value as the model holds it, or None for anything else.
+pub fn length_of(v: &PyValue) -> Option<(&str, &str)> {
+    match v.as_list()? {
+        [PyValue::Str(mag), PyValue::Str(unit)] => Some((mag, unit)),
+        _ => None,
+    }
+}
+
+fn length_py(mag: &str, unit: &str) -> PyValue {
+    PyValue::Tuple(vec![text(mag), text(unit)])
+}
+
+/// A run margin's own `(mag, unit)`, owned.
+fn margin_of(flags: &Flags, kind: &str) -> Option<(String, String)> {
+    let (mag, unit) = length_of(flags.value(kind)?)?;
+    Some((mag.to_owned(), unit.to_owned()))
+}
+
+/// `float(mag)` of a run margin: every one is `parse_css_length`'s or a sum of them, which
+/// `float()` reads (inf and nan too).
+fn magnitude(mag: &str) -> Result<f64, Raised> {
+    py::py_float(mag).ok_or(Raised {
+        exception: "ValueError",
+        note: "float() of a run margin's magnitude",
+    })
+}
+
+/// `f"{x:.4f}".rstrip("0").rstrip(".")`.
+fn sum_text(x: f64) -> String {
+    let s = if x.is_nan() {
+        "nan".to_owned()
+    } else {
+        format!("{x:.4}")
+    };
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// `with_run_margin(flags, kind, value)`: a margin of `kind` added; one already there in the
+/// same unit is summed (nested spans), in another unit the inner one's kept.
+pub fn with_run_margin(flags: &mut Flags, kind: &str, mag: &str, unit: &str) -> Result<(), Raised> {
+    let Some((have, have_unit)) = margin_of(flags, kind) else {
+        flags.insert(pair(kind, length_py(mag, unit)));
+        return Ok(());
+    };
+    if have_unit != unit {
+        return Ok(());
+    }
+    let total = sum_text(magnitude(&have)? + magnitude(mag)?);
+    let old = pair(kind, length_py(&have, &have_unit));
+    flags.retain(|f| *f != old);
+    flags.insert(pair(kind, length_py(&total, unit)));
+    Ok(())
+}
+
+/// `_length_sum(a, b)`: two lengths in `a`'s unit added, or None for zero.
+fn length_sum((a, unit): (&str, &str), b: &str) -> Result<PyValue, Raised> {
+    let total = magnitude(a)? + magnitude(b)?;
+    Ok(if total == 0.0 {
+        PyValue::None
+    } else {
+        length_py(&sum_text(total), unit)
+    })
+}
+
+/// `_without_opening_margin`: the run at `i` without its left margin, gone when that was
+/// its only flag.
+fn without_opening_margin(spans: &mut Vec<Span>, i: usize, (mag, unit): (&str, &str)) {
+    let margin = pair(MARGIN_LEFT_FLAG, length_py(mag, unit));
+    spans[i].flags.retain(|f| *f != margin);
+    if spans[i].flags.is_empty() {
+        spans.remove(i);
+    }
+}
+
+/// `without_negative_opening_margin(spans)`: no negative left margin on the run opening the
+/// text, which would pull the line past its column (a cell's start, a paragraph's own-size
+/// span).
+pub fn without_negative_opening_margin(spans: &mut Vec<Span>) -> Result<(), Raised> {
+    let Some(i) = spans.iter().position(|s| s.start == 0) else {
+        return Ok(());
+    };
+    let Some((mag, unit)) = margin_of(&spans[i].flags, MARGIN_LEFT_FLAG) else {
+        return Ok(());
+    };
+    // NaN is not >= 0: it goes too.
+    if magnitude(&mag)? >= 0.0 {
+        return Ok(());
+    }
+    without_opening_margin(spans, i, (&mag, &unit));
+    Ok(())
+}
+
+/// `span_margin_as_indent(spans, indent, margin_left)`: the indent with a left margin on the
+/// paragraph's very first run moved into it (added to its own, in the same unit only). A
+/// negative one is held within the paragraph's own left margin, as a hanging indent is
+/// (#465), and never kept as a run; nor is one on a run of its own size moved.
+pub fn span_margin_as_indent(
+    spans: &mut Vec<Span>,
+    indent: &PyValue,
+    margin_left: &PyValue,
+) -> Result<PyValue, Raised> {
+    let unchanged = Ok(indent.clone());
+    let Some(i) = spans.iter().position(|s| s.start == 0) else {
+        return unchanged;
+    };
+    let Some((mag, unit)) = margin_of(&spans[i].flags, MARGIN_LEFT_FLAG) else {
+        return unchanged;
+    };
+    let own_size = spans[i].flags.value(SIZE_FLAG).is_some();
+    let indent_len = length_of(indent);
+    let other_unit = indent_len.is_some_and(|(_, u)| u != unit);
+    let sum = || length_sum((&mag, &unit), indent_len.map_or("0", |(m, _)| m));
+    if magnitude(&mag)? >= 0.0 {
+        if own_size || other_unit {
+            return unchanged;
+        }
+        without_opening_margin(spans, i, (&mag, &unit));
+        return sum();
+    }
+    without_opening_margin(spans, i, (&mag, &unit));
+    if own_size {
+        return unchanged;
+    }
+    let percent = |l: Option<(&str, &str)>| Ok::<_, Raised>(length_percent(l)?.unwrap_or(0.0));
+    let total = percent(indent_len)? + percent(Some((&mag, &unit)))?;
+    let room = percent(length_of(margin_left))?;
+    if total >= 0.0 || -total <= room {
+        if other_unit {
+            return unchanged;
+        }
+        return sum();
+    }
+    // Past the margin: held at it, as #465 holds a hanging indent.
+    if room <= 0.0 {
+        return Ok(PyValue::None);
+    }
+    // A room other than 0 is a margin's.
+    Ok(length_of(margin_left).map_or(PyValue::None, |(m, u)| length_py(&format!("-{m}"), u)))
 }
 
 /// The characters `normalize_runs_with_anchors` has kept so far.
@@ -1413,6 +1565,297 @@ mod tests {
         assert_eq!(css_typography(|k| css.get(k)), Err(UNIT_I));
         let css = dict(vec![("color", s("rgba(0,0,0,.)"))]);
         assert_eq!(css_typography(|k| css.get(k)), Err(COLOUR_NUMBER));
+    }
+
+    /// `css_run_margin` on the characters Python's patterns and Rust's treat apart, against
+    /// kfxgen 3641f3d's and ad38ec8's `parse_css_length` (Python 3.15).
+    #[test]
+    fn run_margins_read_as_kfxgen_reads_them() {
+        let none = [
+            "2\u{212a}em",
+            "2em\u{3c2}",
+            "\u{663}em",
+            "\u{ff13}em",
+            "1\u{200d}em",
+            "1_0em",
+            "-1_0em",
+            "1e2em",
+            "auto",
+            "0em",
+            "-0px",
+            " 2 em",
+            "5.em",
+            "",
+        ];
+        for value in none {
+            assert_eq!(css_run_margin(value), Ok(None), "{value:?}");
+        }
+        for (value, mag, unit) in [
+            ("2EM", "2", "$308"),
+            ("-0.5Rem", "-0.5", "$505"),
+            ("+3%", "+3", "$314"),
+            ("2em ", "2", "$308"),
+            ("-.5em", "-.5", "$308"),
+        ] {
+            assert_eq!(
+                css_run_margin(value),
+                Ok(Some((mag.to_owned(), unit))),
+                "{value:?}"
+            );
+        }
+        // kfxgen 3641f3d reads these as no length (b6d1fa5: `_LENGTH_RE` is ASCII, its unit
+        // no longer a KeyError); the port reads them as ad38ec8 did until that commit is
+        // ported.
+        for (value, mag) in [
+            ("\u{a0}1em\u{a0}", "1"),
+            ("\u{2028}1em\u{2028}", "1"),
+            ("\u{1c}1em\u{1f}", "1"),
+            ("\u{1d}-1em\u{1e}", "-1"),
+        ] {
+            assert_eq!(
+                css_run_margin(value),
+                Ok(Some((mag.to_owned(), "$308"))),
+                "{value:?}"
+            );
+        }
+        assert_eq!(css_run_margin("1\u{131}n"), Err(UNIT_I));
+        assert_eq!(css_run_margin("1\u{130}n"), Err(UNIT_I));
+    }
+
+    fn margin_flag(mag: &str) -> Flag {
+        pair(MARGIN_LEFT_FLAG, length_py(mag, "$308"))
+    }
+
+    fn em(mag: &str) -> PyValue {
+        length_py(mag, "$308")
+    }
+
+    /// A run of `flags` opening the text, then a bold one.
+    fn opening(flags: &[Flag]) -> Vec<Span> {
+        vec![
+            Span {
+                start: 0,
+                len: 3,
+                flags: flags.iter().cloned().collect(),
+            },
+            Span {
+                start: 3,
+                len: 2,
+                flags: [Flag::Str(FLAG_BOLD.into())].into_iter().collect(),
+            },
+        ]
+    }
+
+    /// `with_run_margin` and `_length_sum` against kfxgen 3641f3d's: summed in one unit,
+    /// written with at most four decimals, zero kept on the run but no indent.
+    #[test]
+    fn nested_margins_sum_as_kfxgen_sums_them() {
+        for (a, b, run, sum) in [
+            ("1", "2", "3", em("3")),
+            ("1", "-1", "0", PyValue::None),
+            ("-0.00001", "0", "-0", em("-0")),
+            ("0.33333", "0.33333", "0.6667", em("0.6667")),
+            ("1e308", "1e308", "inf", em("inf")),
+            ("2.5", "0.25", "2.75", em("2.75")),
+        ] {
+            let mut flags: Flags = [margin_flag(a)].into_iter().collect();
+            with_run_margin(&mut flags, MARGIN_LEFT_FLAG, b, "$308").unwrap();
+            assert_eq!(flags, [margin_flag(run)].into_iter().collect(), "{a} {b}");
+            assert_eq!(length_sum((a, "$308"), b), Ok(sum), "{a} {b}");
+        }
+        // In another unit, the inner one's is kept.
+        let mut flags: Flags = [margin_flag("1")].into_iter().collect();
+        with_run_margin(&mut flags, MARGIN_LEFT_FLAG, "20", "$319").unwrap();
+        assert_eq!(flags, [margin_flag("1")].into_iter().collect());
+    }
+
+    /// `span_margin_as_indent` against kfxgen 3641f3d's: kfxgen's own QA cases (J01-J03,
+    /// G06, G07), each way it keeps the run, and margins a sum made infinite or NaN.
+    #[test]
+    fn an_opening_margin_is_the_indent_as_in_kfxgen() {
+        let size = pair(SIZE_FLAG, PyValue::Float(32.0));
+        let pct = length_py("10", "$314");
+        // (case, run's margin, its other flags, indent, margin-left, indent after, the run
+        // kept with its margin, the run kept at all)
+        let cases = [
+            (
+                "positive",
+                "2",
+                None,
+                PyValue::None,
+                PyValue::None,
+                em("2"),
+                false,
+                false,
+            ),
+            (
+                "added",
+                "2",
+                None,
+                em("1"),
+                PyValue::None,
+                em("3"),
+                false,
+                false,
+            ),
+            (
+                "other unit",
+                "2",
+                None,
+                length_py("5", "$314"),
+                PyValue::None,
+                length_py("5", "$314"),
+                true,
+                true,
+            ),
+            (
+                "own size",
+                "2",
+                Some(&size),
+                PyValue::None,
+                PyValue::None,
+                PyValue::None,
+                true,
+                true,
+            ),
+            (
+                "J01",
+                "-1",
+                None,
+                em("1"),
+                em("3"),
+                PyValue::None,
+                false,
+                false,
+            ),
+            ("J02", "-1", None, em("-1"), em("3"), em("-2"), false, false),
+            (
+                "J03",
+                "-2",
+                None,
+                em("0.5"),
+                em("3"),
+                em("-1.5"),
+                false,
+                false,
+            ),
+            ("G06", "-1", None, em("-1"), em("1"), em("-1"), false, false),
+            (
+                "G07",
+                "-3",
+                None,
+                PyValue::None,
+                PyValue::None,
+                PyValue::None,
+                false,
+                false,
+            ),
+            (
+                "held",
+                "-3",
+                None,
+                PyValue::None,
+                em("1"),
+                em("-1"),
+                false,
+                false,
+            ),
+            (
+                "negative own size",
+                "-1",
+                Some(&size),
+                PyValue::None,
+                em("4"),
+                PyValue::None,
+                false,
+                true,
+            ),
+            (
+                "other unit within",
+                "-1",
+                None,
+                length_py("1", "$318"),
+                em("4"),
+                length_py("1", "$318"),
+                false,
+                false,
+            ),
+            (
+                "in a % margin",
+                "-1",
+                None,
+                PyValue::None,
+                pct.clone(),
+                em("-1"),
+                false,
+                false,
+            ),
+            (
+                "nan",
+                "nan",
+                None,
+                PyValue::None,
+                em("1"),
+                em("-1"),
+                false,
+                false,
+            ),
+            (
+                "inf",
+                "inf",
+                None,
+                PyValue::None,
+                PyValue::None,
+                em("inf"),
+                false,
+                false,
+            ),
+            (
+                "-inf",
+                "-inf",
+                None,
+                PyValue::None,
+                em("2"),
+                em("-2"),
+                false,
+                false,
+            ),
+        ];
+        for (case, mag, other, indent, margin_left, want, kept, run) in cases {
+            let mut flags = vec![margin_flag(mag)];
+            flags.extend(other.cloned());
+            let mut spans = opening(&flags);
+            let got = span_margin_as_indent(&mut spans, &indent, &margin_left).unwrap();
+            assert_eq!(got, want, "{case}");
+            assert_eq!(spans.len(), if run { 2 } else { 1 }, "{case}");
+            assert_eq!(
+                spans[0].flags.value(MARGIN_LEFT_FLAG).is_some(),
+                kept,
+                "{case}"
+            );
+        }
+        // No run opening the text: nothing moves.
+        let mut spans = opening(&[margin_flag("2")]);
+        spans[0].start = 1;
+        assert_eq!(
+            span_margin_as_indent(&mut spans, &PyValue::None, &PyValue::None),
+            Ok(PyValue::None)
+        );
+        assert!(spans[0].flags.value(MARGIN_LEFT_FLAG).is_some());
+    }
+
+    /// `without_negative_opening_margin` against kfxgen 3641f3d's.
+    #[test]
+    fn a_negative_opening_margin_goes_as_in_kfxgen() {
+        for (mag, kept) in [("-1", false), ("1", true), ("nan", false)] {
+            let mut spans = opening(&[margin_flag(mag)]);
+            without_negative_opening_margin(&mut spans).unwrap();
+            assert_eq!(spans.len(), if kept { 2 } else { 1 }, "{mag}");
+        }
+        let mut spans = opening(&[margin_flag("-1")]);
+        spans[0].start = 2;
+        without_negative_opening_margin(&mut spans).unwrap();
+        assert_eq!(spans.len(), 2);
     }
 
     #[test]

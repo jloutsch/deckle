@@ -4,7 +4,8 @@
 //! `_white_space_flags`, `_css_emphasis`, `_is_link_flag`, `_near_black`, `_last_shown`,
 //! `_text_before`, `_is_all_its_link_shows`, `_draws_as_block`, `_turned_parts`,
 //! `_ruby_parts`, `_own_anchor_ids`, `_subtree_anchor_ids`, `_epub_types`, `_is_non_rendered`,
-//! `_is_hidden` and `_epub_switch_branch`. The segments go to `normalize_runs_with_anchors`.
+//! `_is_hidden` and `_epub_switch_branch`; and `_with_span_margins` (kfxgen `6b1512e`). The
+//! segments go to `normalize_runs_with_anchors`.
 //!
 //! The model is the contract: segments, their flags and the serials of rubies, tate-chu-yoko,
 //! turned text and directions are kfxgen's, in its order.
@@ -31,11 +32,11 @@ use super::inline_style::{
     BASELINE_SHIFT, BIDI_FLAG, COLOUR_FLAG, FLAG_BOLD, FLAG_ITALIC, FLAG_NOT_BOLD, FLAG_NOT_ITALIC,
     FLAG_PRE, FLAG_PRE_LINE, FLAG_STRIKE, FLAG_SUB, FLAG_SUPER, FLAG_TEXT_BOTTOM, FLAG_TEXT_TOP,
     FLAG_UNDERLINE, Flag, Flags, HARD_BREAK, LANG_FLAG, LINE_START, LINK_COLOUR_FLAG, LINK_FLAG,
-    MONO_FLAG, NOTEREF_FLAG, Raised, SHIFT_FLAGS, SIZE_FLAG, SPACING_NORMAL, Segment,
-    TYPOGRAPHY_FLAGS, css_font_size, css_link_colour, css_typography, is_monospace,
-    make_anchor_mark, make_bidi_flag, make_link_flag, make_mono_flag, make_ruby_flag,
-    make_size_flag, make_tcy_flag, make_turn_flag, nested_shift, normalize_runs_with_anchors,
-    parse_vertical_align,
+    MARGIN_LEFT_FLAG, MARGIN_RIGHT_FLAG, MONO_FLAG, NOTEREF_FLAG, Raised, SHIFT_FLAGS, SIZE_FLAG,
+    SPACING_NORMAL, Segment, TYPOGRAPHY_FLAGS, css_font_size, css_link_colour, css_run_margin,
+    css_typography, is_monospace, make_anchor_mark, make_bidi_flag, make_link_flag, make_mono_flag,
+    make_ruby_flag, make_size_flag, make_tcy_flag, make_turn_flag, nested_shift,
+    normalize_runs_with_anchors, parse_vertical_align, with_run_margin,
 };
 use super::pictures::{
     DATA_URI, SVG_IMAGE_SIZE, img_float, img_inline_extras, img_size_hint, img_token, is_data_uri,
@@ -47,6 +48,7 @@ use super::{Error, ItemError};
 use crate::book::File;
 use crate::css;
 use crate::dom::{Dom, NodeId};
+use crate::generate::images::IMG_TOKEN;
 use crate::generate::py;
 use crate::pyvalue::PyValue;
 
@@ -451,6 +453,26 @@ fn whole_baseline_dropped(parts: &mut [Segment], depth: usize) {
     }
 }
 
+/// An inline element's own left and right margin (#781), or what reading them raised.
+type Margins = Result<[Option<(String, &'static str)>; 2], Raised>;
+
+/// What `_with_span_margins` reads from an inline element's `css`: none in vertical text or
+/// on a floated element (whose margin places the float). What `css_run_margin` raises is kept
+/// for the end of the element's walk, where kfxgen raises it.
+fn run_margins(css: Option<&Resolved>) -> Result<Margins, ItemError> {
+    let Some(css) = css else {
+        return Ok(Ok([None, None]));
+    };
+    if text_of(css.get("writing-mode")?).starts_with("vertical")
+        || matches!(keyword(Some(css), "float")?.as_str(), "left" | "right")
+    {
+        return Ok(Ok([None, None]));
+    }
+    let left = css_run_margin(&text_of(css.get("margin-left")?));
+    let right = css_run_margin(&text_of(css.get("margin-right")?));
+    Ok(left.and_then(|l| Ok([l, right?])))
+}
+
 /// `_css_emphasis(css)`, None without a resolved style. kfxgen raises where
 /// `css_typography` or `css_link_colour` does.
 fn css_emphasis(css: Option<&Resolved>) -> Result<Option<Emphasis>, ItemError> {
@@ -557,6 +579,9 @@ struct Job {
     /// Drawn as a block; a table cell inside the block.
     line: bool,
     cell: bool,
+    /// Its own left and right margin, for its first and last runs (#781), or what reading
+    /// them raised, which kfxgen raises once the element is walked.
+    margins: Margins,
 }
 
 /// What a child is walked with: `_walk_inline`'s arguments from its parent.
@@ -728,6 +753,35 @@ impl<'a, 's> Walk<'a, 's> {
 
     fn mark(id: &str) -> Segment {
         make_anchor_mark(id)
+    }
+
+    /// `_with_span_margins(parts, css)`: the element's left margin on its first part with
+    /// words and its right margin on its last (a picture's token is none), each once however
+    /// many runs it is split into. Each margin added is charged as the copy it is.
+    fn with_span_margins(
+        &self,
+        parts: &mut [Segment],
+        [left, right]: [Option<(String, &'static str)>; 2],
+    ) -> Result<(), ItemError> {
+        let worded = |s: &Segment| !py::strip(&s.text).is_empty() && !IMG_TOKEN.is_match(&s.text);
+        for (kind, value, last) in [
+            (MARGIN_LEFT_FLAG, left, false),
+            (MARGIN_RIGHT_FLAG, right, true),
+        ] {
+            let Some((mag, unit)) = value else {
+                continue;
+            };
+            let at = if last {
+                parts.iter().rposition(worded)
+            } else {
+                parts.iter().position(worded)
+            };
+            if let Some(i) = at {
+                self.resolver.charge(mag.len())?;
+                with_run_margin(&mut parts[i].flags, kind, &mag, unit)?;
+            }
+        }
+        Ok(())
     }
 
     fn line_start() -> Segment {
@@ -1087,6 +1141,7 @@ impl<'a, 's> Walk<'a, 's> {
             after: After::Nothing,
             line: false,
             cell: false,
+            margins: Ok([None, None]),
         };
         if let Some((ids, default)) = epub_switch_branch(dom, n) {
             for id in &ids {
@@ -1157,6 +1212,10 @@ impl<'a, 's> Walk<'a, 's> {
                 job.kind = Kind::Tcy { text: tcy, worded };
                 return Ok(Some(job));
             }
+        }
+        // Read where kfxgen's walk goes on past a ruby, an equation and a tate-chu-yoko.
+        if !at.root && !job.line && !is_cell(local) {
+            job.margins = run_margins(own_css.as_ref())?;
         }
         let turn = if self.unturned[n.index()] {
             None
@@ -1501,6 +1560,8 @@ impl<'a, 's> Walk<'a, 's> {
                     let shifts = job.cur.iter().filter(|f| is_shift(f)).count();
                     whole_baseline_dropped(&mut bufs[out][job.start..], shifts);
                 }
+                let margins = std::mem::replace(&mut job.margins, Ok([None, None]))?;
+                self.with_span_margins(&mut bufs[out][job.start..], margins)?;
                 // Close a cell with a boundary so the next one cannot fuse onto it (#128).
                 if job.cell {
                     bufs[out].push(Self::space());

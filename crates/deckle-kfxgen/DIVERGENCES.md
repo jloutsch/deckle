@@ -38,13 +38,15 @@ Deckle's fixture tools replay every model inside `page_width`, as `convert` woul
 
 ## Block lengths deckle-kfx's decimal can't hold
 
-A paragraph's indent and side margins come from the model as text, `(magnitude, unit)`, and
+A paragraph's indent and side margins, and a run's own margins (#781, `run-margin-left` and
+`run-margin-right`), come from the model as text, `(magnitude, unit)`, and
 kfxgen writes the magnitude as `IonDecimal(magnitude)` (`build_fragment_157`,
 `native_generator.py:3640`), any length of coefficient and exponent. deckle-kfx's Ion decimal
 holds an i128 coefficient (38 digits) and an i32 exponent. A magnitude past those, such as 40
 digits or `1.5e-2147483648`, is a `GenerateError::Model` naming the length, where kfxgen writes
 a book. No CSS length reaches them. "inf" and "NaN" are model errors too, but there kfxgen
-raises as well (`abs()` of a str when it serializes them).
+raises as well (`abs()` of a str when it serializes them): a run's margin is "inf" when two
+nested spans' margins of 308 digits are summed.
 
 ## A box's width and float of another type
 
@@ -149,6 +151,17 @@ None and `text` an ARGB int (`converter.py:2653`). The port reads exactly that; 
 is a `GenerateError::Model` naming the runs, where kfxgen writes a value of another type as
 that Ion type or raises measuring it against the page. A run carrying two link colours is
 `GenerateError::Unsupported`: kfxgen would take the first in set order.
+
+## Run margins of another shape
+
+The converter writes a span's own margins as `("run-margin-left" | "run-margin-right", (mag,
+unit))`, a pair of strings (`with_run_margin`, `inline_style.py:679` at kfxgen 3641f3d). The
+port reads exactly that, the magnitude one deckle-kfx's decimal holds (above); anything else
+is a `GenerateError::Model` naming the runs, where kfxgen raises on most values it can't
+unpack or write. A run carrying two margins on one side, which no converter makes, is
+`GenerateError::Unsupported`: kfxgen would take the first in set order. Smallest input: a
+model whose run's flags are `{("run-margin-left", ("1", "$308")), ("run-margin-left", ("2",
+"$308"))}`.
 
 ## Contents entries of another shape
 

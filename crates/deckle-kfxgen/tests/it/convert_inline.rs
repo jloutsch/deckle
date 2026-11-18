@@ -1103,3 +1103,91 @@ fn what_kfxgen_raises_on_in_pictures_and_initials_is_raised() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A span's own margins (#781) where the recorded `span_margins` doesn't go: parts with no
+/// words (no-break spaces, a line break, a picture) passed over to the first and last with
+/// words, a zero-width joiner counted as a word, a floated span's left alone, nested spans in
+/// one unit summed past a float to "inf" (the generator refuses it, as kfxgen's raises), and a
+/// cell's own margin left to the cell, here one inside a paragraph. Expected values from reading kfxgen 3641f3d's
+/// `_with_span_margins` (`str.strip()` and `IMG_TOKEN_RE.search` checked in Python 3.15 on
+/// these characters); not run through its `_walk_inline` (no lxml here).
+#[test]
+fn span_margins_go_on_the_first_and_last_words() {
+    let big = "9".repeat(308);
+    let got = walk_page_readable(
+        &format!(
+            "<p>a <span class=\"m\"><span>\u{a0}</span><br/>b c<br/></span> d</p>\
+             <p>a <span class=\"m\">\u{200d}<b>x</b><img src=\"q.png\"/></span></p>\
+             <p>a <span class=\"fl\">12</span> b</p>\
+             <p>a <span style=\"margin-left: {big}em\"><span style=\"margin-left: {big}em\">\
+             x</span></span></p>\
+             <p>x<td class=\"m\">y</td></p>"
+        ),
+        ".m { margin-left: 2em; margin-right: 20px } \
+         .fl { float: left; margin-left: -2.5em; margin-right: 1em }",
+    );
+    let left = "run-margin-left=(2,$308)";
+    let right = "run-margin-right=(20,$319)";
+    let want: Vec<Vec<String>> = vec![
+        vec![
+            "a |".into(),
+            "\u{a0}|".into(),
+            "\u{2028}|".into(),
+            format!("b c|{left} {right}"),
+            "\u{2028}|".into(),
+            " d|".into(),
+        ],
+        vec![
+            "a |".into(),
+            format!("\u{200d}|{left}"),
+            format!("x|bold {right}"),
+            "<IMG^OEBPS/q.png^<|".into(),
+        ],
+        vec!["a |".into(), "12|".into(), " b|".into()],
+        vec!["a |".into(), "x|run-margin-left=(inf,$308)".into()],
+        vec!["x|".into(), " |".into(), "y|".into(), " |".into()],
+        vec!["y|".into()],
+    ];
+    let want: Vec<Result<Vec<String>, String>> = want.into_iter().map(Ok).collect();
+    assert_eq!(got, want);
+}
+
+/// Each span with a margin looks through its parts for its first and last with words, as
+/// kfxgen does: parts × depth in all, as in kfxgen.
+/// Nested as deep as a book may nest, round 50,000 ids before the words and 50,000 line breaks
+/// after. (At 200,000 each, a release build took 3.1 s, 2.8 s of it with no margins.)
+#[test]
+fn span_margins_as_deep_as_a_book_may_nest_cost() {
+    const MANY: usize = 50_000;
+    let (mut dom, body) = empty_page();
+    let p = dom.append_child(body, "p");
+    let mut n = p;
+    for _ in 0..deckle_limits::MAX_DEPTH - 3 {
+        n = dom.append_child(n, "span");
+        dom.set_attr(n, "class", Some("m"));
+    }
+    let mut last = n;
+    for i in 0..MANY {
+        last = dom.append_child(n, "a");
+        dom.set_attr(last, "id", Some(&format!("i{i}")));
+    }
+    dom.set_tail(last, "x");
+    for _ in 0..MANY {
+        dom.append_child(n, "br");
+    }
+    let file = file_of(dom, ".m { margin-left: 1em; margin-right: 1px }");
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let start = Instant::now();
+    let segs = Walk::new(&file, &resolver, &mut serials)
+        .inline(first(&file, "p"))
+        .unwrap();
+    let took = start.elapsed();
+    assert!(took < COST_LIMIT, "{took:?}");
+    let x = segs.iter().find(|s| s.text == "x").unwrap();
+    let PyValue::Set(flags) = x.flags.to_py() else {
+        unreachable!()
+    };
+    assert_eq!(flags.len(), 2, "{flags:?}");
+}

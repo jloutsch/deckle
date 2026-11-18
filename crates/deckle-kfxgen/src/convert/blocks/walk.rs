@@ -33,6 +33,7 @@ use crate::convert::inline::{
 };
 use crate::convert::inline_style::{
     FLAG_PRE, Flag, Flags, Segment, make_anchor_mark, normalize_runs_with_anchors,
+    span_margin_as_indent, without_negative_opening_margin,
 };
 use crate::convert::pictures::{
     DATA_URI, SVG_IMAGE_SIZE, css_background_image, displays_as_block, img_size_hint, img_token,
@@ -672,6 +673,25 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
                     );
                 }
             }
+        }
+        // A left margin opening the paragraph is its indent (#781); a negative one is no run at
+        // a list item's or cell's start either, but a list item keeps its run.
+        match &mut bstyle {
+            PyValue::Dict(style)
+                if !self.tables.leaf_cells.contains(&elem)
+                    && !matches!(local, "li" | "tr" | "td" | "th") =>
+            {
+                let none = PyValue::None;
+                let field = |k: &str| style.iter().find(|(key, _)| key.as_str() == Some(k));
+                let indent = span_margin_as_indent(
+                    &mut spans,
+                    field("indent").map_or(&none, |(_, v)| v),
+                    field("margin_left").map_or(&none, |(_, v)| v),
+                )?;
+                dict_set(style, "indent", indent);
+            }
+            _ if local != "li" => without_negative_opening_margin(&mut spans)?,
+            _ => {}
         }
         // A `<math>` display equation never gets here: the inline walk refuses it.
         let bstyle = self

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use deckle_kfx::fragment::Fragment;
 use deckle_kfx::ion::{Struct, Value};
 
-use super::block_styles::{Length, Sizes, number};
+use super::block_styles::{Length, Sizes, number, read_length};
 use super::fonts::FontTable;
 use super::notes::Popups;
 use super::styles::{Style157, StyleArgs, Styles};
@@ -71,6 +71,10 @@ pub(crate) enum Flag {
     /// `make_turn_flag` (#247, b067638): text set the other way from its line, on the one
     /// placeholder character it takes.
     Turn(Box<Turned>),
+    /// `MARGIN_LEFT_FLAG`, `MARGIN_RIGHT_FLAG` (#781): a span's own margin on its first and
+    /// last run, as the model gives it (a px still in px).
+    MarginLeft(Length),
+    MarginRight(Length),
 }
 
 /// `make_turn_flag`'s `(serial, mode, text, spans)`: `horizontal` for horizontal-tb text in
@@ -208,10 +212,56 @@ fn flag_of(f: &PyValue, at: &str) -> Result<Flag, GenerateError> {
             (Some(kind @ ("small-caps" | "transform" | "spacing" | "colour")), v) => {
                 read_typography_flag(kind, v, &format!("{at}.spans"))?
             }
+            (Some(kind @ ("run-margin-left" | "run-margin-right")), v) => {
+                // kfxgen can't write a px past a float once made pt (Decimal("inf")).
+                let margin = read_length(v)
+                    .filter(|l| py::checked_decimal(&run_margin_length(l).0).is_some())
+                    .ok_or_else(|| {
+                        model_err(format!(
+                            "{at}.spans: a run's margin, (a decimal kfxgen can write, unit)"
+                        ))
+                    })?;
+                if kind == "run-margin-left" {
+                    Flag::MarginLeft(margin)
+                } else {
+                    Flag::MarginRight(margin)
+                }
+            }
             _ => return Err(Unsupported("a span flag")),
         },
         _ => return Err(Unsupported("a span flag")),
     })
+}
+
+/// `run_margin_length` (#781): the length a run's margin writes, a px as 0.45pt.
+fn run_margin_length((mag, unit): &Length) -> Length {
+    if unit == "$319" {
+        let pt = py::py_float(mag).map_or(f64::NAN, |x| x * 0.45);
+        return (py::format_g(pt, 4), "$318".to_owned());
+    }
+    (mag.clone(), unit.clone())
+}
+
+/// `without_negative_opening_margin(spans)` (#781): no negative left margin on the run
+/// opening a piece after a cut, which would pull its line past the column.
+pub(crate) fn without_negative_opening_margin(spans: &mut Vec<Span>) {
+    let Some(i) = spans.iter().position(|s| s.start == 0) else {
+        return;
+    };
+    let Some(margin) = spans[i].flags.iter().find_map(|f| match f {
+        Flag::MarginLeft(l) => Some(l.clone()),
+        _ => None,
+    }) else {
+        return;
+    };
+    // Read when loaded: Python's float() takes it.
+    if py::py_float(&margin.0).is_some_and(|x| x >= 0.0) {
+        return;
+    }
+    spans[i].flags.remove(&Flag::MarginLeft(margin));
+    if spans[i].flags.is_empty() {
+        spans.remove(i);
+    }
 }
 
 /// `make_math_flag`'s `("math", ...)`.
@@ -286,6 +336,11 @@ pub(crate) fn read_spans(v: Option<&PyValue>, at: &str) -> Result<Vec<Span>, Gen
         }
         if count(|f| matches!(f, Flag::LinkColour(..))) > 1 {
             return Err(Unsupported("a run of two link colours"));
+        }
+        if count(|f| matches!(f, Flag::MarginLeft(_))) > 1
+            || count(|f| matches!(f, Flag::MarginRight(_))) > 1
+        {
+            return Err(Unsupported("a run of two margins on one side"));
         }
         if count(|f| matches!(f, Flag::Size(_))) > 1 || count(|f| matches!(f, Flag::Mono(_))) > 1 {
             return Err(Unsupported("a run of two sizes or two monospace families"));
@@ -635,6 +690,9 @@ fn emphasis_style(
     style.typography = Typography::of_flags(flags);
     for f in flags {
         match f {
+            // A span's own margins (#781).
+            Flag::MarginLeft(l) => style.margin_left = Some(run_margin_length(l)),
+            Flag::MarginRight(l) => style.margin_right = Some(run_margin_length(l)),
             Flag::LinkColour(link, _) if link_found => style.link_colour = *link,
             // A link whose target isn't found is written as text: its colour as the
             // text's (QA on #732, P732b).

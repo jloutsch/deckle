@@ -68,9 +68,10 @@ pub fn compute_block_style(css: &Resolved) -> Result<PyValue, StyleError> {
         // A hanging indent within its left margin, as Previewer writes it (#465): one past it
         // is clamped to it. With no margin it would pull the first line off the page.
         let hang = parse_css_length(text_indent, true)?;
-        if let (Some(hang_pct), Some(margin_pct)) =
-            (length_percent(&hang)?, length_percent(&margin_left)?)
-        {
+        if let (Some(hang_pct), Some(margin_pct)) = (
+            length_percent(borrowed(&hang))?,
+            length_percent(borrowed(&margin_left))?,
+        ) {
             indent = if -hang_pct <= margin_pct {
                 hang
             } else {
@@ -149,6 +150,10 @@ pub(super) fn align_keyword(raw: &str) -> Option<&'static str> {
     ALIGN.into_iter().find(|&a| a == raw)
 }
 
+fn borrowed<'a>(length: &'a Option<(String, &'static str)>) -> Option<(&'a str, &'a str)> {
+    length.as_ref().map(|(m, u)| (m.as_str(), *u))
+}
+
 /// `css.get(key) or ""` for a value the resolver gives as a str or None.
 fn text(v: Option<&PyValue>) -> &str {
     match v {
@@ -158,12 +163,12 @@ fn text(v: Option<&PyValue>) -> &str {
 }
 
 /// `_length_percent`: a parsed length as the % Previewer writes it, or None.
-fn length_percent(length: &Option<(String, &'static str)>) -> Result<Option<f64>, Raised> {
+pub(super) fn length_percent(length: Option<(&str, &str)>) -> Result<Option<f64>, Raised> {
     let Some((mag, unit)) = length else {
         return Ok(None);
     };
     let em = em_percent();
-    let per = match *unit {
+    let per = match unit {
         "$308" | "$505" => em,
         "$318" => em / 12.0,
         "$319" => 0.45 * em / 12.0,
