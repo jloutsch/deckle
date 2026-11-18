@@ -1065,6 +1065,74 @@ fn a_png_padded_after_its_end_is_not_decoded() {
     assert!(allocated < 8 << 20, "{allocated} bytes");
 }
 
+/// The zlib stream of `n` zero bytes, `n` a multiple of 1 MiB: a mebibyte compressed once, its
+/// blocks not final and ending on a byte, repeated; then an empty final block and the Adler-32.
+fn zeros_zlib(n: usize) -> Vec<u8> {
+    let mut c = flate2::Compress::new(flate2::Compression::best(), false);
+    let mut mib = Vec::with_capacity(64 << 10);
+    (c.compress_vec(&vec![0; 1 << 20], &mut mib, flate2::FlushCompress::Sync)).unwrap();
+    assert_eq!(c.total_in(), 1 << 20);
+    let mut z = vec![0x78, 0xDA];
+    for _ in 0..n >> 20 {
+        z.extend(&mib);
+    }
+    z.extend([0x03, 0x00]);
+    z.extend(((((n % 65_521) as u32) << 16) | 1).to_be_bytes());
+    z
+}
+
+#[test]
+fn a_png_profile_inflating_to_1_gib_is_not_inflated() {
+    // An iCCP chunk of about 1 MB whose profile inflates to 1 GiB, on a clear pixel (drawn onto
+    // white) and on an opaque one; and one inflating to 1 MiB on an opaque pixel, kept byte for
+    // byte. The profile is never read, so none of them allocates it.
+    let ihdr = |kind: u8| {
+        [
+            &1u32.to_be_bytes()[..],
+            &1u32.to_be_bytes(),
+            &[8, kind, 0, 0, 0],
+        ]
+        .concat()
+    };
+    let profile = |n| [&b"p\0\0"[..], &zeros_zlib(n)].concat();
+    let (big, small) = (profile(1 << 30), profile(1 << 20));
+    let mut inflated = Vec::new();
+    let mut z = flate2::read::ZlibDecoder::new(&small[3..]);
+    std::io::Read::read_to_end(&mut z, &mut inflated).unwrap();
+    assert!(inflated.len() == 1 << 20 && inflated.iter().all(|&b| b == 0));
+    let png = |kind: u8, profile: &[u8], row: &[u8]| {
+        png_of(&[
+            (b"IHDR", &ihdr(kind)),
+            (b"iCCP", profile),
+            (b"IDAT", &idat(&[row])),
+            (b"IEND", b""),
+        ])
+    };
+    let clear = png(6, &big, &[0, 0, 0, 0]);
+    let opaque = png(2, &big, &[9, 9, 9]);
+    let kept = png(2, &small, &[9, 9, 9]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = book_of(
+        dir.path(),
+        None,
+        &[
+            ("clear.png", &clear),
+            ("opaque.png", &opaque),
+            ("kept.png", &kept),
+        ],
+    );
+    let book = read_book(&path).unwrap();
+    let (got, allocated) =
+        allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
+    let got = got.unwrap().images;
+    assert!(allocated < 32 << 20, "{allocated} bytes");
+    let white = image::load_from_memory(&got["clear.png"]).unwrap();
+    assert_eq!(white.color(), image::ColorType::Rgb8);
+    assert_eq!(white.to_rgb8().into_raw(), [255, 255, 255]);
+    assert!(image::load_from_memory(&got["opaque.png"]).is_ok());
+    assert_eq!(got["kept.png"], kept);
+}
+
 /// A `side` × `side` grey picture of 1 bit a pixel, its bits noise, with a tRNS making the 1s
 /// (white) clear when `clear`: drawn onto white, the same picture.
 fn one_bit_noise(side: u32, clear: bool) -> Vec<u8> {

@@ -27,10 +27,12 @@
 //! (every decode: a CMYK JPEG, and a PNG with an alpha channel or a tRNS, is decoded twice). It
 //! keeps `image`'s allocation limit (512 MiB), less 8 bytes a pixel for a JPEG, whose decoder
 //! allocates coefficient planes outside it. A PNG whose file is too short to hold the rows its
-//! header states is left out before it is decoded. A picture that does not decode is left out
-//! with a warning, as kfxgen leaves out one Qt can't read. Pictures are read, converted and
-//! dropped one at a time; only the results are kept.
+//! header states is left out before it is decoded; its compressed iCCP, zTXt and iTXt chunks are
+//! taken out of the copy that is decoded ([`png_for_decoding`]). A picture that does not decode
+//! is left out with a warning, as kfxgen leaves out one Qt can't read. Pictures are read,
+//! converted and dropped one at a time; only the results are kept.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::Path;
@@ -283,6 +285,8 @@ impl Pictures {
     /// the book's decodes past [`MAX_BOOK_IMAGE_PIXELS`], or one that needs more than `image`'s
     /// allocation limit, refuses the book.
     fn decode(&mut self, data: &[u8], href: &str) -> Result<Option<DynamicImage>, Error> {
+        let stripped = png_for_decoding(data);
+        let data: &[u8] = &stripped;
         let reader = || {
             ImageReader::new(Cursor::new(data))
                 .with_guessed_format()
@@ -646,6 +650,44 @@ fn png_cannot_hold(data: &[u8], pixels: u64) -> bool {
 fn png_palette_unreadable(data: &[u8]) -> bool {
     data.get(25) == Some(&3)
         && png_chunk_heads(data).any(|(kind, n, _)| kind == b"PLTE" && n % 3 != 0)
+}
+
+/// The PNG to decode: `data` without its whole iCCP, zTXt and iTXt chunks, whose compressed
+/// bodies a decoder inflates on reading the header (a profile of about 1 MB can inflate to 1 GiB,
+/// outside every picture limit). Nothing the port writes reads them, and the pixels do not
+/// depend on them; the bytes kept in the book are `data`'s. Anything else (a chunk running past
+/// the end, what follows IEND, a file that is not a PNG) is passed on as it is. Linear in the
+/// file; the copy, when one is made, is no larger than it.
+fn png_for_decoding(data: &[u8]) -> Cow<'_, [u8]> {
+    if !data.starts_with(PNG_SIG) {
+        return Cow::Borrowed(data);
+    }
+    let mut out: Option<Vec<u8>> = None;
+    // `data[copied..i]` is to be copied when a later chunk is dropped.
+    let (mut copied, mut i) = (0, PNG_SIG.len());
+    while let Some(head) = data.get(i..i.saturating_add(8)) {
+        let n = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let kind = &head[4..8];
+        let Some(end) = (i.checked_add(12))
+            .and_then(|e| e.checked_add(n))
+            .filter(|&e| kind != b"IEND" && e <= data.len())
+        else {
+            break;
+        };
+        if matches!(kind, b"iCCP" | b"zTXt" | b"iTXt") {
+            let out = out.get_or_insert_with(|| Vec::with_capacity(data.len()));
+            out.extend_from_slice(&data[copied..i]);
+            copied = end;
+        }
+        i = end;
+    }
+    match out {
+        None => Cow::Borrowed(data),
+        Some(mut out) => {
+            out.extend_from_slice(&data[copied..]);
+            Cow::Owned(out)
+        }
+    }
 }
 
 /// Each chunk's kind, stated length and the part of its body the file holds, to IEND or the end
@@ -1131,6 +1173,41 @@ mod tests {
         // Nothing after IEND is read.
         let after = [&with(3, &[9; 3])[..], &with(3, &[9; 4])[8..]].concat();
         assert!(!png_palette_unreadable(&after));
+    }
+
+    #[test]
+    fn compressed_extras_are_taken_out_of_what_is_decoded() {
+        let ihdr: &[u8] = &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0];
+        let plain = png_of(&[(b"IHDR", ihdr), (b"IDAT", b"rows"), (b"IEND", b"")]);
+        assert!(matches!(png_for_decoding(&plain), Cow::Borrowed(_)));
+        let full = png_of(&[
+            (b"IHDR", ihdr),
+            (b"iCCP", b"p\0\0zz"),
+            (b"tEXt", b"k\0v"),
+            (b"zTXt", b"k\0\0zz"),
+            (b"IDAT", b"rows"),
+            (b"iTXt", b"k\0\0\0\0\0zz"),
+            (b"IEND", b""),
+        ]);
+        let kept = png_of(&[
+            (b"IHDR", ihdr),
+            (b"tEXt", b"k\0v"),
+            (b"IDAT", b"rows"),
+            (b"IEND", b""),
+        ]);
+        assert_eq!(*png_for_decoding(&full), kept);
+        // What follows IEND, and a chunk running past the end, are passed on as they are.
+        let after = [&full[..], b"\0\0\0\x02iCCPzz"].concat();
+        assert_eq!(
+            *png_for_decoding(&after),
+            [&kept[..], b"\0\0\0\x02iCCPzz"].concat()
+        );
+        // Cut 4 bytes into the iTXt's CRC: the iTXt (20 bytes whole) is kept, cut.
+        let cut = &full[..full.len() - 12 - 4];
+        let want = [&kept[..kept.len() - 12], &cut[cut.len() - 16..]].concat();
+        assert_eq!(*png_for_decoding(cut), want);
+        // Not a PNG: as it is.
+        assert!(matches!(png_for_decoding(b"GIF89a"), Cow::Borrowed(_)));
     }
 
     #[test]
