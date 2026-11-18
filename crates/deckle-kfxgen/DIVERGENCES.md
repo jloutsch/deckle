@@ -928,19 +928,23 @@ crate.
 
 - A picture kfxgen re-encodes (a GIF made a PNG, a CMYK JPEG made RGB, a picture over 1,920 px
   or 1 MiB) has kfxgen's format and size, not its bytes: the encoders and the scaling filter
-  differ. A GIF's PNG is RGBA here, a palette PNG in kfxgen; a CMYK JPEG's colours may differ.
+  differ. A GIF's PNG is RGB here, drawn onto white (its clear pixels white, as kfxgen mixes
+  its palette's clear colour with white), a palette PNG in kfxgen; a CMYK JPEG's colours may
+  differ.
   A picture kept as it is keeps the EPUB's bytes in both.
 - A PNG with transparent pixels (an alpha channel, or a tRNS chunk, on a picture that is not a
   palette) is drawn onto white with its pixels, colour type (RGB, or grey for a grey one), bit
   depth (8) and dimensions equal to kfxgen's, but not its bytes. kfxgen's are written by libpng
-  through Qt at zlib level 9, the port's by the `png` crate; matching them would need a deflate
+  through Qt at zlib level 9, the port's by `image`'s encoder; matching them would need a deflate
   that gives zlib's bytes and libpng's choice of row filters. kfxgen's also carry a pHYs chunk
   and the port's do not: it is Qt's default of 3,937 pixels a metre (100 dpi), the same on
   every picture Qt wrote, not a resolution taken from the book (no recorded source PNG has a
   pHYs), and neither generator reads it, so it is left out. The KFX then differs in those
   pictures only (`transparent_pngs` is compared with kfxgen's pictures swapped in). A palette
-  PNG is drawn onto white in its palette, and its bytes are kfxgen's. Smallest input:
-  `transparent_pngs`'s `rgba.png`, 16 × 12.
+  PNG is drawn onto white in its palette, and its bytes are kfxgen's. A drawn picture over
+  1,920 px is fitted from the drawn pixels, which is what kfxgen's fitting decodes from the PNG
+  it writes, without the port writing it whole first. Smallest input: `transparent_pngs`'s
+  `rgba.png`, 16 × 12.
 - A re-encoded PNG with no alpha is the smaller of the PNG and a JPEG at quality 85 in both, but
   the sizes being compared are each encoder's, so the format chosen can differ. kfxgen also
   tries a palette PNG for a palette source, which the port does not. So whether a picture
@@ -951,12 +955,14 @@ crate.
   with a warning in both, but Qt fills in a JPEG cut short and the port may not, and the two
   disagree on other damaged files. A PNG with a chunk after its picture data that runs past
   the end of the file is left out by kfxgen (libpng reads to IEND and fails) and kept here as
-  it is, transparency and all, as its chunks don't parse (recorded on a 4 × 2 palette PNG with
-  a clear colour whose IEND is replaced by a `tEXt` stating 1,000 bytes over 5; not
-  committed). A PNG with an alpha channel cut inside IEND's CRC is likely left out by kfxgen
-  too (worked out from libpng, not run) and is drawn onto white here. A palette one with a
-  clear colour so cut is read in both: kfxgen writes its chunks again, IEND whole
-  (`transparent_pngs`'s `palette_cut.png`).
+  it is, transparency and all, as its chunks don't parse (recorded once on a 4 × 2 palette PNG
+  with a clear colour whose IEND is replaced by a `tEXt` stating 1,000 bytes over 5; that file
+  is `past_end_palette.png` in `damaged_transparent_pngs_are_kept_drawn_or_left_out`). A PNG
+  with an alpha channel cut inside IEND's CRC is likely left out by kfxgen too (worked out
+  from libpng, not run) and is drawn onto white here. A palette one with a clear colour so cut
+  is read in both: kfxgen writes its chunks again, IEND whole (`transparent_pngs`'s
+  `palette_cut.png`). A palette PNG whose PLTE length is not a multiple of 3 is left out
+  before it is decoded, as kfxgen leaves it out (libpng refuses it).
 - A picture whose header states more than 100 megapixels (`deckle_limits::MAX_IMAGE_PIXELS`),
   or that needs more than `image`'s 512 MiB to decode, refuses the book (`Error::TooLarge`)
   before it is decoded. calibre lets Qt allocate up to 1,024 MB for a picture
@@ -964,10 +970,12 @@ crate.
   bytes a pixel and leaves out a larger one (worked out from the code, not run). Smallest
   input: a PNG whose header says 10,001 × 10,000. A GIF counts the larger of its screen and
   its first frame, which `image` decodes at the frame's own size: a GIF of a 1 × 1 screen
-  whose frame says 11,000 × 10,000 is refused too. A PNG within these limits whose header
-  states more pixel bytes than 1,032 for each byte of its file (deflate makes no more) is left
-  out as undecodable before anything is allocated; Qt can't read it either, so kfxgen leaves
-  it out too.
+  whose frame says 11,000 × 10,000 is refused too. A 16-bit PNG also counts the 8-bit copy
+  drawing it onto white makes (3 bytes a pixel) against the 512 MiB, so 16-bit RGBA refuses
+  the book from about 48.8 megapixels (8 + 3 bytes a pixel; 67.1 before), 16-bit RGB from
+  59.7. A PNG within these limits whose header states more pixel bytes than 1,032 for each
+  byte of its IDAT chunks (deflate makes no more) is left out as undecodable before anything is
+  allocated; kfxgen leaves it out too (worked out from libpng, not run).
 - A JPEG over about 48.8 megapixels refuses the book (`Error::TooLarge`) before it is decoded.
   zune-jpeg keeps 2-byte coefficient planes for up to 4 components outside `image`'s 512 MiB
   allocation limit (a progressive JPEG, or a first scan naming fewer components than the
@@ -978,7 +986,8 @@ crate.
   Smallest input: a baseline RGB JPEG of 7,000 × 7,000 (49 megapixels; worked out, not run).
 - The pictures a book decodes may state 10 gigapixels together
   (`deckle_limits::MAX_BOOK_IMAGE_PIXELS`), counted from each header before its decode, every
-  decode counted (a CMYK JPEG, and a PNG with an alpha channel or a tRNS, twice). The picture that passes it refuses the book
+  decode counted: a GIF, a CMYK JPEG, and a PNG with an alpha channel or a tRNS, twice (a PNG
+  drawn onto white and fitted, once). The picture that passes it refuses the book
   (`Error::TooLarge`). kfxgen has no such limit. Smallest input: 101 pictures whose headers
   each say 10,000 × 10,000 (the 101st is refused). A book just under it (100 pictures of
   10,000 × 10,000) took 29 s in a release build for RGB JPEGs and 9.5 s for grey PNGs.

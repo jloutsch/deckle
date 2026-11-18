@@ -321,10 +321,19 @@ impl Pictures {
                 ),
             });
         }
-        if format == Some(ImageFormat::Png) && png_cannot_hold(data, pixels) {
+        if format == Some(ImageFormat::Png)
+            && (png_cannot_hold(data, pixels) || png_palette_unreadable(data))
+        {
             return Ok(None);
         }
         let mut limits = Limits::default();
+        if format == Some(ImageFormat::Png) && data.get(24) == Some(&16) {
+            // A 16-bit picture drawn onto white has its 8-bit copy, 3 bytes a pixel, made while
+            // it is held.
+            limits.max_alloc = limits
+                .max_alloc
+                .map(|m| m.saturating_sub(pixels.saturating_mul(3)));
+        }
         if format == Some(ImageFormat::Jpeg) {
             // zune-jpeg keeps a plane of 2-byte coefficients for each of up to 4 components
             // (a progressive JPEG, or a first scan naming fewer components than the frame)
@@ -357,6 +366,20 @@ impl Pictures {
             self.warn("  GIF to PNG failed (it can't be decoded); skipping the image".to_owned());
             return Ok(None);
         };
+        // A GIF reads as RGBA, its alphas 0 or 255. kfxgen's PNG is a palette whose clear colour
+        // `flatten_transparent` then mixes with white; drawn onto white here, the pixels are the
+        // same, and the RGB PNG is not decoded again to look for transparent pixels.
+        let img = match img {
+            DynamicImage::ImageRgba8(b) => {
+                let (bw, bh) = b.dimensions();
+                // Its length is bw × bh × 3.
+                let Some(rgb) = image::RgbImage::from_raw(bw, bh, draw_8(b.into_raw(), 3)) else {
+                    return Ok(None);
+                };
+                DynamicImage::ImageRgb8(rgb)
+            }
+            img => img,
+        };
         match scale_image(img, w, h, true) {
             Ok((_, png)) => Ok(Some(png)),
             Err(e) => {
@@ -370,7 +393,10 @@ impl Pictures {
     /// bytes for the book, or None when it doesn't decode.
     fn finish(&mut self, data: Vec<u8>, href: &str) -> Result<Option<Vec<u8>>, Error> {
         let data = self.cmyk_to_rgb(data, href)?;
-        let data = self.flatten_transparent(data, href)?;
+        let data = match self.flatten_transparent(data, href)? {
+            Flat::Kept(data) => data,
+            Flat::Fitted(out) => return Ok(Some(out)),
+        };
         if self.embed_original {
             // `_drop_undecodable`.
             return Ok(self.decode(&data, href)?.map(|_| data));
@@ -403,33 +429,49 @@ impl Pictures {
     /// tRNS is decoded and, when a pixel is not opaque, drawn onto white with Qt's arithmetic
     /// ([`onto_white`]) and written again: kfxgen's pixels, colour type and bit depth, the
     /// encoder's bytes. Anything else, or a picture that can't be drawn, is kept as it is.
-    fn flatten_transparent(&mut self, data: Vec<u8>, href: &str) -> Result<Vec<u8>, Error> {
+    ///
+    /// A drawn picture over 1,920 px, originals not embedded, is fitted here and done
+    /// ([`Flat::Fitted`]): `_check_and_optimize` would fit it next from the PNG written here,
+    /// whose pixels are the drawn ones, so it is not written whole and decoded again.
+    fn flatten_transparent(&mut self, data: Vec<u8>, href: &str) -> Result<Flat, Error> {
         if !data.starts_with(PNG_SIG) || data.len() < 26 {
-            return Ok(data);
+            return Ok(Flat::Kept(data));
         }
         let Some(chunks) = png_chunks(&data) else {
-            return Ok(data);
+            return Ok(Flat::Kept(data));
         };
         // The IHDR's colour type when IHDR comes first, as kfxgen reads it.
         let kind = data[25];
         if kind == 3 {
-            return Ok(flatten_palette(&chunks).unwrap_or(data));
+            return Ok(Flat::Kept(flatten_palette(&chunks).unwrap_or(data)));
         }
         if !matches!(kind, 4 | 6) && !chunks.iter().any(|&(k, _)| k == b"tRNS") {
-            return Ok(data);
+            return Ok(Flat::Kept(data));
         }
         let Some(img) = self.decode(&data, href)? else {
             self.warn("  transparent picture kept as it is: it can't be decoded".to_owned());
-            return Ok(data);
+            return Ok(Flat::Kept(data));
         };
         let Some(flat) = onto_white(img) else {
-            return Ok(data);
+            return Ok(Flat::Kept(data));
         };
+        let (w, h) = (flat.width(), flat.height());
+        let fitted = fit_image(w, h, MAX_DIM, MAX_DIM).map(|(fw, fh)| qt_keep_aspect(w, h, fw, fh));
+        // One fitted to no size is written whole, and kept so by `optimize_image`, as in kfxgen.
+        if !self.embed_original && fitted.is_some_and(|(fw, fh)| fw > 0 && fh > 0) {
+            return match re_encode(flat, MAX_DIM, MAX_DIM, true) {
+                Ok(out) => Ok(Flat::Fitted(out)),
+                Err(e) => {
+                    self.warn(format!("  transparent picture kept as it is: {e}"));
+                    Ok(Flat::Kept(data))
+                }
+            };
+        }
         match encode(&flat, true) {
-            Ok(out) => Ok(out),
+            Ok(out) => Ok(Flat::Kept(out)),
             Err(e) => {
                 self.warn(format!("  transparent picture kept as it is: {e}"));
-                Ok(data)
+                Ok(Flat::Kept(data))
             }
         }
     }
@@ -452,29 +494,42 @@ impl Pictures {
         let Some(img) = self.decode(&data, href)? else {
             return Ok(None);
         };
-        let (img, mut out) = match scale_image(img, bw, bh, is_png) {
-            Ok(done) => done,
+        let out = match re_encode(img, bw, bh, is_png) {
+            Ok(out) => out,
             Err(e) => {
                 self.warn(format!("  image optimize failed ({e}); keeping original"));
                 return Ok(Some(data));
             }
         };
-        // A PNG of colour type grey or RGB, with no `tRNS` anywhere in its bytes, as kfxgen
-        // tests it.
-        if is_png
-            && matches!(out.get(25), Some(0 | 2))
-            && !out.windows(4).any(|w| w == b"tRNS")
-            && let Ok(jpeg) = encode(&img, false)
-            && jpeg.len() < out.len()
-        {
-            out = jpeg;
-        }
         // Over the cap, the fitted one even if it grew; re-encoded for its bytes, never larger.
         if out.len() >= data.len() && !over_dim {
             return Ok(Some(data));
         }
         Ok(Some(out))
     }
+}
+
+/// What `flatten_transparent` hands on: bytes for `_check_and_optimize`, or a picture it has
+/// already fitted.
+enum Flat {
+    Kept(Vec<u8>),
+    Fitted(Vec<u8>),
+}
+
+/// `optimize_image`'s re-encode: `scale_image` into the box, then, for a PNG of colour type grey
+/// or RGB with no `tRNS` anywhere in its bytes (as kfxgen tests it), the smaller of it and a
+/// JPEG.
+fn re_encode(img: DynamicImage, bw: u32, bh: u32, is_png: bool) -> Result<Vec<u8>, String> {
+    let (img, mut out) = scale_image(img, bw, bh, is_png)?;
+    if is_png
+        && matches!(out.get(25), Some(0 | 2))
+        && !out.windows(4).any(|w| w == b"tRNS")
+        && let Ok(jpeg) = encode(&img, false)
+        && jpeg.len() < out.len()
+    {
+        out = jpeg;
+    }
+    Ok(out)
 }
 
 /// calibre's `scale_image(data, width, height, as_png=…)` from the decoded picture: fitted
@@ -565,10 +620,11 @@ fn encode(img: &DynamicImage, as_png: bool) -> Result<Vec<u8>, ImageError> {
     Ok(out)
 }
 
-/// Whether a PNG states more pixels than its file could inflate to, so neither `image` nor Qt
-/// can read it: deflate makes at most 1,032 bytes of each byte (a 258-byte match in two bits),
-/// and the rows hold at least `pixels` × bits a pixel / 8 bytes. Such a file (a header saying
-/// 10,000 × 10,000 over a few bytes) is left out before its picture is allocated.
+/// Whether a PNG states more pixels than its IDAT bytes could inflate to: deflate makes at most
+/// 1,032 bytes of each byte (a 258-byte match in two bits), and the rows hold at least
+/// `pixels` × bits a pixel / 8 bytes. Such a file (a header saying 10,000 × 10,000 over a few
+/// bytes) is left out before its picture is allocated. No decoder can read it whole; that Qt
+/// fails on it, so kfxgen leaves it out too, is worked out from libpng, not run.
 fn png_cannot_hold(data: &[u8], pixels: u64) -> bool {
     let samples = match data.get(25) {
         Some(0 | 3) => 1,
@@ -578,7 +634,37 @@ fn png_cannot_hold(data: &[u8], pixels: u64) -> bool {
         _ => return false,
     };
     let bits = u64::from(data.get(24).copied().unwrap_or(0)) * samples;
-    pixels.saturating_mul(bits) / 8 > 1032 * (data.len() as u64 + 1)
+    let idat: u64 = (png_chunk_heads(data))
+        .filter(|&(kind, _, _)| kind == b"IDAT")
+        .map(|(_, _, body)| body.len() as u64)
+        .sum();
+    pixels.saturating_mul(bits) / 8 > 1032 * (idat + 1)
+}
+
+/// Whether a palette PNG has a PLTE whose length is not a multiple of 3: libpng refuses it, so
+/// kfxgen leaves the picture out, and so does the port, before decoding it.
+fn png_palette_unreadable(data: &[u8]) -> bool {
+    data.get(25) == Some(&3)
+        && png_chunk_heads(data).any(|(kind, n, _)| kind == b"PLTE" && n % 3 != 0)
+}
+
+/// Each chunk's kind, stated length and the part of its body the file holds, to IEND or the end
+/// of the file, whichever comes first: no IEND needed, nothing allocated, linear in the file.
+fn png_chunk_heads(data: &[u8]) -> impl Iterator<Item = (&[u8], usize, &[u8])> {
+    let mut i = PNG_SIG.len();
+    std::iter::from_fn(move || {
+        let head = data.get(i..i.checked_add(8)?)?;
+        let n = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let rest = &data[i + 8..];
+        let kind = &head[4..8];
+        // Past IEND, nothing is read.
+        i = if kind == b"IEND" {
+            usize::MAX
+        } else {
+            i.saturating_add(12).saturating_add(n)
+        };
+        Some((kind, n, &rest[..n.min(rest.len())]))
+    })
 }
 
 /// `_png_chunks`: a PNG's chunks as (kind, body), to IEND, or None when one runs past the end or
@@ -643,8 +729,10 @@ fn flatten_palette(chunks: &[(&[u8], &[u8])]) -> Option<Vec<u8>> {
 
 /// calibre's `blend_image` (white canvas, `imageops.overlay`) as Qt computes it, then
 /// `Format_Grayscale8` for a grey picture: None when no pixel is transparent at 8 bits
-/// (`image_has_transparent_pixels`; a 16-bit alpha of 65,407 or more is 255 there), or the
-/// picture has no alpha channel. Each sample is premultiplied by its alpha, rounded as Qt
+/// (`image_has_transparent_pixels`), or the picture has no alpha channel. A 16-bit alpha is
+/// taken to 8 bits as the drawn 16-bit recordings show Qt rounds it, so 65,407 and up count as
+/// opaque; the recordings themselves keep a picture whose alphas are 65,450 and 65,535, and hold
+/// no picture whose least alpha is between. Each sample is premultiplied by its alpha, rounded as Qt
 /// rounds (16-bit samples at 16 bits, then rounded to 8), and white times `255 − alpha` is
 /// added. A grey picture decodes as grey and stays grey: Qt's grey of an RGB grey is that grey
 /// (all 256 recorded). The result is 8-bit RGB or grey, as Qt writes it.
@@ -664,13 +752,18 @@ fn onto_white(img: DynamicImage) -> Option<DynamicImage> {
     }
 }
 
-/// 8-bit pixels of `colours` samples and an alpha, drawn onto white in their own buffer (each
-/// pixel's colours are written at or before where they were read).
-fn flatten_8(mut s: Vec<u8>, colours: usize) -> Option<Vec<u8>> {
+/// 8-bit pixels of `colours` samples and an alpha, drawn onto white, or None when none is
+/// transparent.
+fn flatten_8(s: Vec<u8>, colours: usize) -> Option<Vec<u8>> {
+    let opaque = s.chunks_exact(colours + 1).all(|p| p[colours] == 255);
+    (!opaque).then(|| draw_8(s, colours))
+}
+
+/// 8-bit pixels of `colours` samples and an alpha drawn onto white in their own buffer (each
+/// pixel's colours are written at or before where they were read). An opaque pixel keeps its
+/// colours.
+fn draw_8(mut s: Vec<u8>, colours: usize) -> Vec<u8> {
     let px = colours + 1;
-    if s.chunks_exact(px).all(|p| p[colours] == 255) {
-        return None;
-    }
     let n = s.len() / px;
     for i in 0..n {
         let a = s[i * px + colours];
@@ -679,7 +772,7 @@ fn flatten_8(mut s: Vec<u8>, colours: usize) -> Option<Vec<u8>> {
         }
     }
     s.truncate(n * colours);
-    Some(s)
+    s
 }
 
 /// 16-bit pixels of `colours` samples and an alpha, drawn onto white as 8-bit samples.
@@ -964,7 +1057,8 @@ mod tests {
         for (x, want) in rounded {
             assert_eq!(qt_div_257(x), want, "{x}");
         }
-        // Alphas of 65,407 and up are 255 at 8 bits: no transparent pixel, kept as it is.
+        // Alphas of 65,407 and up are 255 at 8 bits (Qt's rounding, as the 16-bit recordings
+        // pin it): no transparent pixel, kept as it is.
         let near = vec![40000, 65407, 1, 65535];
         let img = image::ImageBuffer::<image::LumaA<u16>, _>::from_raw(2, 1, near).unwrap();
         assert!(onto_white(DynamicImage::ImageLumaA16(img)).is_none());
@@ -976,18 +1070,33 @@ mod tests {
 
     #[test]
     fn a_png_that_could_not_hold_its_pixels_is_seen_from_its_header() {
-        // 10,000 × 10,000 RGBA is 400 MB of rows: a file under 388 KB can't inflate to it.
-        let mut png = vec![0; 26];
-        png[24..26].copy_from_slice(&[8, 6]);
-        assert!(png_cannot_hold(&png, 100_000_000));
-        png.resize(400_000, 0);
-        assert!(!png_cannot_hold(&png, 100_000_000));
+        // A 10,000 × 10,000 header (`IHDR` of a 10,000-pixel square) of `depth` and `kind`, IDAT
+        // chunks of `idat` bytes each, and `after` bytes after IEND.
+        let png = |depth: u8, kind: u8, idat: &[usize], after: usize| {
+            let side = 10_000u32.to_be_bytes();
+            let ihdr = [&side[..], &side, &[depth, kind, 0, 0, 0]].concat();
+            let bodies: Vec<Vec<u8>> = idat.iter().map(|&n| vec![0; n]).collect();
+            let mut chunks: Vec<(&[u8], &[u8])> = vec![(b"IHDR", &ihdr)];
+            chunks.extend(bodies.iter().map(|b| (&b"IDAT"[..], &b[..])));
+            chunks.push((b"IEND", b""));
+            let mut out = png_of(&chunks);
+            out.resize(out.len() + after, 0);
+            out
+        };
+        // RGBA is 400 MB of rows: under 388 KB of IDAT can't inflate to it, whatever follows
+        // IEND; IDAT in several chunks counts whole.
+        let mp = 100_000_000;
+        assert!(png_cannot_hold(&png(8, 6, &[100], 400_000), mp));
+        assert!(png_cannot_hold(&png(8, 6, &[380_000], 0), mp));
+        assert!(!png_cannot_hold(&png(8, 6, &[390_000], 0), mp));
+        assert!(!png_cannot_hold(&png(8, 6, &[200_000, 190_000], 0), mp));
         // One bit a pixel: 12.5 MB of rows, from about 12.1 KB up.
-        png.truncate(12_000);
-        png[24..26].copy_from_slice(&[1, 3]);
-        assert!(png_cannot_hold(&png, 100_000_000));
-        png.resize(12_200, 0);
-        assert!(!png_cannot_hold(&png, 100_000_000));
+        assert!(png_cannot_hold(&png(1, 3, &[12_000], 0), mp));
+        assert!(!png_cannot_hold(&png(1, 3, &[12_200], 0), mp));
+        // An IDAT whose length runs past the end counts the bytes there are.
+        let mut cut = png(8, 6, &[390_000], 0);
+        cut.truncate(cut.len() - 100_000);
+        assert!(png_cannot_hold(&cut, mp));
         // Deflate's best on zeros stays within the bound, so a real picture is never taken for
         // one that can't hold its pixels.
         let rows = vec![0u8; 4_000_000];
@@ -996,8 +1105,32 @@ mod tests {
         let packed = z.finish().unwrap();
         assert!(rows.len() <= 1032 * packed.len(), "{}", packed.len());
         // A colour type that does not exist is left to the decoder.
-        png[25] = 5;
-        assert!(!png_cannot_hold(&png[..26], u64::MAX));
+        assert!(!png_cannot_hold(&png(8, 5, &[], 0), u64::MAX));
+    }
+
+    #[test]
+    fn a_palette_whose_length_is_not_a_multiple_of_3_is_seen_from_its_chunks() {
+        let ihdr = |kind: u8| [&[0, 0, 0, 4, 0, 0, 0, 2][..], &[8, kind, 0, 0, 0]].concat();
+        let with = |kind: u8, plte: &[u8]| {
+            png_of(&[(b"IHDR", &ihdr(kind)), (b"PLTE", plte), (b"IEND", b"")])
+        };
+        for n in [1, 2, 4, 5, 7, 766] {
+            assert!(png_palette_unreadable(&with(3, &vec![9; n])), "{n}");
+        }
+        for n in [0, 3, 768] {
+            assert!(!png_palette_unreadable(&with(3, &vec![9; n])), "{n}");
+        }
+        // Only a palette picture's: an RGB picture's suggested palette is not read as one.
+        assert!(!png_palette_unreadable(&with(2, &[9; 4])));
+        // Seen with no IEND, and with a length past the end (its stated length counts).
+        let mut cut = with(3, &[9; 6]);
+        cut.truncate(cut.len() - 12);
+        assert!(!png_palette_unreadable(&cut));
+        cut[8 + 25..8 + 25 + 4].copy_from_slice(&1_000u32.to_be_bytes());
+        assert!(png_palette_unreadable(&cut));
+        // Nothing after IEND is read.
+        let after = [&with(3, &[9; 3])[..], &with(3, &[9; 4])[8..]].concat();
+        assert!(!png_palette_unreadable(&after));
     }
 
     #[test]

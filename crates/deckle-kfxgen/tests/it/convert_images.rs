@@ -669,7 +669,7 @@ fn a_transparent_png_claiming_100_megapixels_in_a_few_bytes_is_not_decoded() {
 }
 
 #[test]
-fn a_transparent_png_cut_anywhere_is_never_a_panic() {
+fn a_transparent_png_cut_anywhere_is_kept_or_left_out() {
     // A palette with a clear colour (drawn in its palette) and an RGBA picture (decoded): every
     // cut, as one book, and every cut but the whole file left out or kept as it is.
     let rgba = encode(
@@ -766,24 +766,30 @@ fn jpegs_are_written_at_quality_85() {
 
 #[test]
 fn a_picture_needing_more_than_512_mib_is_refused_before_decoding() {
-    // 81 megapixels, within the pixel limit, but 16-bit RGBA: 648 MB decoded.
-    let mut png = encode(&picture(8, 8), ImageFormat::Png);
-    png[16..20].copy_from_slice(&9_000u32.to_be_bytes());
-    png[20..24].copy_from_slice(&9_000u32.to_be_bytes());
-    png[24..26].copy_from_slice(&[16, 6]);
-    fix_png_crc(&mut png, 8);
-    // Bytes enough to inflate to its rows, so its size alone refuses it.
-    png.resize(700_000, 0);
-    let dir = tempfile::tempdir().unwrap();
-    let path = book_of(dir.path(), None, &[("p.png", &png)]);
-    let book = read_book(&path).unwrap();
-    let (got, allocated) =
-        allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
-    match got {
-        Err(Error::TooLarge { what }) => assert!(what.contains("p.png"), "{what}"),
-        other => panic!("{:?}", other.map(|i| i.images.len())),
+    // 81 megapixels, within the pixel limit, but 16-bit RGBA: 648 MB decoded. And 8,190 ×
+    // 8,190 16-bit RGBA: 537 MB decoded, within 512 MiB alone, but drawn onto white its 8-bit
+    // copy (3 bytes a pixel) is made while it is held. Each has IDAT bytes enough to inflate to
+    // its rows, so its size alone refuses it.
+    for (side, rows) in [(9_000u32, 700_000), (8_190, 530_000)] {
+        let ihdr = [
+            &side.to_be_bytes()[..],
+            &side.to_be_bytes(),
+            &[16, 6, 0, 0, 0],
+        ]
+        .concat();
+        let png = png_of(&[(b"IHDR", &ihdr), (b"IDAT", &vec![0; rows]), (b"IEND", b"")]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = book_of(dir.path(), None, &[("p.png", &png)]);
+        let book = read_book(&path).unwrap();
+        let (got, allocated) =
+            allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
+        let what = match got {
+            Err(Error::TooLarge { what }) => what,
+            other => format!("{side}: {:?}", other.map(|i| i.images.len())),
+        };
+        assert!(what.starts_with("p.png: "), "{what}");
+        assert!(allocated < 8 << 20, "{side}: {allocated} bytes");
     }
-    assert!(allocated < 8 << 20, "{allocated} bytes");
 }
 
 #[test]
@@ -892,6 +898,15 @@ fn damaged_transparent_pngs_are_kept_drawn_or_left_out() {
     let p_rows = idat(&[&[0, 1]]);
     let a_rows = idat(&[&[0, 0, 200, 0, 9, 9, 9, 128]]);
     let c_rows = idat(&[&[0, 160, 0, 0, 0, 200]]);
+    let zero_rows = idat(&[&[0, 0]]);
+    let mut past_end = png_of(&[
+        (b"IHDR", &palette),
+        (b"PLTE", plte),
+        (b"tRNS", &[0]),
+        (b"IDAT", &p_rows),
+    ]);
+    past_end.extend(1_000u32.to_be_bytes());
+    past_end.extend(b"tEXtshort");
     let mut bad_crc = png_of(&[(b"IHDR", &rgba), (b"IDAT", &a_rows), (b"IEND", b"")]);
     let at = 8 + 25 + 8 + a_rows.len();
     bad_crc[at] ^= 0xFF;
@@ -967,6 +982,28 @@ fn damaged_transparent_pngs_are_kept_drawn_or_left_out() {
                 (b"IEND", b""),
             ]),
         ),
+        // A chunk after IDAT that states 1,000 bytes over 5, and no IEND.
+        ("past_end_palette.png", past_end),
+        // A palette whose length is not a multiple of 3, with a clear colour and without.
+        (
+            "plte4_clear.png",
+            png_of(&[
+                (b"IHDR", &palette),
+                (b"PLTE", &[200, 0, 0, 0]),
+                (b"tRNS", &[0]),
+                (b"IDAT", &zero_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        (
+            "plte4.png",
+            png_of(&[
+                (b"IHDR", &palette),
+                (b"PLTE", &[200, 0, 0, 0, 0]),
+                (b"IDAT", &zero_rows),
+                (b"IEND", b""),
+            ]),
+        ),
     ];
     let files: Vec<(&str, &[u8])> = cases.iter().map(|(n, b)| (*n, &b[..])).collect();
     let dir = tempfile::tempdir().unwrap();
@@ -982,11 +1019,13 @@ fn damaged_transparent_pngs_are_kept_drawn_or_left_out() {
             (name, what)
         })
         .collect();
-    // What libpng does with each, in Qt (worked out from its code, not run): it refuses an
-    // unknown critical chunk, a wrong CRC on a critical chunk, a palette with no PLTE and IHDR
-    // not first, so kfxgen leaves those out; it ignores a tRNS of the wrong length or on RGBA
-    // with a warning, so the RGB one has no transparent pixel and the RGBA one is drawn by its
-    // alpha.
+    // What libpng does with each, in Qt (worked out from its code, not run, but the chunk past
+    // the end, recorded once): it refuses an unknown critical chunk, a wrong CRC on a critical
+    // chunk, a palette with no PLTE, IHDR not first and a palette picture's PLTE whose length is
+    // not a multiple of 3, so kfxgen leaves those out, as the port does; it ignores a tRNS of
+    // the wrong length or on RGBA with a warning, so the RGB one has no transparent pixel and
+    // the RGBA one is drawn by its alpha. It fails on the chunk past the end, which kfxgen
+    // leaves out; the port reads the picture and keeps the book's bytes (`DIVERGENCES.md`).
     assert_eq!(
         outcome,
         [
@@ -998,6 +1037,114 @@ fn damaged_transparent_pngs_are_kept_drawn_or_left_out() {
             ("trns_rgba.png", "drawn"),
             ("no_plte.png", "left out"),
             ("ihdr_second.png", "left out"),
+            ("past_end_palette.png", "kept"),
+            ("plte4_clear.png", "left out"),
+            ("plte4.png", "left out"),
         ]
     );
+}
+
+#[test]
+fn a_png_padded_after_its_end_is_not_decoded() {
+    // A 10,000 × 10,000 RGBA header with no picture data, and 390 KB after IEND: only the IDAT
+    // bytes could inflate to its rows, so it is left out with nothing allocated.
+    let ihdr = [
+        &10_000u32.to_be_bytes()[..],
+        &10_000u32.to_be_bytes(),
+        &[8, 6, 0, 0, 0],
+    ]
+    .concat();
+    let mut png = png_of(&[(b"IHDR", &ihdr), (b"IDAT", &idat(&[])), (b"IEND", b"")]);
+    png.resize(png.len() + 390_000, 0);
+    let dir = tempfile::tempdir().unwrap();
+    let path = book_of(dir.path(), None, &[("p.png", &png)]);
+    let book = read_book(&path).unwrap();
+    let (got, allocated) =
+        allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
+    assert!(got.unwrap().images.is_empty());
+    assert!(allocated < 8 << 20, "{allocated} bytes");
+}
+
+/// A `side` × `side` grey picture of 1 bit a pixel, its bits noise, with a tRNS making the 1s
+/// (white) clear when `clear`: drawn onto white, the same picture.
+fn one_bit_noise(side: u32, clear: bool) -> Vec<u8> {
+    let mut seed = 7u32;
+    let row_bytes = side.div_ceil(8) as usize;
+    let rows: Vec<Vec<u8>> = (0..side)
+        .map(|_| {
+            (0..row_bytes)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                    (seed >> 16) as u8
+                })
+                .collect()
+        })
+        .collect();
+    let refs: Vec<&[u8]> = rows.iter().map(|r| &r[..]).collect();
+    let ihdr = [
+        &side.to_be_bytes()[..],
+        &side.to_be_bytes(),
+        &[1, 0, 0, 0, 0],
+    ]
+    .concat();
+    let mut chunks: Vec<(&[u8], &[u8])> = vec![(b"IHDR", &ihdr)];
+    if clear {
+        chunks.push((b"tRNS", &[0, 1]));
+    }
+    let data = idat(&refs);
+    chunks.extend([(&b"IDAT"[..], &data[..]), (b"IEND", b"")]);
+    png_of(&chunks)
+}
+
+#[test]
+fn a_transparent_picture_over_1920_px_costs_what_an_opaque_one_does() {
+    // 3,000 × 3,000 of 1-bit noise, 1.1 MB: drawn onto white, it is fitted as it is, not
+    // written whole first (which took seven times as long in a release build).
+    let time = |png: &[u8]| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = book_of(dir.path(), None, &[("p.png", png)]);
+        let book = read_book(&path).unwrap();
+        let start = std::time::Instant::now();
+        let got = convert::images(&book, &path, &ConvertOptions::default()).unwrap();
+        let took = start.elapsed();
+        let out = image::load_from_memory(&got.images["p.png"]).unwrap();
+        assert_eq!((out.width(), out.height()), (1920, 1920));
+        (took, out)
+    };
+    let clear = one_bit_noise(3_000, true);
+    assert!(clear.len() > 1_100_000, "{}", clear.len());
+    let (opaque, _) = time(&one_bit_noise(3_000, false));
+    let (drawn, out) = time(&clear);
+    assert!(out.color().has_color() || out.color() == image::ColorType::L8);
+    assert!(
+        drawn < 2 * opaque + std::time::Duration::from_millis(500),
+        "drawn {drawn:?}, opaque {opaque:?}"
+    );
+}
+
+#[test]
+fn a_gif_becomes_an_rgb_png_drawn_onto_white() {
+    // A clear pixel and a red one: kfxgen's GIF is a palette PNG whose clear colour it mixes
+    // with white, so it shows white; the port's PNG is RGB with the same pixels. An opaque GIF
+    // is RGB too, so it is not decoded again to look for transparent pixels.
+    let frame = image::RgbaImage::from_fn(2, 1, |x, _| {
+        if x == 0 {
+            [0, 0, 0, 0].into()
+        } else {
+            [200, 0, 0, 255].into()
+        }
+    });
+    let clear = encode(&DynamicImage::ImageRgba8(frame), ImageFormat::Gif);
+    let opaque = encode(&picture(3, 2), ImageFormat::Gif);
+    let dir = tempfile::tempdir().unwrap();
+    let path = book_of(
+        dir.path(),
+        None,
+        &[("clear.gif", &clear), ("opaque.gif", &opaque)],
+    );
+    let got = images_of(&path, &ConvertOptions::default()).unwrap();
+    let out = image::load_from_memory(&got.images["clear.gif"]).unwrap();
+    assert_eq!(out.color(), image::ColorType::Rgb8);
+    assert_eq!(out.as_bytes(), [255, 255, 255, 200, 0, 0]);
+    assert_eq!(got.images["opaque.gif"][25], 2);
 }
