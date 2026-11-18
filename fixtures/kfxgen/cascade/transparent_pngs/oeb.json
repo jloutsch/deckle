@@ -1,0 +1,79 @@
+{
+ "spine": [
+  {
+   "href": "OEBPS/pictures.xhtml",
+   "linear": true
+  }
+ ],
+ "page_progression_direction": null,
+ "manifest": [
+  {
+   "id": "i4",
+   "href": "OEBPS/grey_alpha.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i5",
+   "href": "OEBPS/grey_trns.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i6",
+   "href": "OEBPS/opaque_rgba.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i2",
+   "href": "OEBPS/palette.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i1",
+   "href": "OEBPS/pictures.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i3",
+   "href": "OEBPS/rgba.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "page_css",
+   "href": "page_styles.css",
+   "media_type": "text/css"
+  },
+  {
+   "id": "css",
+   "href": "stylesheet.css",
+   "media_type": "text/css"
+  }
+ ],
+ "toc": [
+  {
+   "title": "Pictures",
+   "href": "OEBPS/pictures.xhtml",
+   "children": []
+  }
+ ],
+ "auto_generated_toc": false,
+ "guide": [],
+ "metadata": {
+  "title": [
+   "Transparent PNGs"
+  ],
+  "creator": [
+   "Fixture Author"
+  ],
+  "description": [],
+  "language": [
+   "eng"
+  ],
+  "publisher": [],
+  "date": [],
+  "cover": []
+ },
+ "raw": {
+  "opfname": "OEBPS/content.opf",
+  "sha256": "53c8474c6331927353d10e16a3e6fb8d61edfd672e5553ec718a3968709b05e8"
+ }
+}

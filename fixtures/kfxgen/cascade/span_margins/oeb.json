@@ -1,0 +1,82 @@
+{
+ "spine": [
+  {
+   "href": "OEBPS/runs.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/openings.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/cuts.xhtml",
+   "linear": true
+  }
+ ],
+ "page_progression_direction": null,
+ "manifest": [
+  {
+   "id": "i3",
+   "href": "OEBPS/cuts.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i2",
+   "href": "OEBPS/openings.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i1",
+   "href": "OEBPS/runs.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "page_css",
+   "href": "page_styles.css",
+   "media_type": "text/css"
+  },
+  {
+   "id": "css",
+   "href": "stylesheet.css",
+   "media_type": "text/css"
+  }
+ ],
+ "toc": [
+  {
+   "title": "Runs",
+   "href": "OEBPS/runs.xhtml",
+   "children": []
+  },
+  {
+   "title": "Openings",
+   "href": "OEBPS/openings.xhtml",
+   "children": []
+  },
+  {
+   "title": "Cuts",
+   "href": "OEBPS/cuts.xhtml",
+   "children": []
+  }
+ ],
+ "auto_generated_toc": false,
+ "guide": [],
+ "metadata": {
+  "title": [
+   "Span Margins"
+  ],
+  "creator": [
+   "Fixture Author"
+  ],
+  "description": [],
+  "language": [
+   "eng"
+  ],
+  "publisher": [],
+  "date": [],
+  "cover": []
+ },
+ "raw": {
+  "opfname": "OEBPS/content.opf",
+  "sha256": "88a30956f4bc5c2e6b7fb686ed6ce79581ff75429e18b87835603824acd045ea"
+ }
+}

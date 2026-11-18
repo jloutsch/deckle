@@ -38,7 +38,7 @@ pub fn sources() -> Vec<String> {
 #[test]
 fn resolver_matches_the_dump_for_every_element() {
     let names = sources();
-    assert_eq!(names.len(), 55, "the source fixtures");
+    assert_eq!(names.len(), 62, "the source fixtures");
     let mut failures = Vec::new();
     let (mut files_compared, mut elements, mut link_rows) = (0, 0, 0);
     // The most units any file's resolver charged, and where.

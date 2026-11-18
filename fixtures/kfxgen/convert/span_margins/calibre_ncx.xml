@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>Span Margins</text></docTitle><navMap><navPoint id="n1" playOrder="1"><navLabel><text>Runs</text></navLabel><content src="runs.xhtml"/></navPoint><navPoint id="n2" playOrder="2"><navLabel><text>Openings</text></navLabel><content src="openings.xhtml"/></navPoint><navPoint id="n3" playOrder="3"><navLabel><text>Cuts</text></navLabel><content src="cuts.xhtml"/></navPoint></navMap></ncx>

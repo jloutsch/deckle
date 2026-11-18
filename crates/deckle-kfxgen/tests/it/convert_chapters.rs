@@ -84,7 +84,7 @@ fn items_of(record: &PyValue) -> Vec<SpineItem> {
 #[test]
 fn assembly_matches_the_dump() {
     let names = sources();
-    assert_eq!(names.len(), 55, "the source fixtures");
+    assert_eq!(names.len(), 62, "the source fixtures");
     let mut failures = Vec::new();
     let mut chapters = 0;
     for name in &names {
@@ -736,7 +736,7 @@ const FINAL_FIRST: [&str; 5] = [
 #[test]
 fn final_chapters_match_every_model() {
     let mut names = sources();
-    assert_eq!(names.len(), 55, "the source fixtures");
+    assert_eq!(names.len(), 62, "the source fixtures");
     names.sort_by_key(|n| !FINAL_FIRST.contains(&n.as_str()));
     let (mut failures, mut chapters, mut reruns) = (Vec::new(), 0, 0);
     for name in &names {

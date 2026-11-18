@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>Inline Blocks</text></docTitle><navMap><navPoint id="n1" playOrder="1"><navLabel><text>Loose</text></navLabel><content src="loose.xhtml"/></navPoint><navPoint id="n2" playOrder="2"><navLabel><text>Nested</text></navLabel><content src="nested.xhtml"/></navPoint></navMap></ncx>

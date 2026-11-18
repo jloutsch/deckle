@@ -69,14 +69,18 @@ pub fn allocated_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
 pub const COST_LIMIT: std::time::Duration =
     std::time::Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 5 });
 
-pub const BOOKS: [&str; 20] = [
+pub const BOOKS: [&str; 27] = [
+    "cell_trailing_id",
     "comments_in_tree",
+    "contents_under_entries",
     "css_quirks",
+    "deep_nesting",
     "directions",
     "fake_margins",
     "fonts",
     "frames",
     "horizontal_blocks",
+    "inline_blocks",
     "link_colours",
     "link_greys",
     "lists",
@@ -89,6 +93,9 @@ pub const BOOKS: [&str; 20] = [
     "package_quirks",
     "refused_selector",
     "rtl",
+    "span_margins",
+    "transparent_pngs",
+    "unreadable_values",
     "vertical",
 ];
 

@@ -1,0 +1,18 @@
+{
+ "OEBPS/indent_attr.xhtml": "000",
+ "OEBPS/indent_rule.xhtml": "001",
+ "OEBPS/margin_rule.xhtml": "002",
+ "OEBPS/width_rule.xhtml": "003",
+ "OEBPS/table_width.xhtml": "004",
+ "OEBPS/cell_width.xhtml": "005",
+ "OEBPS/img_width.xhtml": "006",
+ "OEBPS/img_height.xhtml": "007",
+ "OEBPS/float_width.xhtml": "008",
+ "OEBPS/padding.xhtml": "009",
+ "OEBPS/hidden_rule.xhtml": "010",
+ "OEBPS/colour_percent.xhtml": "011",
+ "OEBPS/fill_percent.xhtml": "012",
+ "OEBPS/shorthand_percent.xhtml": "013",
+ "OEBPS/border_percent.xhtml": "014",
+ "OEBPS/end.xhtml": "015"
+}

@@ -1,0 +1,31 @@
+<?xml version="1.0"  encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+<dc:identifier id="id">urn:uuid:00000000-0000-4000-8000-000000001667</dc:identifier>
+<dc:title>Unreadable Values</dc:title><dc:creator opf:role="aut">Fixture Author</dc:creator>
+<dc:language>en</dc:language>
+</metadata>
+<manifest>
+<item id="ncx" href="OEBPS/toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="i0" href="OEBPS/style.css" media-type="text/css"/>
+<item id="i1" href="OEBPS/indent_attr.xhtml" media-type="application/xhtml+xml"/>
+<item id="i2" href="OEBPS/indent_rule.xhtml" media-type="application/xhtml+xml"/>
+<item id="i3" href="OEBPS/margin_rule.xhtml" media-type="application/xhtml+xml"/>
+<item id="i4" href="OEBPS/width_rule.xhtml" media-type="application/xhtml+xml"/>
+<item id="i5" href="OEBPS/table_width.xhtml" media-type="application/xhtml+xml"/>
+<item id="i6" href="OEBPS/cell_width.xhtml" media-type="application/xhtml+xml"/>
+<item id="i7" href="OEBPS/img_width.xhtml" media-type="application/xhtml+xml"/>
+<item id="i8" href="OEBPS/img_height.xhtml" media-type="application/xhtml+xml"/>
+<item id="i9" href="OEBPS/float_width.xhtml" media-type="application/xhtml+xml"/>
+<item id="i10" href="OEBPS/padding.xhtml" media-type="application/xhtml+xml"/>
+<item id="i11" href="OEBPS/hidden_rule.xhtml" media-type="application/xhtml+xml"/>
+<item id="i12" href="OEBPS/colour_percent.xhtml" media-type="application/xhtml+xml"/>
+<item id="i13" href="OEBPS/fill_percent.xhtml" media-type="application/xhtml+xml"/>
+<item id="i14" href="OEBPS/shorthand_percent.xhtml" media-type="application/xhtml+xml"/>
+<item id="i15" href="OEBPS/border_percent.xhtml" media-type="application/xhtml+xml"/>
+<item id="i16" href="OEBPS/end.xhtml" media-type="application/xhtml+xml"/>
+<item id="i17" href="OEBPS/p.png" media-type="image/png"/>
+</manifest>
+<spine toc="ncx"><itemref idref="i1"/><itemref idref="i2"/><itemref idref="i3"/><itemref idref="i4"/><itemref idref="i5"/><itemref idref="i6"/><itemref idref="i7"/><itemref idref="i8"/><itemref idref="i9"/><itemref idref="i10"/><itemref idref="i11"/><itemref idref="i12"/><itemref idref="i13"/><itemref idref="i14"/><itemref idref="i15"/><itemref idref="i16"/></spine>
+
+</package>

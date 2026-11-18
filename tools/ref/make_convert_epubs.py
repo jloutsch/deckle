@@ -31,6 +31,28 @@ each a few kilobytes of hand-written markup, named for what it holds:
   colour, a link with no href) in a horizontal file of a vertical Japanese book, and a
   vertical-rl file with a horizontal block, vertical text again inside it.
 
+One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
+
+- inline_blocks.epub (62ea586): <div>, <p> and <h3> set display: inline or inline-block,
+  straight under <body> (the text-into-<body> branch) and inside a <div>, a list item and a
+  cell; ones kept as blocks: holding a <p>, holding only a <br> or a no-break space, with a side
+  margin, a border, side padding or a width, an inline-block set left in a centred blockquote.
+- span_margins.epub (6b1512e): spans' left and right margins in em, px and nested; opening a
+  paragraph (to its indent, negative ones held in its margin), a heading, a list item, a cell;
+  of their own size; floated; a link's; opening a line after an empty one.
+- contents_under_entries.epub (dc001b1): a contents heading whose NCX children are headings
+  over tables of links, in its own file.
+- transparent_pngs.epub (2c1e339): a palette PNG with a clear and a half-clear colour, an RGBA
+  and a grey-and-alpha PNG with clear pixels, a grey PNG with a tRNS colour, an RGBA PNG whose
+  alpha is all 255.
+- cell_trailing_id.epub (6fe3d9e): an id after a rule at a table cell's end, rules after the
+  table, a link to the id from another file.
+- unreadable_values.epub (b6d1fa5): one file per value kfxgen ad38ec8 raised on or read as
+  infinite, each in a place it is read (see unreadable_values()).
+- deep_nesting.epub (3641f3d): a file of 201 nested <div>s (one at 150 set centred and italic,
+  with an id a later file links to; one at 160 bordered) and one of 300 (calibre keeps about
+  256 levels).
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -57,16 +79,21 @@ CSS = "p { margin: 0; text-indent: 1em }\nh1 { text-align: center }\n"
 def png(w, h, rgb=None, grey=None):
     """A PNG of one flat colour (or one grey, a byte a pixel)."""
     pixel = bytes([grey]) if grey is not None else bytes(rgb)
-    raw = (b"\x00" + pixel * w) * h
+    return png_rows(w, h, 0 if grey is not None else 2, [pixel * w] * h)
+
+
+def png_rows(w, h, colour_type, rows, chunks=()):
+    """A PNG of 8-bit samples: `rows` the bytes of each row, `chunks` ((type, body), ...)
+    between IHDR and IDAT (PLTE, tRNS)."""
 
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
 
-    colour_type = 0 if grey is not None else 2
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, colour_type, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + b"".join(chunk(t, d) for t, d in chunks)
+        + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9))
         + chunk(b"IEND", b"")
     )
 
@@ -82,9 +109,10 @@ def page(title, body, css="style.css", lang=None, body_attrs=""):
     )
 
 
-def ncx(title, points, extra=""):
-    """An NCX of ``points`` ((label, src), in order, all at the top level)."""
-    nav = "".join(
+def ncx(title, points, extra="", navmap=None):
+    """An NCX of ``points`` ((label, src), in order, all at the top level), or of ``navmap``,
+    the navMap's own navPoints, when given."""
+    nav = navmap if navmap is not None else "".join(
         f'<navPoint id="n{i}" playOrder="{i}"><navLabel><text>{label}</text></navLabel>'
         f'<content src="{src}"/></navPoint>'
         for i, (label, src) in enumerate(points, 1)
@@ -107,9 +135,10 @@ MEDIA = {
 
 
 def book(out, name, title, pages, files=(), lang="en", metadata="", guide="", ncx_extra="",
-         spine_attrs="", css=CSS):
+         spine_attrs="", css=CSS, navmap=None):
     """Write ``out/name.epub``, an EPUB 2: ``pages`` ((id, label or None, xhtml), in spine
-    order; a label puts it in the NCX), ``files`` ((name, bytes), in the manifest only)."""
+    order; a label puts it in the NCX), ``files`` ((name, bytes), in the manifest only);
+    ``navmap``, the NCX's navPoints in place of the labels'."""
     items = [("style.css", css)] + [(f"{pid}.xhtml", text) for pid, _, text in pages]
     items += list(files)
     manifest = "\n".join(
@@ -145,7 +174,7 @@ def book(out, name, title, pages, files=(), lang="en", metadata="", guide="", nc
         write("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
         write("META-INF/container.xml", CONTAINER)
         write("OEBPS/content.opf", opf)
-        write("OEBPS/toc.ncx", ncx(title, points, ncx_extra))
+        write("OEBPS/toc.ncx", ncx(title, points, ncx_extra, navmap))
         for fname, data in items:
             write(f"OEBPS/{fname}", data)
 
@@ -452,6 +481,333 @@ def marks(out):
     )
 
 
+def inline_blocks(out):
+    w = 'class="w"'
+    # Straight under <body>, so the walk takes the text-into-<body> branch.
+    loose = page(
+        "Loose",
+        f"<div {w}><b>CONSERVE</b></div><div {w}><br/>\n(</div>"
+        f"<div {w}><i>Sufficient to Serve Six</i></div><div {w}>)\n\n</div>\n"
+        "<ul><li>1 qt. berries</li></ul>\n"
+        f"<p {w}>first p</p><p {w}>second p</p><h3 {w}>heading</h3>\n"
+        '<div class="ib">a</div><div class="ib">b</div>\n'
+        f'<div class="wc">centred inline</div><div {w}> joins</div>\n'
+        f"<div {w}>before <p>inner</p> after</div>\n"
+        f"<p>before</p><div {w}><br/>\n</div><p>after</p>\n"
+        f"<div {w}> </div><p>last</p>",
+    )
+    nested = page(
+        "Nested",
+        "<h1>Nested</h1>\n"
+        f'<div class="boxed"><div {w}>one</div><div {w}> two</div><p>para</p>'
+        f"<div {w}>three</div></div>\n"
+        f"<ul><li><div {w}>a</div><div {w}> b</div></li></ul>\n"
+        f"<table><tr><td><div {w}>c</div><div {w}> d</div></td><td>other</td></tr></table>\n"
+        '<div><div class="mlb">left</div><div class="mlb">right</div></div>\n'
+        '<div><div class="bb">left</div><div class="bb">right</div></div>\n'
+        '<div><div class="pad">left</div><div class="pad">right</div></div>\n'
+        '<div><div class="wid">left</div><div class="wid">right</div></div>\n'
+        '<blockquote class="mid"><p class="lib">left words</p></blockquote>\n'
+        '<p class="rule">ruled</p><p class="rule">twice</p>',
+    )
+    css = CSS + (
+        ".w { display: inline }\n.ib { display: inline-block }\n"
+        ".wc { display: inline; text-align: center }\n"
+        ".mlb { display: inline-block; margin-left: 1em }\n"
+        ".bb { display: inline-block; border: 1px solid black }\n"
+        ".pad { display: inline; padding: 0 10px }\n"
+        ".wid { display: inline-block; width: 10em }\n"
+        "div.boxed { font-style: normal }\nblockquote.mid { text-align: center }\n"
+        "p.lib { display: inline-block; text-align: left }\n"
+        "p.rule { display: inline-block; border-bottom: 1px solid black }\n"
+    )
+    book(
+        out,
+        "inline_blocks",
+        "Inline Blocks",
+        [("loose", "Loose", loose), ("nested", "Nested", nested)],
+        css=css,
+    )
+
+
+def span_margins(out):
+    runs = page(
+        "Runs",
+        "<h1>Runs</h1>\n"
+        '<p>\n<span style="margin-left: 5em;">Potato meal.</span><br/>\n'
+        '<span style="margin-left: 5em;">Sugar.</span><br/>\n</p>\n'
+        '<p>mid <span class="m2">inside <b>bold</b> end</span> after</p>\n'
+        '<p>pxx <span style="margin-left: 20px">inside</span> after</p>\n'
+        '<p>rgt <span class="mr">inside</span> after</p>\n'
+        '<p>a <span class="m2"><span style="margin-left: 1em">nested</span></span> b</p>\n'
+        '<p>u <span style="margin-left: 10px"><span class="m2">units</span></span> v</p>\n'
+        '<p>lnk <a class="m2" href="#lt">link</a> after</p><p id="lt">link target</p>\n'
+        '<p><span style="float: left; margin-left: -2.5em">12</span>Floated number line.</p>\n'
+        '<p><span style="float: left; margin-right: 0.2em; font-size: 3em">D</span>rop cap.</p>',
+    )
+    openings = page(
+        "Openings",
+        "<h1>Openings</h1>\n"
+        '<p><span class="m2">starts</span> the paragraph</p>\n'
+        '<h2><span class="m2">Heading</span> words</h2>\n'
+        '<p class="hang"><span class="neg">1</span> hanging note</p>\n'
+        '<p class="flat"><span class="neg">no</span> margin</p>\n'
+        '<p class="narrow"><span class="neg2">held</span> at the margin</p>\n'
+        '<p><span style="margin-left: 2em; font-size: 2em">Big</span> own size</p>\n'
+        '<p class="hang"><span style="margin-left: -1em; font-size: 1.5em">B</span> own size</p>\n'
+        '<p style="text-indent: 1pt"><span class="m2">other</span> unit</p>\n'
+        '<ul><li><span class="m2">item</span> words</li></ul>\n'
+        '<ul><li><span class="neg">neg item</span> words</li></ul>\n'
+        '<table><tr><td><span class="neg">cell</span> words</td>'
+        '<td><span class="m2">pos</span> cell</td></tr></table>',
+    )
+    cuts = page(
+        "Cuts",
+        "<h1>Cuts</h1>\n"
+        "<p>cut first<br/>\n<br/>\n<span style=\"margin-left: 1em;\">after blank</span><br/>\n"
+        "<br/>\ncut last</p>\n"
+        '<p>neg first<br/>\n<br/>\n<span class="neg">neg piece</span> rest</p>\n'
+        '<ul><li>li first<br/>\n<br/>\n<span class="neg">li piece</span> rest</li></ul>',
+    )
+    css = CSS + (
+        ".m2 { margin-left: 2em }\n.mr { margin-right: 2em }\n"
+        ".neg { margin-left: -1em }\n.neg2 { margin-left: -2em }\n"
+        ".hang { margin-left: 4em; text-indent: 0 }\n.flat { text-indent: 0 }\n"
+        ".narrow { margin-left: 1em; text-indent: 0 }\n"
+    )
+    book(
+        out,
+        "span_margins",
+        "Span Margins",
+        [("runs", "Runs", runs), ("openings", "Openings", openings), ("cuts", "Cuts", cuts)],
+        css=css,
+    )
+
+
+def contents_under_entries(out):
+    def table(ids):
+        rows = "".join(
+            f'<tr><td>{i} recipe</td><td><a href="c0.xhtml#{i}">13</a></td></tr>' for i in ids
+        )
+        return f"<table>{rows}</table>"
+
+    def point(n, label, src, kids=""):
+        return (
+            f'<navPoint id="n{n}" playOrder="{n}"><navLabel><text>{label}</text></navLabel>'
+            f'<content src="{src}"/>{kids}</navPoint>'
+        )
+
+    recipes = page(
+        "Breads",
+        "<h1>C0 Breads</h1>\n"
+        + "".join(f'<p id="{i}">{i} words of the recipe.</p>' for i in ("r1", "r2", "r3")),
+    )
+    contents = page(
+        "Contents",
+        '<h2 id="toc">CONTENTS.</h2>\n<h3 id="s1">BREADS.</h3>\n'
+        + table(["r1", "r2"])
+        + '\n<h3 id="s2">EGGS.</h3>\n'
+        + table(["r3"]),
+    )
+    licence = page("Licence", "<h2>C2 License</h2>\n<p>C2 words.</p>")
+    navmap = (
+        point(1, "C0 Breads", "c0.xhtml")
+        + point(
+            2,
+            "CONTENTS.",
+            "c1.xhtml#toc",
+            point(3, "BREADS.", "c1.xhtml#s1") + point(4, "EGGS.", "c1.xhtml#s2"),
+        )
+        + point(5, "C2 License", "c2.xhtml")
+    )
+    book(
+        out,
+        "contents_under_entries",
+        "Contents Under Entries",
+        [("c0", None, recipes), ("c1", None, contents), ("c2", None, licence)],
+        navmap=navmap,
+    )
+
+
+def transparent_pngs(out):
+    w, h = 16, 12
+    pictures = {
+        # A palette whose first colour is clear and second half clear; the third has no
+        # tRNS entry, so it is opaque.
+        "palette.png": png_rows(
+            w,
+            h,
+            3,
+            [bytes([0] * 4 + [1] * 4 + [2] * 8)] * h,
+            [(b"PLTE", bytes([200, 0, 0, 0, 0, 200, 0, 160, 0])), (b"tRNS", bytes([0, 128]))],
+        ),
+        "rgba.png": png_rows(
+            w,
+            h,
+            6,
+            [bytes([0, 0, 200, 128]) * 8 + bytes([0, 0, 0, 0]) * 4 + bytes([200, 0, 0, 255]) * 4]
+            * h,
+        ),
+        "grey_alpha.png": png_rows(w, h, 4, [bytes([60, 128]) * 8 + bytes([0, 0]) * 8] * h),
+        # A grey whose black is clear by tRNS.
+        "grey_trns.png": png_rows(
+            w, h, 0, [bytes([0]) * 8 + bytes([90]) * 8] * h, [(b"tRNS", struct.pack(">H", 0))]
+        ),
+        # An alpha channel that is all 255: no transparent pixel.
+        "opaque_rgba.png": png_rows(w, h, 6, [bytes([0, 120, 60, 255]) * w] * h),
+    }
+    body = page(
+        "Pictures",
+        "<h1>Transparent pictures</h1>\n"
+        + "\n".join(f'<p><img src="{name}" alt="{name}"/></p>' for name in pictures),
+    )
+    book(
+        out,
+        "transparent_pngs",
+        "Transparent PNGs",
+        [("pictures", "Pictures", body)],
+        files=list(pictures.items()),
+    )
+
+
+def cell_trailing_id(out):
+    cells = page(
+        "Cells",
+        "<h1>Cells</h1>\n<p>Before the table.</p>\n"
+        "<table><tr><td><p>B1 first cell line.</p><p>B2 second cell line.</p>"
+        '<hr/><a id="leak"></a></td><td><p>B3 other cell.</p></td></tr></table>\n'
+        "<p>After the table.</p>\n<hr/>\n<p>After the loose rule.</p>",
+    )
+    later = page(
+        "Later",
+        "<h1>Later</h1>\n<hr/>\n<p>After the later rule.</p>\n"
+        '<p><a href="c1.xhtml#leak">Back to the cell</a>.</p>',
+    )
+    book(
+        out,
+        "cell_trailing_id",
+        "Cell Trailing Id",
+        [("c1", "Cells", cells), ("c2", "Later", later)],
+    )
+
+
+#: kfxgen b6d1fa5's unreadable values: a number of 400 digits (infinite as a float), and an
+#: rgb() percentage of 308 digits, finite but infinite once kfxgen takes 256 of it. calibre
+#: 9.18.0 lets through neither a colour part of two points or none (its CSS parser drops the
+#: declaration, in a rule, a <font color> or a bgcolor), nor an rgb() channel over 4,300
+#: digits or a percentage of 400 (its parser raises and ebook-convert fails), nor a length in
+#: inches spelled with U+0130 (it is lower-cased to "i" and U+0307 first).
+HUGE = "9" * 400
+PERCENT = f"rgb(1{'0' * 307}%, 0, 0)"
+
+
+def unreadable_values(out):
+    cases = {
+        "indent_attr": ("", '<p style="text-indent: 1ın">INDENTWORD dotless.</p>'),
+        "indent_rule": (".k { text-indent: 1ın }", '<p class="k">RULEWORD dotless.</p>'),
+        "margin_rule": (
+            ".ml { margin-left: 1ın }",
+            '<div class="ml"><p>MARGINWORD dotless.</p></div>',
+        ),
+        "width_rule": (
+            ".wd { width: 1ın; border: 1px solid black }",
+            '<div class="wd"><p>WIDTHWORD dotless.</p></div>',
+        ),
+        "table_width": (
+            "",
+            '<table width="1.2.3%"><tr><td>TABLEWORD table.</td><td>x</td></tr></table>',
+        ),
+        "cell_width": (
+            "",
+            '<table><tr><td width="1.2.3%">CELLWORD cell.</td><td>x</td></tr></table>',
+        ),
+        "img_width": ("", f'<p>WIDEWORD a <img src="p.png" alt="" width="{HUGE}"/> picture.</p>'),
+        "img_height": (
+            "",
+            f'<p>TALLWORD a <img src="p.png" alt="" height="{HUGE}"/> picture.</p>',
+        ),
+        "float_width": (
+            f".fw {{ float: left; width: {HUGE}px }}",
+            '<div class="fw"><img src="p.png" alt=""/></div><p>FLOATWORD after.</p>',
+        ),
+        "padding": (
+            f".pd {{ padding-left: {HUGE}px; border: 1px solid black }}",
+            '<div class="pd"><p>PADWORD padded.</p></div>',
+        ),
+        "hidden_rule": (
+            f".hr {{ border: none; margin-top: {HUGE}px }}",
+            '<p>before</p><hr class="hr"/><p>HRWORD after.</p>',
+        ),
+        "colour_percent": (
+            f".c {{ color: {PERCENT} }}",
+            '<p>COLOURWORD <span class="c">coloured</span>.</p>',
+        ),
+        "fill_percent": (
+            f".f {{ background-color: {PERCENT}; border: 1px solid black }}",
+            '<div class="f"><p>FILLWORD filled.</p></div>',
+        ),
+        "shorthand_percent": (
+            f".s {{ background: {PERCENT}; border: 1px solid black }}",
+            '<div class="s"><p>SHORTWORD filled.</p></div>',
+        ),
+        "border_percent": (
+            f".b {{ border: 1px solid; border-color: {PERCENT} }}",
+            '<div class="b"><p>BORDERWORD bordered.</p></div>',
+        ),
+    }
+    # Each case's rule in its own file's <style>, and each case a file: kfxgen ad38ec8 left
+    # out the whole file of a value it raised on.
+    pages = [
+        (
+            name,
+            name,
+            page(name, f"<h1>{name}</h1>\n{body}").replace(
+                "</head>", f"<style>{css}</style></head>" if css else "</head>"
+            ),
+        )
+        for name, (css, body) in cases.items()
+    ]
+    pages.append(("end", "End", page("End", "<h1>End</h1>\n<p>ENDWORD last.</p>")))
+    book(
+        out,
+        "unreadable_values",
+        "Unreadable Values",
+        pages,
+        files=[("p.png", png(8, 6, rgb=(90, 90, 90)))],
+    )
+
+
+def deep_nesting(out):
+    def nest(levels, inner, open_=lambda n: "<div>"):
+        return "".join(open_(n) for n in range(1, levels + 1)) + inner + "</div>" * levels
+
+    def d201(n):
+        # At 150 a wrapper set centred and italic, with an id (unwrapped: its look is lost,
+        # its id kept as an <a id>); at 160 one with a border (kept).
+        if n == 150:
+            return '<div id="d150" class="look">'
+        if n == 160:
+            return '<div class="boxed">'
+        return "<div>"
+
+    deep = page("Two oh one", "<h1>Two oh one</h1>\n" + nest(201, "<p>DEEPWORD here.</p>", d201))
+    deeper = page(
+        "Three hundred",
+        "<h1>Three hundred</h1>\n<p>ABOVEWORD here.</p>\n"
+        + nest(300, "<p>INNERWORD here.</p>")
+        + "\n<p>AFTERWORD here.</p>",
+    )
+    end = page("End", '<h1>End</h1>\n<p><a href="d201.xhtml#d150">Back to the deep one</a>.</p>')
+    book(
+        out,
+        "deep_nesting",
+        "Deep Nesting",
+        [("d201", "Two oh one", deep), ("d300", "Three hundred", deeper), ("end", "End", end)],
+        css=CSS + ".look { text-align: center; font-style: italic }\n"
+        ".boxed { border: 1px solid black }\n",
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -463,6 +819,13 @@ def main(out):
         package_more,
         listing_rerun,
         marks,
+        inline_blocks,
+        span_margins,
+        contents_under_entries,
+        transparent_pngs,
+        cell_trailing_id,
+        unreadable_values,
+        deep_nesting,
     ):
         build(out)
 

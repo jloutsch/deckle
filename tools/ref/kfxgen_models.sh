@@ -25,8 +25,8 @@
 # goes into, or nothing is replaced.
 #
 # Needs a kfxgen repo (KFXGEN, default ../kfxgen-public; only read) with its .venv, and calibre.
-# KFXGEN_REF is the kfxgen commit to take (default ad38ec8, the one the port targets); it must
-# be ad38ec8 or later, since the port follows that commit. It is exported with git
+# KFXGEN_REF is the kfxgen commit to take (default 3641f3d, the one the port is moving to); it
+# must be ad38ec8 or later, the commit the port follows until then. It is exported with git
 # archive, and the dump hook (tools/ref/kfxgen_hook) is put into the export.
 # Nothing is written in the kfxgen repo. Calibre runs with its own config folder holding only
 # that export, so your installed plugins (and the Previewer-based "KFX Output") are neither
@@ -41,9 +41,9 @@ ONLY="${KFXGEN_ONLY:-}"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 KFXGEN="$(cd "${KFXGEN:-$ROOT/../kfxgen-public}" && pwd)"
-# The commit the port targets, and the oldest the script takes.
+# The commit the port follows, the oldest the script takes; and the one it is moving to.
 KFXGEN_MIN=ad38ec8f192126f8cf2b9b61814c6dabe3d12c52
-KFXGEN_REF="${KFXGEN_REF:-$KFXGEN_MIN}"
+KFXGEN_REF="${KFXGEN_REF:-3641f3d6d67414bedca4258191f19b01f9132ef9}"
 PY="${KFXGEN_PYTHON:-$KFXGEN/.venv/bin/python}"
 EBOOK_CONVERT="${EBOOK_CONVERT:-ebook-convert}"
 CALIBRE_CUSTOMIZE="${CALIBRE_CUSTOMIZE:-calibre-customize}"
@@ -214,6 +214,9 @@ CASCADE_BUILT="css_quirks package_quirks no_toc fake_margins malformed comments_
 CASCADE_BUILT="$CASCADE_BUILT refused_selector"
 CASCADE_SOURCES="$CASCADE_BUILT lists notes vertical rtl fonts directions frames navigation"
 CASCADE_SOURCES="$CASCADE_SOURCES link_colours link_greys horizontal_blocks marks package_more"
+# The sources for kfxgen ad38ec8..3641f3d (make_convert_epubs.py).
+CASCADE_SOURCES="$CASCADE_SOURCES inline_blocks span_margins contents_under_entries"
+CASCADE_SOURCES="$CASCADE_SOURCES transparent_pngs cell_trailing_id unreadable_values deep_nesting"
 
 if [ "${1:-}" = "--cascade" ] && [ -n "$ONLY" ]; then
   case " $CASCADE_SOURCES " in
