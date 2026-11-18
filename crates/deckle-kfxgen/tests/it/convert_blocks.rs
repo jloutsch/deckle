@@ -2105,13 +2105,11 @@ fn widths_repeated_by_col_spans_are_charged() {
     assert!(took < COST_LIMIT, "{took:?}");
 }
 
-/// kfxgen's `_walk_cell` appends an id still waiting at a paragraph cell's end to its last
-/// block's `anchor_ids`; when that block is a rule, the list is the one `_EMPTY_BLOCK` shares
-/// with every rule in the process. The port puts the id on the cell's rule, which the cell's
-/// paragraphs then drop, so the id is nowhere and every rule keeps its own empty list
-/// (DIVERGENCES, "Tables").
+/// An id still waiting at a paragraph cell's end goes on its last block with text, not on a
+/// rule after it, which the cell drops; every rule keeps its own empty list (kfxgen 6fe3d9e,
+/// whose `extract_blocks_from_html` gives the same for both cells, run by name).
 #[test]
-fn an_id_after_a_cell_s_last_rule_is_dropped() {
+fn an_id_after_a_cell_s_last_rule_stays_in_its_cell() {
     for cell in [
         "<p>a</p><p>b</p><hr id=\"z\"/>",
         "<p>a</p><p>b</p><hr/><a id=\"z\"></a>",
@@ -2121,40 +2119,80 @@ fn an_id_after_a_cell_s_last_rule_is_dropped() {
             "",
         );
         let got = extract(&file).unwrap_or_else(|e| panic!("{cell}: {e:?}"));
-        let rules: Vec<PyValue> = got
-            .blocks
-            .iter()
-            .map(|b| b.to_py())
-            .filter(|b| b.get("rule").is_some())
-            .collect();
+        let blocks: Vec<PyValue> = got.blocks.iter().map(|b| b.to_py()).collect();
+        let ids = |b: &PyValue| b.get("anchor_ids").cloned();
+        let z = Some(PyValue::List(vec![PyValue::Str("z".into())]));
+        let none = Some(PyValue::List(Vec::new()));
+        let rules: Vec<&PyValue> = blocks.iter().filter(|b| b.get("rule").is_some()).collect();
         assert_eq!(rules.len(), 2, "{cell}");
-        let table = got
-            .blocks
+        for rule in rules {
+            assert_eq!(ids(rule), none, "{cell}");
+        }
+        let table_block = blocks
             .iter()
-            .map(|b| b.to_py())
-            .find_map(|b| b.get("table").cloned())
+            .find(|b| b.get("table").is_some())
             .unwrap_or_else(|| panic!("{cell}: no table block"));
-        let cells = &table.get("rows").and_then(|r| r.as_list()).expect("rows")[0]
+        assert_eq!(ids(table_block), z, "{cell}");
+        let table = table_block.get("table").expect("table");
+        let cells = table.get("rows").and_then(|r| r.as_list()).expect("rows")[0]
             .get("cells")
             .and_then(|c| c.as_list())
             .expect("cells")
             .to_vec();
-        let paragraphs = cells[0].get("paragraphs").and_then(|p| p.as_list());
-        assert_eq!(paragraphs.map(<[PyValue]>::len), Some(2), "{cell}");
-        for rule in &rules {
-            assert_eq!(
-                rule.get("anchor_ids"),
-                Some(&PyValue::List(Vec::new())),
-                "{cell}"
-            );
-        }
-        let model = format!(
-            "{:?}",
-            got.blocks.iter().map(|b| b.to_py()).collect::<Vec<_>>()
-        );
-        assert!(!model.contains("\"z\""), "{cell}: {model}");
-        assert!(!model.contains("#z"), "{cell}: {model}");
+        let paragraphs = cells[0]
+            .get("paragraphs")
+            .and_then(|p| p.as_list())
+            .expect("paragraphs");
+        let got: Vec<_> = paragraphs.iter().map(ids).collect();
+        assert_eq!(got, [none, z], "{cell}");
     }
+}
+
+/// An empty anchor after a row goes on the row's first block (`_walk_container`'s `follow`):
+/// a space block, which spacing takes out with the id, or a rule, which alone keeps it. Each
+/// rule and space has its own list since kfxgen 6fe3d9e, so no other block gets it (kfxgen's
+/// `extract_blocks_from_html` run by name gives the same ids).
+#[test]
+fn an_id_after_a_row_lands_on_its_first_block_alone() {
+    let ids = |body: &str| -> Vec<(String, PyValue)> {
+        let got = extract(&page(body, "")).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+        got.blocks
+            .iter()
+            .map(|b| b.to_py())
+            .map(|b| {
+                let kind = match b.get("type") {
+                    Some(PyValue::Str(t)) => t.clone(),
+                    _ => b
+                        .get("text")
+                        .and_then(PyValue::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                };
+                (kind, b.get("anchor_ids").cloned().unwrap_or(PyValue::None))
+            })
+            .collect()
+    };
+    let list = |v: &[&str]| PyValue::List(v.iter().map(|s| PyValue::Str((*s).into())).collect());
+    assert_eq!(
+        ids(
+            "<table><tr style=\"display: none\"><td>h</td></tr><tr><td>&#160;</td></tr>\
+             <a id=\"x\"></a><tr><td>b</td></tr><a id=\"z\"></a></table>"
+        ),
+        [("b".to_owned(), list(&["z"]))]
+    );
+    assert_eq!(
+        ids(
+            "<table><tr><td><hr/><table><tr><td>i</td></tr></table></td></tr><a id=\"x\"></a>\
+             <tr><td>b</td></tr><a id=\"z\"></a></table><hr/><p>after</p>"
+        ),
+        [
+            ("rule".to_owned(), list(&["x"])),
+            ("table".to_owned(), list(&[])),
+            ("b".to_owned(), list(&["z"])),
+            ("rule".to_owned(), list(&[])),
+            ("after".to_owned(), list(&[])),
+        ]
+    );
 }
 
 /// kfxgen copies a table holding an `<epub:switch>` before reading it (`_shown_tree`), which

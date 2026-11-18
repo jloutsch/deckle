@@ -391,7 +391,7 @@ fn read_picture_boxes(
 }
 
 /// A number or None, as `block.get(key) or 0.0` reads it.
-fn ems(b: &PyValue, key: &str, at: &str) -> Result<Option<f64>, GenerateError> {
+pub(crate) fn ems(b: &PyValue, key: &str, at: &str) -> Result<Option<f64>, GenerateError> {
     match b.get(key) {
         None | Some(PyValue::None) => Ok(None),
         Some(v) => number(v)

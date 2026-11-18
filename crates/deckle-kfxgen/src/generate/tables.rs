@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use super::block_styles::{BlockStyle, number, read_block_style};
-use super::chapters::{Block, known_keys};
+use super::chapters::{Block, ems, known_keys};
 use super::images;
 use super::inline::{Anchors, Span, read_spans};
 use super::inline_pictures::cut_after_picture_lines;
@@ -88,6 +88,10 @@ pub(crate) struct Paragraph {
     pub spans: Vec<Span>,
     pub anchors: Anchors,
     pub heading: bool,
+    pub style: Option<Box<BlockStyle>>,
+    /// Its margins in ems, written on its entry (#655).
+    pub space_above: Option<f64>,
+    pub space_below: Option<f64>,
 }
 
 /// An optional model value: None when absent or None, else `read` of it or `err`.
@@ -407,14 +411,6 @@ fn read_paragraph(p: &PyValue, at: &str) -> Result<Paragraph, GenerateError> {
     if p.get("type").and_then(PyValue::as_str) == Some("box") {
         return Err(Unsupported("boxes"));
     }
-    if truthy(p.get("block_style")) {
-        return Err(Unsupported("block styles"));
-    }
-    // Its margins, written on its entry (#655).
-    let above = p.get("margin_above").or(p.get("space_above"));
-    if above.is_some_and(|v| !matches!(v, PyValue::None)) || truthy(p.get("margin_below")) {
-        return Err(Unsupported("block margins"));
-    }
     let text = match p.get("text") {
         Some(PyValue::Str(s)) => s.clone(),
         _ => return Err(model_err(format!("{at}.text: a string"))),
@@ -422,10 +418,19 @@ fn read_paragraph(p: &PyValue, at: &str) -> Result<Paragraph, GenerateError> {
     if images::has_picture(&text) {
         return Err(Unsupported("pictures in a table cell"));
     }
+    // `para.get("margin_above", para.get("space_above"))`: a None margin_above is kept.
+    let above = if p.get("margin_above").is_some() {
+        "margin_above"
+    } else {
+        "space_above"
+    };
     Ok(Paragraph {
         spans: read_cell_spans(p.get("spans"), &text, at)?,
         anchors: Anchors::read(p, at)?,
         heading: truthy(p.get("heading")),
+        style: read_block_style(p.get("block_style"), at)?,
+        space_above: ems(p, above, at)?,
+        space_below: ems(p, "margin_below", at)?,
         text,
     })
 }

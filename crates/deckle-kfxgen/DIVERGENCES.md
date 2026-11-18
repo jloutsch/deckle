@@ -861,27 +861,6 @@ kfxgen's native tables (`src/convert/blocks/tables.rs`, at ad38ec8):
   with rows times cells: about 1.6 billion comparisons for 125,000 cells in rows of 10 (worked
   out from the code, not run). A table inside a table already counted is not counted again:
   kfxgen reads each nested table's whole tree again when the rows path reaches it.
-- An id still waiting at the end of a cell walked as paragraphs, when the cell's last block is
-  a drawn rule, is dropped. Smallest inputs: `<td><p>a</p><p>b</p><hr id="z"/></td>` and
-  `<td><p>a</p><p>b</p><hr/><a id="z"></a></td>` in a native table. kfxgen's `_walk_cell`
-  appends the id to that rule's `anchor_ids`, which is the one list `_EMPTY_BLOCK` shares with
-  every rule and space block in the calibre process (`{**_EMPTY_BLOCK, ...}` is a shallow
-  copy). From then on every rule, earlier ones too, holds `z`, and every rule in a file keyed
-  afterwards gets the key `<file>#z`, in this book and later books converted by the same
-  process. The port puts the id on the cell's rule, which the cell's paragraphs drop, so `z`
-  names nothing and every rule keeps an empty `anchor_ids`. A link to `#z` is written without
-  a link in the port (no block has the key, so the generator leaves the run unlinked); in
-  kfxgen it lands on the first rule its generator finds with the key (both read in the
-  generators' code, not run end to end).
-- The same holds for an empty anchor after a row (`_walk_container`'s `follow`) when the row's
-  first block is a space or rule block. kfxgen appends the id to the list every rule and space
-  block shares. A space block comes from a row holding only a no-break space: `<table><tr
-  style="display: none"><td>h</td></tr><tr><td>&#160;</td></tr><a id="x"></a><tr><td>b</td>
-  </tr><a id="z"></a></table>`; the port puts `x` on that space block, which spacing takes out,
-  so `x` names nothing. A rule block comes from a row holding a table whose cell opens with a
-  rule: `<table><tr><td><hr/><table><tr><td>i</td></tr></table></td></tr><a id="x"></a><tr>
-  <td>b</td></tr><a id="z"></a></table><hr/><p>after</p>`; the port keeps `x` on that one rule,
-  and the second rule has none (in kfxgen every rule carries it).
 - Each paragraph a row holding a table writes (`_walk_split_row`) costs one unit of the file's
   style text budget, and again for each such row round it, which looks at it again (to mark it
   a row, and to make it bold in a header cell). Tables nested 62 deep in cells, the innermost

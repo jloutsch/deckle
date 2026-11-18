@@ -47,8 +47,9 @@ One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
 - transparent_pngs.epub (2c1e339): a palette PNG with a clear and a half-clear colour, an RGBA
   and a grey-and-alpha PNG with clear pixels, a grey PNG with a tRNS colour, an RGBA PNG whose
   alpha is all 255.
-- cell_trailing_id.epub (6fe3d9e): an id after a rule at a table cell's end, rules after the
-  table, a link to the id from another file.
+- cell_trailing_id.epub (6fe3d9e): an id after a rule at a table cell's end, rules and a
+  space after the table, a cell holding only a rule and an id, links to both ids from another
+  file.
 - unreadable_values.epub (b6d1fa5): one file per value kfxgen ad38ec8 raised on or read as
   infinite, each in a place it is read (see unreadable_values()).
 - deep_nesting.epub (3641f3d): a file of 201 nested <div>s (one at 150 set centred and italic,
@@ -699,12 +700,16 @@ def cell_trailing_id(out):
         "<h1>Cells</h1>\n<p>Before the table.</p>\n"
         "<table><tr><td><p>B1 first cell line.</p><p>B2 second cell line.</p>"
         '<hr/><a id="leak"></a></td><td><p>B3 other cell.</p></td></tr></table>\n'
-        "<p>After the table.</p>\n<hr/>\n<p>After the loose rule.</p>",
+        "<p>After the table.</p>\n<hr/>\n<p>After the loose rule.</p>\n"
+        "<p>&#160;</p>\n<p>After the space.</p>\n"
+        '<table><tr><td><hr/><a id="lone"></a></td><td><p>L1 rule cell.</p><p>L2 rule cell.</p>'
+        "</td></tr></table>\n<p>After the rule cell.</p>",
     )
     later = page(
         "Later",
         "<h1>Later</h1>\n<hr/>\n<p>After the later rule.</p>\n"
-        '<p><a href="c1.xhtml#leak">Back to the cell</a>.</p>',
+        '<p><a href="c1.xhtml#leak">Back to the cell</a>.</p>\n'
+        '<p><a href="c1.xhtml#lone">Back to the rule cell</a>.</p>',
     )
     book(
         out,

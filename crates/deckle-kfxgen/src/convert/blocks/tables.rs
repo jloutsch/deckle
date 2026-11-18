@@ -1332,10 +1332,15 @@ impl Walker<'_, '_, '_, '_> {
                 *at = start;
             }
         }
+        // Ids left at the cell's end go on its last block with text: the cell keeps only
+        // those, and a rule after them would lose them (6fe3d9e).
         if !self.pending_ids.is_empty()
-            && let Some(last) = out.last_mut()
+            && let Some(i) = out
+                .iter()
+                .rposition(|b| !text_field(b).is_empty())
+                .or(out.len().checked_sub(1))
         {
-            add_ids(last, &self.pending_ids);
+            add_ids(&mut out[i], &self.pending_ids);
         }
         self.put_back(aside);
         let paragraphs = self.cell_paragraphs(cell, job.table, out)?;

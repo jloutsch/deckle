@@ -145,6 +145,9 @@ pub(crate) fn emit_table_chunks(block: &Block, t: &Table, chunks: &mut Vec<Chunk
                         spans: p.spans.clone(),
                         anchors: p.anchors.clone(),
                         in_cell: Some(InCell::Paragraph { header_bold }),
+                        style: p.style.clone(),
+                        space_above: p.space_above,
+                        space_below: p.space_below,
                         ..Chunk::text(p.text.clone())
                     });
                 }

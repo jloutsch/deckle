@@ -205,7 +205,7 @@ fn convert_matches_every_model() {
 
 /// For every source fixture, the generator makes kfxgen's KFX from `convert`'s model, byte
 /// for byte: as it is where every picture passes through, with kfxgen's pictures where kfxgen
-/// made some (`pictures_more`'s GIF, CMYK JPEG and oversize PNG). The four books the
+/// made some (`pictures_more`'s GIF, CMYK JPEG and oversize PNG). The three books the
 /// generator does not port yet are refused by name.
 #[test]
 fn convert_then_generate_matches_expected_kfx() {
