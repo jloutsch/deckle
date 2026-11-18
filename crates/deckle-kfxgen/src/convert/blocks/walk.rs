@@ -1743,7 +1743,7 @@ mod tests {
         let nines = "9".repeat(400);
         let tiny = format!("0.{zeros}1em");
         let huge = format!("{nines}em");
-        let cases: [(&str, bool); 44] = [
+        let cases: [(&str, bool); 49] = [
             ("", false),
             ("0", false),
             ("0em", false),
@@ -1791,6 +1791,11 @@ mod tests {
             // `²` is a digit (No), not a decimal one (Nd): `\d` does not match it.
             ("\u{b2}em", false),
             ("--1em", false),
+            ("\u{130}", false),
+            ("\u{3a3}em", false),
+            ("\u{3c2}1em", false),
+            ("\u{1d}1em", true),
+            ("\u{1e}1em", true),
         ];
         for (value, want) in cases {
             let v = PyValue::Str(value.to_owned());
@@ -1798,6 +1803,36 @@ mod tests {
         }
         assert!(!nonzero_length(None));
         assert!(!nonzero_length(Some(&PyValue::None)));
+    }
+
+    /// `str(display or "").strip().lower()`, as `_inline_blocks_as_spans` and
+    /// `_styles_its_own_box` read it: whether it is `inline` or `inline-block`, and whether
+    /// `inline-block`; each from Python.
+    #[test]
+    fn a_display_is_read_as_kfxgen_reads_it() {
+        let budget = TextBudget::new();
+        let cases = [
+            (" Inline\u{2028}", true, false),
+            ("\u{1c}inline", true, false),
+            ("\u{1d} inline \u{1e}", true, false),
+            ("\u{130}NLINE", false, false),
+            ("inl\u{131}ne", false, false),
+            ("INLINE-BLOCK\u{a0}", true, true),
+            ("\u{200d}inline", false, false),
+            ("\u{212a}nline", false, false),
+            ("inline\u{3c2}", false, false),
+            ("INLINE-BLOCK", true, true),
+            ("inline_block", false, false),
+        ];
+        for (value, inline, block) in cases {
+            let css = Resolved::of(vec![("display", PyValue::Str(value.to_owned()))], &budget);
+            let display = keyword(Some(&css), "display").unwrap();
+            let got = (
+                matches!(display.as_str(), "inline" | "inline-block"),
+                display == "inline-block",
+            );
+            assert_eq!(got, (inline, block), "{value:?}");
+        }
     }
 
     /// `_styles_its_own_box(css)` against kfxgen 3641f3d's function, run by name on the same

@@ -771,7 +771,8 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   the file's style text budget each time, and the spacer look its text too, so such elements
   nested deep round many elements are refused where kfxgen makes the book. Smallest input: 253
   nested `<div class="w">` with `.w { display: inline }`, round the word "x" and 862 empty
-  `<span>`s (861 convert, charged 499,928 of the 500,000 units).
+  `<span>`s (861 convert, charged 499,928 of the 500,000 units; kfxgen 3641f3d's
+  `extract_blocks_from_html`, run by name outside calibre, makes its one paragraph).
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies
