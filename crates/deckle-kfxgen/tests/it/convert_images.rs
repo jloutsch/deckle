@@ -52,7 +52,9 @@ fn jpeg_components(b: &[u8]) -> Option<u8> {
 
 /// Where `ours` differs from kfxgen's `want` for a picture whose bytes in the EPUB are `raw`:
 /// bytes where kfxgen kept the EPUB's, else format, size and JPEG components, an oversize
-/// opaque PNG free to come out as either format (`DIVERGENCES.md`).
+/// opaque PNG free to come out as either format (`DIVERGENCES.md`). A PNG kfxgen drew onto white
+/// is held to more in `transparent_pngs_are_drawn_onto_white_as_kfxgen_draws_them`: bytes for a
+/// palette, else pixels, colour type, bit depth and dimensions equal.
 pub(crate) fn compare(what: &str, ours: &[u8], want: &[u8], raw: &[u8]) -> Vec<String> {
     if want == raw {
         return if ours == want {
@@ -159,8 +161,8 @@ fn picture_sets_match_every_model() {
 }
 
 /// `transparent_pngs` (kfxgen 2c1e339): a palette PNG kfxgen drew onto white in its palette is
-/// kfxgen's byte for byte; one Qt drew onto white has kfxgen's colour type, bit depth, size and
-/// every pixel; the rest keep the book's bytes.
+/// kfxgen's byte for byte; one Qt drew onto white has kfxgen's pixels, colour type, bit depth and
+/// dimensions, all equal (libpng's bytes are not matched); the rest keep the book's bytes.
 #[test]
 fn transparent_pngs_are_drawn_onto_white_as_kfxgen_draws_them() {
     let path = fixtures::kfxgen("sources/transparent_pngs.epub");
@@ -171,24 +173,21 @@ fn transparent_pngs_are_drawn_onto_white_as_kfxgen_draws_them() {
     let PyValue::Dict(want) = args["images"] else {
         panic!("images is not a dict")
     };
-    let mut pairs: Vec<(String, &[u8], &[u8])> = want
-        .iter()
-        .map(|(k, v)| {
-            let href = k.as_str().unwrap();
-            (
-                href.to_owned(),
-                &ours.images[href][..],
-                v.as_bytes().unwrap(),
-            )
-        })
-        .collect();
+    let mut failures = Vec::new();
+    let mut pairs: Vec<(String, &[u8], &[u8])> = Vec::new();
+    for (k, v) in want {
+        let href = k.as_str().unwrap();
+        match ours.images.get(href) {
+            Some(o) => pairs.push((href.to_owned(), o, v.as_bytes().unwrap())),
+            None => failures.push(format!("{href}: left out, where kfxgen keeps it")),
+        }
+    }
     pairs.push((
         "OEBPS/cover_clear.png".to_owned(),
         ours.cover.as_deref().expect("a cover"),
         args["cover_image"].as_bytes().unwrap(),
     ));
     let (mut kept, mut palettes, mut drawn) = (Vec::new(), Vec::new(), Vec::new());
-    let mut failures = Vec::new();
     for (href, ours, want) in &pairs {
         let raw = manifest_bytes(&path, href).unwrap();
         let name = href.trim_start_matches("OEBPS/");
@@ -207,7 +206,7 @@ fn transparent_pngs_are_drawn_onto_white_as_kfxgen_draws_them() {
             let header = |b: &[u8]| (b[16..26].to_vec(), b.windows(4).any(|w| w == b"tRNS"));
             if header(ours) != header(want) {
                 failures.push(format!(
-                    "{name}: size, depth, colour type, tRNS {:?} where kfxgen has {:?}",
+                    "{name}: dimensions, bit depth, colour type, tRNS {:?} where kfxgen has {:?}",
                     header(ours),
                     header(want)
                 ));

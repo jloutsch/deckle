@@ -931,13 +931,16 @@ crate.
   differ. A GIF's PNG is RGBA here, a palette PNG in kfxgen; a CMYK JPEG's colours may differ.
   A picture kept as it is keeps the EPUB's bytes in both.
 - A PNG with transparent pixels (an alpha channel, or a tRNS chunk, on a picture that is not a
-  palette) is drawn onto white with kfxgen's pixels, colour type (RGB, or grey for a grey one),
-  8-bit depth and size, but not its bytes: kfxgen's are libpng's at zlib level 9 with a pHYs
-  chunk, the port's the `png` crate's with none. Matching them would need a deflate that gives
-  zlib's bytes and libpng's choice of row filters. The KFX then differs in those pictures only
-  (`transparent_pngs` is compared with kfxgen's pictures swapped in). A palette PNG is drawn
-  onto white in its palette, and its bytes are kfxgen's. Smallest input: `transparent_pngs`'s
-  `rgba.png`, 16 × 12.
+  palette) is drawn onto white with its pixels, colour type (RGB, or grey for a grey one), bit
+  depth (8) and dimensions equal to kfxgen's, but not its bytes. kfxgen's are written by libpng
+  through Qt at zlib level 9, the port's by the `png` crate; matching them would need a deflate
+  that gives zlib's bytes and libpng's choice of row filters. kfxgen's also carry a pHYs chunk
+  and the port's do not: it is Qt's default of 3,937 pixels a metre (100 dpi), the same on
+  every picture Qt wrote, not a resolution taken from the book (no recorded source PNG has a
+  pHYs), and neither generator reads it, so it is left out. The KFX then differs in those
+  pictures only (`transparent_pngs` is compared with kfxgen's pictures swapped in). A palette
+  PNG is drawn onto white in its palette, and its bytes are kfxgen's. Smallest input:
+  `transparent_pngs`'s `rgba.png`, 16 × 12.
 - A re-encoded PNG with no alpha is the smaller of the PNG and a JPEG at quality 85 in both, but
   the sizes being compared are each encoder's, so the format chosen can differ. kfxgen also
   tries a palette PNG for a palette source, which the port does not. So whether a picture

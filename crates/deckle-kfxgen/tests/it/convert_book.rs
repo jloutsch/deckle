@@ -226,6 +226,7 @@ fn convert_then_generate_matches_expected_kfx() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // transparent_pngs: its alpha pictures are pixel-identical, not byte-identical (libpng via Qt).
     assert_eq!(swapped, ["pictures_more", "transparent_pngs"]);
     assert_eq!(identical, 61 - 2 - NOT_PORTED.len());
 }
