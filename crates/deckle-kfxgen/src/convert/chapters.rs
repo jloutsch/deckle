@@ -284,6 +284,10 @@ pub fn spine_items(
     )
 }
 
+/// The end of the warning for a file whose deep wrappers were unwrapped: the unwrapping lasts
+/// into a second pass, which finds nothing more to unwrap, so its warning is kept from the first.
+pub(super) const UNWRAPPED: &str = ", their own styles lost";
+
 /// [`spine_items`], refusing a pass of more than `max_blocks` blocks (a test sets a small
 /// limit).
 fn items_within(
@@ -349,7 +353,7 @@ fn items_within(
             Ok(None) => {}
             Ok(Some((deepest, unwrapped))) => warnings.push(format!(
                 "  {}: nested {deepest} levels deep; {unwrapped} plain wrappers past \
-                 {NEST_LIMIT} levels unwrapped, their own styles lost",
+                 {NEST_LIMIT} levels unwrapped{UNWRAPPED}",
                 logged(&book.files[f].href)
             )),
             Err(ItemError::Raised(r)) => {

@@ -354,8 +354,9 @@ attribute) the two trees are the same; they can differ:
 - When the HTML tree is more than 100 levels deep, Calibre parses again with libxml2's HTML
   parser (`_html4_parse`), which keeps 256 levels (`<html>` as 1) and drops the rest of the file
   ("Files nested past 200 levels"). The port keeps `html5ever`'s tree up to `MAX_DEPTH` (256)
-  levels below `<html>` and refuses the file past it (`dom::Error::TooDeep`), and also refuses one whose elements and attributes
-  together outnumber its length in bytes plus 1,024 (`dom::Error::TooLarge`): the algorithm
+  levels below `<html>` and refuses the file past it (`dom::Error::TooDeep`), and also refuses
+  one whose elements and attributes together outnumber its length in bytes plus 1,024
+  (`dom::Error::TooLarge`): the algorithm
   copies each open formatting element, attributes and all, into every paragraph that follows.
   Both stop work that would otherwise grow with the square of the file's size.
 
@@ -756,8 +757,9 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   `_walk_container`), and past Python's recursion limit raises `RecursionError`, which leaves
   the spine item out. kfxgen 3641f3d's `extract_blocks_from_html`, called by name from a script
   under Python 3.13.18's default limit (1,000) with lxml 6.0.2 and no style resolver, raises at
-  248 `<div>`s nested in the `<body>` and at 124 nested `<ul><li>` pairs; inside a calibre
-  conversion its stack starts deeper, so it raises a little sooner (not run). Before its walk
+  248 `<div>`s nested in the `<body>` round a `<p>`, and at 124 nested `<ul><li>` pairs round a
+  `<p>` (125 round bare text); inside a calibre conversion its stack starts deeper, so it
+  raises a little sooner (not run). Before its walk
   kfxgen unwraps a deep file's plain wrappers ("Files nested past 200 levels"), so only a file
   whose deep chain is kept (boxes, lists, tables, wrappers with words of their own) reaches
   that limit: kfxgen leaves it out, and the port converts it (or refuses boxes nested more
@@ -819,7 +821,7 @@ more than 100 levels deep in a spine file nested more than 200 levels deep, befo
 (`_flatten_deep_nesting`); so does the port (`src/convert/blocks/nesting.rs`), in kfxgen's order,
 changing the file's tree for good, as kfxgen does: the walk, a second pass and the footnote scan
 read it unwrapped. `tests/it/deep_nesting.rs` checks the trees it leaves against kfxgen's
-function run by name on 29 shapes, and the `deep_nesting` source against its recordings. It
+function run by name on 33 shapes, and the `deep_nesting` source against its recordings. It
 differs:
 
 - Calibre's parser keeps 256 levels of a file (`<html>` as 1) and drops everything after its
@@ -830,13 +832,15 @@ differs:
   from what Calibre keeps (smallest input: 255 nested `<div>`s round a `<p>`), and a file of 257
   levels converts whole where Calibre would drop its deepest element and all that follows it
   (inferred from the 300-level recording; not run).
-- kfxgen's second pass (`keep_nav_listings`) and `_footnote_keys` build a new Stylizer on the
-  unwrapped tree, so a selector that reads the tree's shape (`.x > p`, `:only-child`), or one
-  that matches the empty `<a id>` an unwrapped wrapper leaves (`a`, `[id]`), is matched again
-  there. The port keeps the styles matched when it read the book. Smallest input: a book that
-  gets a second pass, holding `.x > p { display: none }` and, 150 levels down a file 201
-  deep, `<div class="x"><div><p>…</p></div></div>`: kfxgen's second pass hides the paragraph,
-  the port's shows it (reasoned from the code; kfxgen needs Calibre to run it, not run).
+- kfxgen's second pass (`keep_nav_listings`) builds a new Stylizer on the unwrapped tree. The
+  book's own selectors reach it as Calibre's flattened classes, so they match as before, but
+  Calibre's `html.css` is matched again: `table > tr` and `table[align="center"] > caption`
+  can match a row or caption whose wrapper was unwrapped. The port keeps the styles it read.
+  Smallest input: a book that gets a second pass, with
+  `<table><div><tr><td>a</td></tr></div></table>` more than 100 levels down a file nested more
+  than 200 deep. kfxgen's second pass gives the cell `valign` middle (`$633`); the port gives
+  none (reasoned from the code; `_cell_valign` run by name). `_footnote_keys` reads only
+  `display`, which no `html.css` rule sets by tree shape, so it agrees.
 - Each element below the depth-100 ones costs a unit of the file's budget before it is looked
   at, and each unwrap the nodes it moves and the siblings it renumbers, and the text it moves.
   kfxgen moves the same nodes, unbudgeted. Smallest input: a chain of 131 wrappers unwrapped
@@ -1077,7 +1081,9 @@ differ from it here:
 - "Spine item N parse failed (href): …" ends with the Python exception's name and what raises
   it, in the port's words (`Raised`), where kfxgen prints the exception's own message.
 - When kfxgen reads the book a second time to keep its contents listings, it logs the first
-  pass's warnings too, then drops what that pass made; the port keeps the second pass's only.
+  pass's warnings too, then drops what that pass made; the port keeps the second pass's only,
+  and the first pass's for a file it unwrapped ("Files nested past 200 levels"), since the
+  unwrapping lasts and the second pass finds nothing more to unwrap.
 - Calibre's reader leaving a spine item out because it is no document (a stylesheet or a
   picture listed in the spine) is said in the port's words, not Calibre's. A spine `idref`
   naming no manifest item is dropped without a warning.

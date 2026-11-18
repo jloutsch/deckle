@@ -13,6 +13,7 @@ use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{ConvertOptions, TextBudget, convert, flatten_deep_nesting};
 use deckle_kfxgen::dom::Dom;
 use deckle_kfxgen::load::load_model;
+use deckle_kfxgen::pyvalue::PyValue;
 
 use crate::convert_blocks::compare_blocks;
 use crate::convert_book::{Kfx, args_diff, book_of_pages, check_kfx};
@@ -300,6 +301,25 @@ fn shapes() -> Vec<(&'static str, String)> {
             "padding",
             chain(r#"<div class="pd"><p>W.</p></div>"#, D, "<div>"),
         ),
+        // Deepest at 200 levels (`<html>` at 0), left alone; at 201, unwrapped.
+        ("depth200", chain("<p>W</p>", 198, "<div>")),
+        ("depth201", chain("<p>W</p>", 199, "<div>")),
+        (
+            "hidden-attr",
+            chain(
+                r#"<div><div hidden=""><p>HIDDENFOUR</p></div></div><p>Shown.</p>"#,
+                D,
+                "<div>",
+            ),
+        ),
+        (
+            "landmarks",
+            chain(
+                r#"<div><div xmlns:epub="http://www.idpf.org/2007/ops" epub:type="landmarks"><p>HIDDENFIVE</p></div></div><p>Shown.</p>"#,
+                D,
+                "<div>",
+            ),
+        ),
     ]);
     cases
 }
@@ -312,7 +332,7 @@ type Kfxgens = (&'static str, Option<(usize, usize)>, usize, u64);
 /// padding (in `padding-sides` only, as kfxgen's resolver gives it), warned (depth,
 /// unwrapped) and left: the body written as tags, ids, text and tails, runs of `<div>` and
 /// `</div>` counted, its length and FNV-1a hash.
-const KFXGENS: [Kfxgens; 29] = [
+const KFXGENS: [Kfxgens; 33] = [
     ("divs", Some((232, 131)), 52, 0xf20531d4d766d4d4),
     ("list", Some((233, 131)), 63, 0x752ebb553b55980a),
     ("definitions", Some((233, 131)), 68, 0xfe6234d77484296f),
@@ -352,6 +372,10 @@ const KFXGENS: [Kfxgens; 29] = [
     ("spans", Some((232, 131)), 1308, 0x0bdd9c1c1edc344f),
     ("fill", Some((233, 131)), 41, 0xf8c8d46fe61a108b),
     ("padding", Some((233, 132)), 39, 0x5748ff487e4cb5ed),
+    ("depth200", None, 40, 0x9c64920c0f51c61d),
+    ("depth201", Some((201, 100)), 38, 0x915c14333d028429),
+    ("hidden-attr", Some((234, 131)), 69, 0x8927c9ada3454182),
+    ("landmarks", Some((234, 131)), 69, 0xe6b3ac8d96659b2a),
 ];
 
 /// `<body>` of `dom` as the Python above writes it: `<tag#id>`, text, children, `</tag>`,
@@ -397,7 +421,9 @@ fn the_tree_left_is_kfxgens() {
         let mut failures = Vec::new();
         let css = ".h { display: none } .m { margin-left: 3em } .b { border: 1px solid #000 } \
                    .f { background-color: #eee } .pd { padding-left: 2em }";
-        for ((name, body), (want_name, warned, len, hash)) in shapes().into_iter().zip(KFXGENS) {
+        let shapes = shapes();
+        assert_eq!(shapes.len(), KFXGENS.len());
+        for ((name, body), (want_name, warned, len, hash)) in shapes.into_iter().zip(KFXGENS) {
             assert_eq!(name, want_name);
             let mut file = page(&body, css);
             let got = flatten_deep_nesting(&mut file, &TextBudget::new()).unwrap();
@@ -463,6 +489,52 @@ fn a_file_at_the_readers_limit_converts() {
         refused.as_deref(),
         Some("a.xhtml: this file is nested more than 256 levels deep")
     );
+}
+
+/// A book read twice to print its contents listing (`the_second_pass_numbers_on_and_warns_once`'s
+/// shape) with a file 201 levels deep: the first pass unwraps it and warns, the second finds
+/// nothing more to unwrap. kfxgen's log keeps the first pass's warning; so does the port, once.
+#[test]
+fn a_second_pass_keeps_the_unwrapping_warning() {
+    let got = on_big_stack(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.epub");
+        let deep = format!(
+            "{}<p>DEEPWORD</p>{}",
+            "<div>".repeat(199),
+            "</div>".repeat(199)
+        );
+        let files = [
+            (
+                "opening.xhtml",
+                r#"<h1>Listing Rerun</h1><p>By Fixture Author</p><div class="toc"><p><a href="c1.xhtml">Chapter One</a></p><p><a href="c2.xhtml">Chapter Two</a></p></div>"#,
+            ),
+            ("c1.xhtml", "<h1>Chapter One</h1><p>The first chapter.</p>"),
+            ("c2.xhtml", "<h1>Chapter Two</h1><p>The second chapter.</p>"),
+            ("deep.xhtml", deep.as_str()),
+        ];
+        let points = [
+            ("Opening", "opening.xhtml"),
+            ("Chapter One", "c1.xhtml"),
+            ("Chapter Two", "c2.xhtml"),
+        ];
+        book_of_pages(&path, &files, &points);
+        convert(&path, &ConvertOptions::default()).unwrap()
+    });
+    let Some(PyValue::List(chapters)) = got.model.args.get("chapters") else {
+        panic!("no chapters");
+    };
+    // The listing is printed: the second pass made the model.
+    let opening = chapters[0].get("text").and_then(PyValue::as_str).unwrap();
+    assert!(opening.contains("Chapter One"), "{opening:?}");
+    assert!(format!("{chapters:?}").contains("DEEPWORD"));
+    let unwrapped = (got.warnings.iter())
+        .filter(|w| {
+            *w == "  deep.xhtml: nested 201 levels deep; 100 plain wrappers past 100 levels \
+                   unwrapped, their own styles lost"
+        })
+        .count();
+    assert_eq!(unwrapped, 1, "{:?}", got.warnings);
 }
 
 /// A release build converts the deepest files the reader reads (256 levels as XML, 257 as

@@ -169,7 +169,8 @@ const KFXGEN_COMMIT: &str = "ad38ec8";
 /// assembled into chapters, read again printing the contents listings when dropping them
 /// leaves the book with no contents page, then the title page and the contents page made.
 /// The serial numbers run on across both passes, as kfxgen's do. The warnings are the last
-/// pass's: kfxgen logs the first pass's too, but drops what that pass made.
+/// pass's: kfxgen logs the first pass's too, but drops what that pass made. Only the first
+/// pass's warnings for files it unwrapped are kept, since what it unwrapped stays unwrapped.
 fn chapters(
     book: &mut book::Book,
     opf: &CalibreOpf,
@@ -191,6 +192,10 @@ fn chapters(
         let mut chapters = assemble(items, &entries, cover_href, &mut said)?;
         if listing_without_contents(&chapters, keep_nav_listings) {
             keep_nav_listings = true;
+            warnings.extend(
+                said.into_iter()
+                    .filter(|w| w.ends_with(chapters::UNWRAPPED)),
+            );
             continue;
         }
         replace_title_page(&mut chapters, title, keep_nav_listings)?;
