@@ -1152,13 +1152,10 @@ fn span_margins_go_on_the_first_and_last_words() {
     assert_eq!(got, want);
 }
 
-/// Each span with a margin looks through its parts for its first and last with words, as
-/// kfxgen does: parts × depth in all, as in kfxgen.
-/// Nested as deep as a book may nest, round 50,000 ids before the words and 50,000 line breaks
-/// after. (At 200,000 each, a release build took 3.1 s, 2.8 s of it with no margins.)
-#[test]
-fn span_margins_as_deep_as_a_book_may_nest_cost() {
-    const MANY: usize = 50_000;
+/// `<p>` round `MAX_DEPTH - 3` nested spans of class `m` round `many` ids, the word "x" and
+/// `many` line breaks, walked with `css`: what the walk gives, the units it charged, and how
+/// long it took.
+fn deep_margins(many: usize, css: &str) -> (Result<Vec<Segment>, ItemError>, usize) {
     let (mut dom, body) = empty_page();
     let p = dom.append_child(body, "p");
     let mut n = p;
@@ -1167,29 +1164,65 @@ fn span_margins_as_deep_as_a_book_may_nest_cost() {
         dom.set_attr(n, "class", Some("m"));
     }
     let mut last = n;
-    for i in 0..MANY {
+    for i in 0..many {
         last = dom.append_child(n, "a");
         dom.set_attr(last, "id", Some(&format!("i{i}")));
     }
     dom.set_tail(last, "x");
-    for _ in 0..MANY {
+    for _ in 0..many {
         dom.append_child(n, "br");
     }
-    let file = file_of(dom, ".m { margin-left: 1em; margin-right: 1px }");
+    let file = file_of(dom, css);
     let budget = TextBudget::new();
     let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
     let mut serials = Serials::default();
     let start = Instant::now();
-    let segs = Walk::new(&file, &resolver, &mut serials)
-        .inline(first(&file, "p"))
-        .unwrap();
+    let got = Walk::new(&file, &resolver, &mut serials).inline(first(&file, "p"));
     let took = start.elapsed();
-    assert!(took < COST_LIMIT, "{took:?}");
-    let x = segs.iter().find(|s| s.text == "x").unwrap();
-    let PyValue::Set(flags) = x.flags.to_py() else {
-        unreachable!()
+    assert!(took < COST_LIMIT, "{many}: {took:?}");
+    (got, budget.charged())
+}
+
+/// Each span with a margin looks through its parts for its first and last with words, as
+/// kfxgen does: parts × depth in all. The port charges a unit for each part looked at (and its
+/// text), so the search is bounded by the file's style text budget.
+#[test]
+fn span_margins_search_is_charged() {
+    let levels = deckle_limits::MAX_DEPTH - 3;
+    let charged = |many: usize, css: &str| {
+        let (got, units) = deep_margins(many, css);
+        let segs = got.unwrap();
+        let x = segs.iter().find(|s| s.text == "x").unwrap();
+        let PyValue::Set(flags) = x.flags.to_py() else {
+            unreachable!()
+        };
+        (flags.len(), units)
     };
-    assert_eq!(flags.len(), 2, "{flags:?}");
+    let margins = ".m { margin-left: 1em; margin-right: 1px }";
+    let (flags, with) = charged(400, margins);
+    assert_eq!(flags, 2);
+    let (_, with_fewer) = charged(200, margins);
+    let (flags, without) = charged(400, ".m { margin: 0 }");
+    assert_eq!(flags, 0);
+    let (_, without_fewer) = charged(200, ".m { margin: 0 }");
+    // 200 more ids and 200 more breaks: each level looks at 400 more parts, and their text.
+    let more = (with - with_fewer) - (without - without_fewer);
+    assert!(
+        (levels * 400..levels * 420).contains(&more),
+        "{more} for {levels} levels"
+    );
+}
+
+/// The same search past the budget: as deep as a book may nest, round 50,000 ids and 50,000
+/// line breaks (25 million parts looked at), the file is refused, quickly. kfxgen makes it.
+#[test]
+fn span_margins_search_past_the_budget_is_refused() {
+    let (got, _) = deep_margins(50_000, ".m { margin-left: 1em; margin-right: 1px }");
+    assert!(
+        matches!(got, Err(ItemError::Error(Error::Book(_)))),
+        "{:?}",
+        got.map(|s| s.len())
+    );
 }
 
 /// `_with_span_margins` in vertical text leaves the margins (#781). Its resolver reads

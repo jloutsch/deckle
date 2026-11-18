@@ -776,6 +776,19 @@ impl<'a, 's> Walk<'a, 's> {
             } else {
                 parts.iter().position(worded)
             };
+            // The search is kfxgen's, once for each span round the parts: a unit for each
+            // part looked at, and its text, which the test may read through.
+            let looked = match at {
+                Some(i) if last => &parts[i..],
+                Some(i) => &parts[..=i],
+                None => &*parts,
+            };
+            let bytes = looked
+                .iter()
+                .fold(css::TEXT_UNIT.saturating_mul(looked.len()), |n, s| {
+                    n.saturating_add(s.text.len())
+                });
+            self.resolver.charge(bytes)?;
             if let Some(i) = at {
                 self.resolver.charge(mag.len())?;
                 with_run_margin(&mut parts[i].flags, kind, &mag, unit)?;

@@ -757,6 +757,12 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   file: what the first pass charged does not count on the second. The second pass (kfxgen's,
   printing the contents listings) also reads the listings the first left out, so a file with a
   very large listing can be refused there when the first pass was not.
+- A span with its own left or right margin looks through its parts for its first and last
+  with words, once for each such span round them (`_with_span_margins`), as kfxgen does. Each
+  part looked at is charged a unit of the file's style text budget, and its text, so spans with
+  margins nested deep round many parts with no words are refused where kfxgen makes the book.
+  Smallest input: 253 nested `<span style="margin-left: 1em">` in a `<p>` round 1,900
+  `<br/>`s and no text (1,800 convert, charged 476,652 of the 500,000 units).
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies
