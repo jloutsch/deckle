@@ -796,16 +796,17 @@ fn final_chapters_match_every_model() {
 /// words, two equal "Contents" pages (only the first rebuilt) and a first block's equal twin
 /// (printed), the second pass, the rerun, a book with no title, and the split by writing mode;
 /// and a "Contents" page of its heading alone kept over entries holding links (in a table's
-/// cells, a box, a plain block; on the second pass), or rebuilt when it dropped a listing, holds
-/// more, has nothing under it, an entry under it dropped a listing, or none holds a link; and
-/// the README's text patterns in such a page's title and in a second block.
+/// cells, a cell of no paragraphs, a box in a cell, a box, a plain block; on the second pass),
+/// or rebuilt when it dropped a listing, holds more, has nothing under it, an entry under it
+/// dropped a listing, or none holds a link; and the README's text patterns in such a page's
+/// title and in a second block.
 #[test]
 fn contents_pages_of_crafted_books_match_kfxgen() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/it/data/contents_page_probe.json");
     let probe: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let cases = probe["cases"].as_object().unwrap();
-    assert_eq!(cases.len(), 45);
+    assert_eq!(cases.len(), 46);
     let mut failures = Vec::new();
     for (name, case) in cases {
         let py = |key: &str| PyValue::from_json(&case[key], &path, name).unwrap();
@@ -929,8 +930,8 @@ fn a_contents_page_repeating_long_titles_or_keys_is_refused_before_it_copies_the
 /// title (300,000 entries of two words), and a page of 200,000 lines alternating a link and a
 /// heading of those words (kfxgen scanned every entry for each line, every later line for each
 /// heading, and inserted each heading into the list), and 200,000 keys of a dropped listing
-/// taken off every block. Large enough that finding an entry by scanning its words' entries from the first,
-/// rather than by a binary search, passes the cost limit.
+/// taken off every block. Large enough that finding an entry by scanning its words' entries
+/// from the first, rather than by a binary search, passes the cost limit.
 #[test]
 fn a_contents_page_of_many_entries_and_lines_costs_little() {
     const CHAPTERS: usize = 100_000;

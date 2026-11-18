@@ -830,10 +830,10 @@ differs:
   past that the XML parse refuses it and it is read as HTML, whose limit of 256 counts from
   `<html>`'s children, so 257 levels are read too. A deeper file is refused, which stops the
   book ("this file is nested more than 256 levels deep"): 256 and 257 levels convert, 258 is
-  refused (`a_file_at_the_readers_limit_converts`). So a file of 258 levels or more is refused where kfxgen makes the book
-  from what Calibre keeps (smallest input: 255 nested `<div>`s round a `<p>`), and a file of 257
-  levels converts whole where Calibre would drop its deepest element and all that follows it
-  (inferred from the 300-level recording; not run).
+  refused (`a_file_at_the_readers_limit_converts`). So a file of 258 levels or more is refused
+  where kfxgen makes the book from what Calibre keeps (smallest input: 255 nested `<div>`s
+  round a `<p>`), and a file of 257 levels converts whole where Calibre would drop its deepest
+  element and all that follows it (inferred from the 300-level recording; not run).
 - kfxgen's second pass (`keep_nav_listings`) builds a new Stylizer on the unwrapped tree. The
   book's own selectors reach it as Calibre's flattened classes, so they match as before, but
   Calibre's `html.css` is matched again: `table > tr` and `table[align="center"] > caption`
