@@ -1187,8 +1187,8 @@ fn deep_margins(many: usize, css: &str) -> (Result<Vec<Segment>, ItemError>, usi
 }
 
 /// Each span with a margin looks through its parts for its first and last with words, as
-/// kfxgen does: parts × depth in all. The port charges a unit for each part looked at (and its
-/// text), so the search is bounded by the file's style text budget.
+/// kfxgen does: parts × depth in all. The port charges a unit for each part looked at, so the
+/// search is bounded by the file's style text budget.
 #[test]
 fn span_margins_search_is_charged() {
     let levels = deckle_limits::MAX_DEPTH - 3;
@@ -1208,12 +1208,33 @@ fn span_margins_search_is_charged() {
     let (flags, without) = charged(400, ".m { margin: 0 }");
     assert_eq!(flags, 0);
     let (_, without_fewer) = charged(200, ".m { margin: 0 }");
-    // 200 more ids and 200 more breaks: each level looks at 400 more parts, and their text.
-    let more = (with - with_fewer) - (without - without_fewer);
-    assert!(
-        (levels * 400..levels * 420).contains(&more),
-        "{more} for {levels} levels"
+    // 200 more ids and 200 more breaks: each level looks at 400 more parts.
+    assert_eq!(
+        (with - with_fewer) - (without - without_fewer),
+        levels * 400
     );
+}
+
+/// A long plain paragraph in one span with both margins: the search looks at one part from
+/// each side, two units, not the paragraph's length.
+#[test]
+fn span_margins_search_of_a_long_paragraph_is_a_few_units() {
+    let words = "word ".repeat(200_000);
+    let charged = |css: &str| {
+        let file = page(&format!("<p><span class=\"m\">{words}</span></p>"), css);
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+        let mut serials = Serials::default();
+        let segs = Walk::new(&file, &resolver, &mut serials)
+            .inline(first(&file, "p"))
+            .unwrap();
+        assert_eq!(segs.len(), 1);
+        budget.charged()
+    };
+    let with = charged(".m { margin-left: 1em; margin-right: 1px }");
+    let without = charged(".m { margin: 0 }");
+    // The search's two units; what reading the two margins costs is the same either way.
+    assert_eq!(with - without, 2, "{with} {without}");
 }
 
 /// The same search past the budget: as deep as a book may nest, round 50,000 ids and 50,000
