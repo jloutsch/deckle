@@ -2,8 +2,8 @@
 //! The last chapter steps of `extract_chapters_from_oeb` (`converter.py` at kfxgen `ad38ec8`):
 //! whether a dropped contents listing needs a second pass (`_listing_without_contents`), and
 //! the title-page step (`_replace_title_page`), which rebuilds the book's contents page
-//! (`_nav_listing_contents_chapter`, the three splits, `_rebuild_contents_page`,
-//! `_keep_illustrations`).
+//! (`_nav_listing_contents_chapter`, `_listing_under_its_entries` from kfxgen `dc001b1`, the
+//! three splits, `_rebuild_contents_page`, `_keep_illustrations`).
 //!
 //! Identity and value. kfxgen picks the contents page by identity (`is`, `id()`), here by its
 //! place in the list, kept as chapters are inserted before it. It finds the place to insert a
@@ -23,10 +23,10 @@
 //!
 //! On the page itself, `b is first` compares blocks by identity: here by their place.
 //!
-//! kfxgen finds an entry by its words with a scan of every entry, for every block of the page,
-//! and each heading's next link with a scan of every later line, then inserts each heading
-//! line into the list; here the entries are found through a map, the next links in one pass
-//! from the end, and the list is built once.
+//! The entries are found by their words through a map, each heading's next link in one pass
+//! from the end, and the list is built once, as kfxgen does since `fc578fd`; before it, kfxgen
+//! scanned every entry for each block of the page and every later line for each heading, and
+//! inserted each heading line into the list. Its output is the same either way.
 //!
 //! What this step copies is bounded by the chapters it is given (each title and place once,
 //! the page's own text and keys once), which are bounded in turn because assembly counts the
@@ -126,11 +126,17 @@ pub fn replace_title_page(
             nav = Some(n + 1);
         }
     }
-    let book = nav.or_else(|| {
+    let mut book = nav.or_else(|| {
         chapters
             .iter()
             .position(|c| !truthy(c.get("_from_spine")) && is_contents(c))
     });
+    if let (None, Some(b)) = (nav, book)
+        && listing_under_its_entries(chapters, b)
+    {
+        // Printed as the book has it, as Previewer prints it (#782).
+        book = None;
+    }
     if let (None, Some(b)) = (nav, book) {
         bidi = page_bidi(chapters[b].blocks(), Block::get)
             .cloned()
@@ -228,42 +234,80 @@ enum Part<'b> {
     Py(&'b PyValue),
 }
 
-/// `_count_text_blocks`: the blocks with text, counting each paragraph inside a box and in a
-/// native table's cells, however deep (a stack, not recursion).
-fn count_text_blocks<'b>(blocks: impl IntoIterator<Item = &'b Block>) -> usize {
-    let mut stack: Vec<Part> = blocks.into_iter().map(Part::Block).collect();
-    let mut n = 0;
-    while let Some(part) = stack.pop() {
-        let get = |k: &str| match part {
+impl<'b> Part<'b> {
+    fn get(self, k: &str) -> Option<&'b PyValue> {
+        match self {
             Part::Block(b) => b.get(k),
             Part::Py(v) => v.get(k),
-        };
-        match get("type").and_then(PyValue::as_str) {
-            Some("box") => match part {
-                Part::Block(b) => stack.extend(b.blocks().unwrap_or(&[]).iter().map(Part::Block)),
-                Part::Py(v) => stack.extend(list(v.get("blocks")).iter().map(Part::Py)),
-            },
-            Some("table") => {
-                let rows = get("table").and_then(|t| t.get("rows"));
-                for row in list(rows) {
-                    for cell in list(row.get("cells")) {
-                        match cell.get("paragraphs") {
-                            Some(p) if p.is_truthy() => {
-                                stack.extend(list(Some(p)).iter().map(Part::Py))
+        }
+    }
+}
+
+/// The paragraphs of `blocks`, each inside a box and in a native table's cells (a cell of no
+/// paragraphs is one itself), however deep (a stack, not recursion), as `_count_text_blocks`
+/// and `_holds_links` read them.
+fn paragraphs<'b>(blocks: impl IntoIterator<Item = &'b Block>) -> impl Iterator<Item = Part<'b>> {
+    let mut stack: Vec<Part> = blocks.into_iter().map(Part::Block).collect();
+    std::iter::from_fn(move || {
+        while let Some(part) = stack.pop() {
+            match part.get("type").and_then(PyValue::as_str) {
+                Some("box") => match part {
+                    Part::Block(b) => {
+                        stack.extend(b.blocks().unwrap_or(&[]).iter().map(Part::Block))
+                    }
+                    Part::Py(v) => stack.extend(list(v.get("blocks")).iter().map(Part::Py)),
+                },
+                Some("table") => {
+                    let rows = part.get("table").and_then(|t| t.get("rows"));
+                    for row in list(rows) {
+                        for cell in list(row.get("cells")) {
+                            match cell.get("paragraphs") {
+                                Some(p) if p.is_truthy() => {
+                                    stack.extend(list(Some(p)).iter().map(Part::Py))
+                                }
+                                _ => stack.push(Part::Py(cell)),
                             }
-                            _ => stack.push(Part::Py(cell)),
                         }
                     }
                 }
-            }
-            _ => {
-                n += usize::from(shows_text(
-                    get("text").and_then(PyValue::as_str).unwrap_or(""),
-                ))
+                _ => return Some(part),
             }
         }
+        None
+    })
+}
+
+/// `_count_text_blocks`: the paragraphs with text.
+fn count_text_blocks<'b>(blocks: impl IntoIterator<Item = &'b Block>) -> usize {
+    paragraphs(blocks)
+        .filter(|p| shows_text(p.get("text").and_then(PyValue::as_str).unwrap_or("")))
+        .count()
+}
+
+/// `_holds_links`: a paragraph has a link.
+fn holds_links(blocks: &[Block]) -> bool {
+    paragraphs(blocks).any(|p| has_link(p.get("spans")))
+}
+
+/// `_listing_under_its_entries`: the page at `c` is its heading alone, with no listing of its
+/// own dropped, over entries (the chapters right after it deeper in the contents) that hold
+/// links and dropped no listing: the book prints its listings under them (#782). kfxgen finds
+/// the page by value (`chapters.index`); a chapter before it equal to it would be titled so and
+/// not a file's, and would have been picked first.
+fn listing_under_its_entries(chapters: &[Chapter], c: usize) -> bool {
+    let page = &chapters[c];
+    if truthy(page.get("_had_nav_listing")) || count_text_blocks(page.blocks()) > 1 {
+        return false;
     }
-    n
+    let level = |ch: &Chapter| ch.get("toc_level").and_then(PyValue::as_int).unwrap_or(0);
+    let under = || {
+        chapters[c + 1..]
+            .iter()
+            .take_while(|ch| level(ch) > level(page))
+    };
+    under().next().is_some()
+        && !under().any(|ch| truthy(ch.get("_had_nav_listing")))
+        && under().any(|ch| holds_links(ch.blocks()))
 }
 
 /// A list's items; none for what is no list.
@@ -638,7 +682,12 @@ fn rebuild_contents_page(chapters: &mut [Chapter], c: usize) -> Result<(), Error
 
 /// `is_link(b)`: a run of the block is a link.
 fn is_link(b: &Block) -> bool {
-    list(b.get("spans")).iter().any(|span| {
+    has_link(b.get("spans"))
+}
+
+/// A run of `spans` is a link.
+fn has_link(spans: Option<&PyValue>) -> bool {
+    list(spans).iter().any(|span| {
         let flags = match span.as_list() {
             Some([_, _, PyValue::Set(f) | PyValue::List(f) | PyValue::Tuple(f)]) => f.as_slice(),
             _ => &[],

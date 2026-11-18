@@ -488,7 +488,7 @@ fn plan(
                 let mut ids: Vec<&String> = items[lsi].nav_listing_at[n].1.iter().collect();
                 ids.sort();
                 let doc = key_doc(&items[si].href, "");
-                // Each page that keeps the listing makes its keys anew (kfxgen too).
+                // Each page that keeps the listing makes its keys anew (kfxgen's share one list).
                 let bytes: usize = ids.iter().map(|i| i.len()).sum();
                 repeated.add(
                     ids.len()

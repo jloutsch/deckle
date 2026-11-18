@@ -735,8 +735,9 @@ fn book_of_kept_listings(path: &Path, entries: usize) {
     book_of(path, &files, &points);
 }
 
-/// Each page of no blocks that keeps a dropped listing makes its keys anew (kfxgen too); they
-/// are counted, each key its bytes and 48 more, and refused past 33,554,432 bytes. A page here
+/// Each page of no blocks that keeps a dropped listing makes its keys anew (kfxgen's share one
+/// list); they are counted, each key its bytes and 48 more, and refused past 33,554,432 bytes.
+/// A page here
 /// counts 303,890 bytes (5,000 keys of `a.xhtml#`, 56 bytes each, and the ids' 23,890): 220
 /// entries make 110 such pages and convert, 222 make 111 and are refused.
 #[test]

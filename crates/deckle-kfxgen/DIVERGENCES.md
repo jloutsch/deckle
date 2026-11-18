@@ -1062,8 +1062,8 @@ page's count above each have their own, so together they hold at most three time
   converts.
 - **Pages that keep a dropped contents listing.** Each contents entry that makes a page of no
   blocks keeping a listing gets the listing's keys (`_listing_keys`, `"<file>#<id>"` for each
-  id). kfxgen builds these too, so the growth is kfxgen's as well (its memory grows the same
-  way; the port's count stops it). Each key counts its bytes and 48 more, so many short keys
+  id). Since kfxgen `fc578fd` the pages keeping one listing share one list of its keys; the
+  port makes them for each page. Each key counts its bytes and 48 more, so many short keys
   count too. Smallest input: a page with a `<div class="toc">` of 5,000 `<a id>` and 222
   entries titled "Copyright", naming its first id and the page by turns (111 such pages); with
   220 entries the book converts.
