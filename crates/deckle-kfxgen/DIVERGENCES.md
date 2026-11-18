@@ -467,9 +467,14 @@ checked against calibre). It differs on spellings books rarely use:
   port (`1e+3`). `1e3%` is dropped by css_parser and kept by the port.
 - A colour function holding a number of two points (`color: hsl(1.2.3, 50%, 50%)`,
   `rgba(0, 0, 200, 1.2.3)`) is dropped by css_parser: Calibre 9.18.0 keeps the rule with no
-  declaration. The port keeps the declaration (`hsl(1.2 0.3, 50%, 50%)`), so the resolver's
-  `color` differs; it reads it as no colour, and a red paragraph's span holding it gives the
-  same runs as with the rule left empty (measured in the port only).
+  declaration. The port keeps the declaration (`hsl(1.2 0.3, 50%, 50%)`) and reads it as no
+  colour. With `.r { color: red } .h { color: hsl(1.2.3, 50%, 50%) }`,
+  `<div class="r"><p class="h">a</p></div>` is red from kfxgen through Calibre (the paragraph
+  inherits red, as the declaration is gone) and black from the port. A span holding it in a red
+  paragraph gives the same runs in both.
+- An `rgb()` percentage or an `hsl()` hue of 400 digits fails the whole Calibre conversion
+  (`OverflowError` in css_parser); the port writes the book, reading the channel as 255 and the
+  hue as no colour.
 - An escape of a surrogate code point (`\D800`) is kept by Python; the port writes U+FFFD.
 - In `calc()`, css_parser's spacing rules for `*` and `/` are its own: it drops `calc(1px* 2)`,
   `calc(1px/ 2)`, `calc(1px/2/3)` and `calc(1px*2/3)` but keeps `calc(1px *2)`,
