@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Native tables, at kfxgen `ad38ec8`: the table branch of `_walk_element` (`_table_is_native`,
+//! Native tables, at kfxgen `d43b54f`: the table branch of `_walk_element` (`_table_is_native`,
 //! `_is_notes_table`, the contents fallback, `_emit_fostered`, captions), `_table_block` with its
 //! closures (`take`, `build_cell`, `holds_box`, `spaced_block`, `clamp_rowspans`, `own_bidi`,
 //! `part_border`), `_walk_cell`, and the module helpers they call: `_fostered_content`,

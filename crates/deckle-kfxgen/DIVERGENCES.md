@@ -337,7 +337,8 @@ Calibre writes one `page_styles*.css` per distinct set of `@page` and `@font-fac
 the files it flattens (`flatcss.py` `collect_global_css`). Telling those sets apart needs the
 book's CSS, which the css module reads (phase 2 Tasks 5 to 7); until then `oeb_view` writes one
 `page_styles.css`. The `cascade/` test allow-lists the others by id (`css_quirks` has three).
-This entry goes when Task 7 makes them.
+The CSS is read now (phase 2's Task 7), but the port still writes one; this entry goes when it
+writes them.
 
 ## XHTML that is not well-formed
 
@@ -792,11 +793,14 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   it for a block, and then for words (`_inline_blocks_as_spans`, `_is_spacer`), once for each
   such element round them, as kfxgen does. Each element looked at is charged a unit of the
   file's style text budget each time, and the white space the words look reads (it stops at
-  the first word, which it does not read), so such elements nested deep round many elements are refused where kfxgen makes
-  the book. Smallest input: 253 nested `<div class="w">` with `.w { display: inline }`, round
-  the word "x" and 1,723 empty `<span>`s (1,722 convert, charged 499,928 of the 500,000 units;
-  kfxgen 3641f3d's `extract_blocks_from_html`, run by name outside calibre, makes its one
-  paragraph).
+  the first word, which it does not read), so such elements nested deep round many elements
+  are refused where kfxgen makes the book. Smallest input: 253 nested `<div class="w">y` with
+  `.w { display: inline }`, each holding a word of its own so that none is unwrapped, round
+  the word "x" and 1,833 empty `<span>`s (1,832 convert, charged 499,851 of the 500,000
+  units). That kfxgen makes this book is worked out (it has no such budget), not run; its
+  `extract_blocks_from_html`, run by name outside calibre on the same `<div>`s without their
+  "y"s, made its one paragraph. Without the "y"s, the `<div>`s past 100 levels are unwrapped
+  first, as kfxgen unwraps them, and the search then costs too little to refuse.
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies
@@ -945,6 +949,11 @@ crate.
   1,920 px is fitted from the drawn pixels, which is what kfxgen's fitting decodes from the PNG
   it writes, without the port writing it whole first. Smallest input: `transparent_pngs`'s
   `rgba.png`, 16 × 12.
+- A drawn picture within 1,920 px is written whole at the encoder's best level, as kfxgen
+  writes its own at a high one (each of the 12 drawn PNGs recorded from kfxgen marks zlib level
+  7 to 9 in its zlib header). It costs time an opaque picture kept as it is does not: 1.7 s in
+  a release build (load 10 to 23) for a 1,920 × 1,920 grey picture of 1-bit noise with a
+  clear colour, against 2 ms for the same picture with none.
 - A re-encoded PNG with no alpha is the smaller of the PNG and a JPEG at quality 85 in both, but
   the sizes being compared are each encoder's, so the format chosen can differ. kfxgen also
   tries a palette PNG for a palette source, which the port does not. So whether a picture
@@ -962,7 +971,20 @@ crate.
   from libpng, not run) and is drawn onto white here. A palette one with a clear colour so cut
   is read in both: kfxgen writes its chunks again, IEND whole (`transparent_pngs`'s
   `palette_cut.png`). A palette PNG whose PLTE length is not a multiple of 3 is left out
-  before it is decoded, as kfxgen leaves it out (libpng refuses it).
+  before it is decoded, as kfxgen leaves it out (libpng refuses it). A palette PNG with a
+  clear colour and a second PLTE after its picture data (4 bytes) is kept here, its palette
+  drawn onto white: the rewrite, kfxgen's, makes every PLTE the first one mixed, and the
+  decode that follows reads the file. libpng refuses a second PLTE, so kfxgen likely leaves it
+  out (worked out, not run).
+- A PNG's iCCP, zTXt and iTXt chunks, whose bodies are compressed, are taken out of the copy
+  the port decodes, so a decoder never inflates them: before, an iCCP of about 1 MB whose
+  profile inflates to 1 GiB made reading one such picture allocate about 1.1 GB, outside the
+  picture limits (`a_png_profile_inflating_to_1_gib_is_not_inflated`: two such pictures,
+  2,230,491,173 bytes allocated and a 2.17 GB peak before; 7,358,535 bytes and a 28 MB peak
+  after). The pixels do not depend on them. A picture kept as it is, or a palette one whose
+  chunks are written again, keeps its profile in both. A picture the port draws onto white,
+  fits or re-encodes carries no profile, as before. Whether Qt carries a profile into the
+  picture kfxgen draws is not known: no recorded picture, source or kfxgen's, has one.
 - A picture whose header states more than 100 megapixels (`deckle_limits::MAX_IMAGE_PIXELS`),
   or that needs more than `image`'s 512 MiB to decode, refuses the book (`Error::TooLarge`)
   before it is decoded. calibre lets Qt allocate up to 1,024 MB for a picture

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Margins and the space between blocks, at kfxgen `ad38ec8`: what the walk notes on and
+//! Margins and the space between blocks, at kfxgen `d43b54f`: what the walk notes on and
 //! beside its blocks (`_note_margins`, `_note_padding`, `_box_share`,
 //! `_carry_container_margins`, `_emit_space` for spacers), and `_space_between`, which turns
 //! those margins into each block's space above and below once the walk is done

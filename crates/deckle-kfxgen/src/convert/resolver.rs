@@ -2,7 +2,7 @@
 //! kfxgen's per-file style resolver: `converter.py` `_build_style_resolver` and the helpers it
 //! calls (`_font_size_px`, `_line_height_factor`, `_specified_inherited`, `_specified_colour`,
 //! `_decoration_lines`, `_first_letter_css`, `_q_css`, `_book_height`, `_vertical_box`,
-//! `_box_background`), at kfxgen `ad38ec8`. It answers what the block and inline walks ask of
+//! `_box_background`), at kfxgen `d43b54f`. It answers what the block and inline walks ask of
 //! an element's CSS, from the styles kfxgen's `Stylizer` gives it ([`Styles`]).
 //!
 //! Hostile input: kfxgen walks the ancestors for many of the values, and `_font_size_px`

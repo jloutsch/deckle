@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The last chapter steps of `extract_chapters_from_oeb` (`converter.py` at kfxgen `ad38ec8`):
+//! The last chapter steps of `extract_chapters_from_oeb` (`converter.py` at kfxgen `d43b54f`):
 //! whether a dropped contents listing needs a second pass (`_listing_without_contents`), and
 //! the title-page step (`_replace_title_page`), which rebuilds the book's contents page
 //! (`_nav_listing_contents_chapter`, `_listing_under_its_entries` from kfxgen `dc001b1`, the

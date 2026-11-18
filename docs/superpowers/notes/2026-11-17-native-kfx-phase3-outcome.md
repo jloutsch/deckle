@@ -401,8 +401,9 @@ Each is in `crates/deckle-kfxgen/DIVERGENCES.md` with its smallest input.
 - A span's margin of 39 to 308 digits fails the book (deckle-kfx's decimal holds 38), where
   kfxgen writes it.
 - Budget refusals where kfxgen makes the book: 253 nested spans with a margin round 1,977
-  `<br/>`s; 253 nested `<div>`s drawn inline round a word and 1,723 empty `<span>`s; 131
-  wrappers unwrapped into a parent holding 3,754 comments.
+  `<br/>`s; 253 nested `<div>`s drawn inline, each holding a word so that none is unwrapped,
+  round a word and 1,833 empty `<span>`s (1,832 convert at 499,851 units); 131 wrappers
+  unwrapped into a parent holding 3,754 comments.
 - The port's CSS layer keeps a colour function holding a number of two points
   (`hsl(1.2.3, 50%, 50%)`), which Calibre drops, so a paragraph loses the colour it would
   inherit.
@@ -415,6 +416,14 @@ Each is in `crates/deckle-kfxgen/DIVERGENCES.md` with its smallest input.
 - A PNG with an alpha channel or a tRNS chunk comes out equal to kfxgen's in pixels, colour
   type, bit depth and size, not in bytes (Qt writes it through libpng).
 - A PNG with a chunk past the file's end is kept as it is; kfxgen leaves it out.
+- A palette PNG with a clear colour and a second PLTE after its picture data is kept, its
+  palette drawn onto white; kfxgen likely leaves it out (worked out, not run).
+- A drawn picture within 1,920 px is written whole at the encoder's best level, as kfxgen
+  writes its own at zlib's level 7 to 9: 1.7 s in a release build for a 1,920 × 1,920 picture
+  of 1-bit noise with a clear colour, 2 ms for the same picture kept as it is.
+- A PNG's iCCP, zTXt and iTXt chunks are taken out of the copy that is decoded, so a profile
+  of about 1 MB that inflates to 1 GiB is never inflated (before: about 1.1 GB allocated for
+  one such picture). The bytes written do not change.
 
 ### Gates for phase 4 this move added
 
@@ -429,6 +438,21 @@ Each is in `crates/deckle-kfxgen/DIVERGENCES.md` with its smallest input.
   calls this crate.
 - The blend of a transparent PNG onto white follows Qt's arithmetic as fitted to the
   recordings (24 rounding pairs among them), not as read from Qt's source.
+- The conversion's time is not limited: a book built near the limits takes a minute or more.
+- The worst accepted book, measured in the final review (release, load 11 to 24): 499,000
+  one-word paragraphs in 4 files take 2.42 GB and 45.5 s (phase 3 measured 2.2 GB and 41 s);
+  with a span with side margins round each paragraph's word, 2.84 GB and 61 s.
+- `Dom`, `File` and `Book` are no longer `Sync` (the flags marking a block walked as a span
+  are `Cell`s): a caller cannot share a read book between threads.
+- A 16-bit PNG counts the 8-bit copy drawing it onto white makes against the 512 MiB decode
+  limit, so 16-bit RGBA refuses the book from about 48.8 megapixels (59.7 for 16-bit RGB),
+  where kfxgen converts it.
+- A drawn picture within 1,920 px costs 1.7 s at 1,920 × 1,920 (above); a palette PNG with a
+  second PLTE is kept where kfxgen likely leaves it out (worked out, not run).
+- Compressed PNG chunks: JPEG, GIF and WebP were read for the same shape, not run. A JPEG's
+  profile is copied as stored (each segment under 64 KiB, all of them no larger than the
+  file); a GIF holds no compressed metadata; WebP is not decoded at all. Whether Qt carries a
+  PNG's profile into the picture kfxgen draws is not known: no recorded picture has one.
 
 ### Not checked in this move
 

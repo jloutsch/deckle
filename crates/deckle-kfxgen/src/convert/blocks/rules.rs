@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Rules and the borders a rule or a box draws, at kfxgen `ad38ec8`: `_emit_rule` (an `<hr>`),
+//! Rules and the borders a rule or a box draws, at kfxgen `d43b54f`: `_emit_rule` (an `<hr>`),
 //! `_rule_look`, `_float_or_none`, and `_css_border` with `_border_colour`, which `_make_box`
 //! reads too.
 //!

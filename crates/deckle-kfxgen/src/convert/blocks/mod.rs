@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A spine file's blocks: kfxgen's `extract_blocks_from_html` (`converter.py`, at kfxgen
-//! `ad38ec8`), the tree walk that decides what is a block, writes each run of inline content
+//! `d43b54f`), the tree walk that decides what is a block, writes each run of inline content
 //! as a paragraph, and records anchors, page breaks and front matter.
 //!
 //! Blocks are ordered maps ([`Block`], plan decision 3): the model compares Python's key order.

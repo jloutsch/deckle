@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A block's inline content as text segments with run flags: kfxgen's `_walk_inline` and its
-//! helpers (`converter.py`, at kfxgen `ad38ec8`): `_nest_shift`, `_whole_baseline_dropped`,
+//! helpers (`converter.py`, at kfxgen `d43b54f`): `_nest_shift`, `_whole_baseline_dropped`,
 //! `_white_space_flags`, `_css_emphasis`, `_is_link_flag`, `_near_black`, `_last_shown`,
 //! `_text_before`, `_is_all_its_link_shows`, `_draws_as_block`, `_turned_parts`,
 //! `_ruby_parts`, `_own_anchor_ids`, `_subtree_anchor_ids`, `_epub_types`, `_is_non_rendered`,

@@ -5,7 +5,7 @@
 //! `_walk_split_row`, `_inline_picture_parts`, and the module helpers they call
 //! (`_is_nav_listing`, `_is_front_matter`, `_page_breaks`, `_clear_side`,
 //! `_pictures_among_words`, `_lone_block_picture`, `_is_spacer`, `_anchors_follow_rows`,
-//! `_row_align`, `_dedupe_keep_order`), at kfxgen `ad38ec8`; and, from `62ea586`, the blocks
+//! `_row_align`, `_dedupe_keep_order`), at kfxgen `d43b54f`; among them, from `62ea586`, the blocks
 //! drawn inline walked as spans (`_inline_blocks_as_spans`, `_styles_its_own_box`,
 //! `_nonzero_length`, the wrapper `extract_blocks_from_html` that puts their tags back).
 //! Lists are `lists.rs`, tables `tables.rs`.

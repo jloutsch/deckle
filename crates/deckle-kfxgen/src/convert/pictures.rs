@@ -2,7 +2,7 @@
 //! Pictures in a paragraph's text: kfxgen's `_make_img_token`, `_strip_token_controls`,
 //! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`, `_img_float`,
 //! `_css_background_image`, `_svg_image_refs`, `_svg_text_paragraphs`, `_svg_own_style`,
-//! `_svg_draws_shapes_only` and `_resolve_img_src` (`converter.py`, at kfxgen `ad38ec8`).
+//! `_svg_draws_shapes_only` and `_resolve_img_src` (`converter.py`, at kfxgen `d43b54f`).
 //!
 //! A picture goes into the text as a token (`_img_tokens.py`) naming it by href, with the size,
 //! float and extras its markup and CSS ask for. Nothing here opens a file or reads a picture's

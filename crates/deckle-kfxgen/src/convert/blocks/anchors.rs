@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The end of `extract_blocks_from_html` (at kfxgen `ad38ec8`): the ids left at the file's
+//! The end of `extract_blocks_from_html` (at kfxgen `d43b54f`): the ids left at the file's
 //! end, the flat block of a file with no block element, and `_attach_anchor_keys`.
 //!
 //! Each anchor key is a copy of the file's href and an id, for every id of every block: the

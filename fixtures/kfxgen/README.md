@@ -372,6 +372,20 @@ pass's, `_footnote_keys`') gives other values, so it holds for every pass.
    recorded output changed names what the port must change.
 4. Port the changes, then update `DIVERGENCES.md` where a difference from kfxgen opened or closed.
 
+What the move from `ad38ec8` to `d43b54f` also needed:
+
+- A commit that changes output where no recorded book changes gets a synthetic source of its
+  own in `tools/ref/make_convert_epubs.py` that reaches the changed lines.
+- Extend that source until every changed branch is reached, checked against the diff (the first
+  sources reached 55 of the 99 branches a review listed).
+- Where a new recording differs from the committed model only in the order of `images`, keep
+  the committed `model.json.gz` (see above): neither side's KFX depends on that order.
+- In a target folder shared with other checkouts, touch `src/lib.rs` and `tests/it/main.rs`
+  before a run you rely on: a stale test binary gave 454 passes and 8 failures.
+- The pin has other homes: `KFXGEN_MIN` in `tools/ref/kfxgen_models.sh`, `KFXGEN_COMMIT` in
+  `crates/deckle-kfxgen/src/convert/mod.rs`, `NOTICE`, `src/lib.rs`, the spec, this README, and
+  the module docs that say which commit they follow.
+
 Two checks before the new commit counts as ported; the recorded books do not cover either:
 
 - **Text patterns.** For each function in the diff that uses a regex, `str.lower`, `casefold`,

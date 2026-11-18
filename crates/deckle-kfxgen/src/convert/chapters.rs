@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The book's files as chapter assembly takes them: kfxgen's per-file loop
 //! (`converter.py` `extract_chapters_from_oeb` up to `_assemble_chapters_by_coordinate`, at
-//! kfxgen `ad38ec8`), the chapter dicts, and `_split_by_writing_mode`.
+//! kfxgen `d43b54f`), the chapter dicts, and `_split_by_writing_mode`.
 //!
 //! Each pass extracts every file once, charged to a [`TextBudget`] of the file's own, made new
 //! for the pass (the same one the pass's note and link scans charge), so a file the first pass
