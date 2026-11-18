@@ -966,21 +966,29 @@ crate.
   disagree on other damaged files. A PNG with a chunk after its picture data that runs past
   the end of the file is left out by kfxgen (libpng reads to IEND and fails) and kept here as
   it is, transparency and all, as its chunks don't parse (recorded once on a 4 × 2 palette PNG
-  with a clear colour whose IEND is replaced by a `tEXt` stating 1,000 bytes over 5; that file
-  is `past_end_palette.png` in `damaged_transparent_pngs_are_kept_drawn_or_left_out`). A PNG
+  with a clear colour whose IEND is replaced by a `tEXt` stating 1,000 bytes over 5; the same
+  shape, 2 × 1 with another palette, is `past_end_palette.png` in
+  `damaged_transparent_pngs_are_kept_drawn_or_left_out`, its kfxgen outcome worked out from that
+  recording). A PNG
   with an alpha channel cut inside IEND's CRC is likely left out by kfxgen too (worked out
   from libpng, not run) and is drawn onto white here. A palette one with a clear colour so cut
   is read in both: kfxgen writes its chunks again, IEND whole (`transparent_pngs`'s
   `palette_cut.png`). A palette PNG whose PLTE length is not a multiple of 3 is left out
-  before it is decoded, as kfxgen leaves it out (libpng refuses it). A palette PNG with a
+  before it is decoded, as kfxgen leaves it out (libpng refuses it; worked out, not run). A
+  palette PNG with a
   clear colour and a second PLTE after its picture data (4 bytes) is kept here, its palette
   drawn onto white: the rewrite, kfxgen's, makes every PLTE the first one mixed, and the
   decode that follows reads the file. libpng refuses a second PLTE, so kfxgen likely leaves it
   out (worked out, not run).
 - A PNG's iCCP, zTXt and iTXt chunks, whose bodies are compressed, are taken out of the copy
-  the port decodes, so a decoder never inflates them: before, an iCCP of about 1 MB whose
-  profile inflates to 1 GiB made reading one such picture allocate about 1.1 GB, outside the
-  picture limits (`a_png_profile_inflating_to_1_gib_is_not_inflated`: two such pictures,
+  the port decodes when they stand between IHDR, the first chunk, and the first IDAT, the only
+  place the decoder inflates a profile; anywhere else the decoder refuses the file (before
+  IHDR, between IDATs, as libpng does) or does not inflate them (after the picture data, a
+  second iCCP), so they are left in and which pictures decode does not change. The copy is
+  not charged: it is no larger than the file and held only while the picture is decoded.
+  Before, an iCCP of about 1 MB whose profile inflates to 1 GiB made reading one such
+  picture allocate about 1.1 GB, outside the picture limits
+  (`a_png_profile_inflating_to_1_gib_is_not_inflated`, with its first two pictures:
   2,230,491,173 bytes allocated and a 2.17 GB peak before; 7,358,535 bytes and a 28 MB peak
   after). The pixels do not depend on them. A picture kept as it is, or a palette one whose
   chunks are written again, keeps its profile in both. A picture the port draws onto white,

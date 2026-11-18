@@ -421,9 +421,11 @@ Each is in `crates/deckle-kfxgen/DIVERGENCES.md` with its smallest input.
 - A drawn picture within 1,920 px is written whole at the encoder's best level, as kfxgen
   writes its own at zlib's level 7 to 9: 1.7 s in a release build for a 1,920 × 1,920 picture
   of 1-bit noise with a clear colour, 2 ms for the same picture kept as it is.
-- A PNG's iCCP, zTXt and iTXt chunks are taken out of the copy that is decoded, so a profile
-  of about 1 MB that inflates to 1 GiB is never inflated (before: about 1.1 GB allocated for
-  one such picture). The bytes written do not change.
+- A PNG's iCCP, zTXt and iTXt chunks between IHDR and the first IDAT are taken out of the copy
+  that is decoded, so a profile of about 1 MB that inflates to 1 GiB is never inflated (before:
+  about 1.1 GB allocated for one such picture). Which pictures are kept, and the bytes written,
+  do not change: such chunks anywhere else are left in, where the decoder refuses the file or
+  does not inflate them.
 
 ### Gates for phase 4 this move added
 
@@ -446,7 +448,7 @@ Each is in `crates/deckle-kfxgen/DIVERGENCES.md` with its smallest input.
   are `Cell`s): a caller cannot share a read book between threads.
 - A 16-bit PNG counts the 8-bit copy drawing it onto white makes against the 512 MiB decode
   limit, so 16-bit RGBA refuses the book from about 48.8 megapixels (59.7 for 16-bit RGB),
-  where kfxgen converts it.
+  where kfxgen converts it (worked out, not run).
 - A drawn picture within 1,920 px costs 1.7 s at 1,920 × 1,920 (above); a palette PNG with a
   second PLTE is kept where kfxgen likely leaves it out (worked out, not run).
 - Compressed PNG chunks: JPEG, GIF and WebP were read for the same shape, not run. A JPEG's

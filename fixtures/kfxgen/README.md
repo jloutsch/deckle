@@ -382,6 +382,8 @@ What the move from `ad38ec8` to `d43b54f` also needed:
   the committed `model.json.gz` (see above): neither side's KFX depends on that order.
 - In a target folder shared with other checkouts, touch `src/lib.rs` and `tests/it/main.rs`
   before a run you rely on: a stale test binary gave 454 passes and 8 failures.
+- A source the port's reader refuses goes in `SET_ASIDE` (`tests/it/support.rs`) with a test
+  file of its own that makes the comparisons the walks would (`deep_nesting.rs`).
 - The pin has other homes: `KFXGEN_MIN` in `tools/ref/kfxgen_models.sh`, `KFXGEN_COMMIT` in
   `crates/deckle-kfxgen/src/convert/mod.rs`, `NOTICE`, `src/lib.rs`, the spec, this README, and
   the module docs that say which commit they follow.
