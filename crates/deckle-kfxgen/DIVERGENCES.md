@@ -1,6 +1,6 @@
 # Where the port differs from kfxgen
 
-Deliberate differences between `deckle-kfxgen` and kfxgen `ad38ec8`, each with why. Line
+Deliberate differences between `deckle-kfxgen` and kfxgen `d43b54f`, each with why. Line
 citations are at `4b81651`, an earlier pin, unless a section names another commit.
 
 ## Unicode version of Python's character classes
@@ -670,7 +670,7 @@ each href it rejects to its security log; the port has no such log.
 ## Run flags and numbers in the inline helpers
 
 `inline_style.py`'s helpers read Python values, and the port holds them in Rust ones
-(`src/convert/inline_style.rs`, `src/convert/font_table.rs`, at ad38ec8):
+(`src/convert/inline_style.rs`, `src/convert/font_table.rs`, at d43b54f):
 
 - A font weight past an i64 (`parse_weight`, `int()` of up to 4,300 digits) is `i64::MAX` or
   `i64::MIN`; Python keeps the whole number. Whether a run is bold comes out the same.
@@ -700,7 +700,7 @@ failed"), and the book is still made.
 
 ## The inline walk
 
-`_walk_inline` and its helpers (`src/convert/inline.rs`, `quotes.rs`, `bidi.rs`, at ad38ec8):
+`_walk_inline` and its helpers (`src/convert/inline.rs`, `quotes.rs`, `bidi.rs`, at d43b54f):
 
 - kfxgen recurses once per nested element, and past Python's recursion limit raises
   `RecursionError`, which leaves the spine item out. The port walks with a stack of its own
@@ -725,7 +725,7 @@ failed"), and the book is still made.
 
 ## Pictures in text and initials
 
-The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at ad38ec8):
+The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at d43b54f):
 
 - An inline `<svg>` that draws shapes and nothing kfxgen takes from it (no `<image>`, no
   `<text>`, not hidden by its own style or attributes) is refused (`Error::Unsupported`, "SVG
@@ -751,7 +751,7 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
 
 ## The block walk
 
-`extract_blocks_from_html`'s walk (`src/convert/blocks/`, `block_bidi.rs`, at ad38ec8):
+`extract_blocks_from_html`'s walk (`src/convert/blocks/`, `block_bidi.rs`, at d43b54f):
 
 - kfxgen recurses four calls per nested container (`_walk`, `_walk_flow`, `_walk_element`,
   `_walk_container`), and past Python's recursion limit raises `RecursionError`, which leaves
@@ -852,7 +852,7 @@ differs:
 
 ## Lists
 
-kfxgen's list code (`src/convert/blocks/lists.rs`, at ad38ec8):
+kfxgen's list code (`src/convert/blocks/lists.rs`, at d43b54f):
 
 - Python's int has no bound, so an `<ol start>` or `<li value>` of any length up to 4,300 digits
   is a number to kfxgen. The port reads it exactly within an i128. A typed marker past that, or
@@ -869,7 +869,7 @@ kfxgen's list code (`src/convert/blocks/lists.rs`, at ad38ec8):
 
 ## Boxes
 
-kfxgen's boxes (`src/convert/blocks/boxes.rs`, at ad38ec8):
+kfxgen's boxes (`src/convert/blocks/boxes.rs`, at d43b54f):
 
 - A box copies its blocks' texts and ids once more at each level of nesting (`_make_box`, as
   `_list_box`); the copies are charged to the file's style text budget. 32 bordered `<div>`s
@@ -886,7 +886,7 @@ kfxgen's boxes (`src/convert/blocks/boxes.rs`, at ad38ec8):
 
 ## Tables
 
-kfxgen's native tables (`src/convert/blocks/tables.rs`, at ad38ec8):
+kfxgen's native tables (`src/convert/blocks/tables.rs`, at d43b54f):
 
 - A table holding an `<epub:switch>` anywhere in it stops the file (`Error::Unsupported`,
   "tables holding an epub:switch") when native tables are on. kfxgen's `_shown_tree` deep-copies
@@ -922,7 +922,7 @@ kfxgen's native tables (`src/convert/blocks/tables.rs`, at ad38ec8):
 
 ## The book's pictures and cover
 
-The pictures and cover handed to the generator (`src/convert/images.rs`, at 3641f3d). kfxgen
+The pictures and cover handed to the generator (`src/convert/images.rs`, at d43b54f). kfxgen
 decodes, scales, blends and writes pictures with Qt through calibre; the port uses the `image`
 crate.
 

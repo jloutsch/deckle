@@ -163,7 +163,7 @@ pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
 
 /// The kfxgen release and commit the port follows, as a model names them.
 const KFXGEN_VERSION: &str = "5.24.0";
-const KFXGEN_COMMIT: &str = "ad38ec8";
+const KFXGEN_COMMIT: &str = "d43b54f";
 
 /// `extract_chapters_from_oeb` and its rerun (`_with_listings_kept`): the files' blocks
 /// assembled into chapters, read again printing the contents listings when dropping them

@@ -2,10 +2,10 @@
 
 Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference for the native
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
-kfxgen commit `ad38ec8` (5.24.0 plus #753 to #778) and is being moved to `3641f3d` (#780 to
-#798). `models/`, `cascade/` and `convert/` were dumped from `3641f3d` with Deckle's own hook
-(`tools/ref/kfxgen_hook/`); `golden/` is the same at both commits. Nothing in the kfxgen repo is
-changed.
+kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
+#778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped from `d43b54f` with
+Deckle's own hook (`tools/ref/kfxgen_hook/`); `golden/` is the same at both commits. Nothing in
+the kfxgen repo is changed.
 
 ## golden/
 
@@ -20,7 +20,7 @@ synthetic EPUBs (`tests/fixtures/golden/inputs.py`) without Calibre, through
 | `body_images.kfx` | `6cd2d5426d20092e` |
 | `table_cells.kfx` | `2b646ac746a8baf9` |
 
-Regenerate: `git -C <kfxgen> show ad38ec8:tests/fixtures/golden/expected/<name>.kfx > golden/<name>.kfx`
+Regenerate: `git -C <kfxgen> show d43b54f:tests/fixtures/golden/expected/<name>.kfx > golden/<name>.kfx`
 (`body_images.kfx` changed at `f605dd6`, #769; the others are as at `4b81651`).
 
 **Found (phase 1, task 1):** `read_kfx` then `write_kfx` with `WriteOptions::from_doc`
@@ -46,11 +46,11 @@ checkout, since the default is next to the worktree, not next to the main checko
 give the same `expected.kfx`, and the same `model.json` but for the order of the `images`
 argument of a book with several pictures, which calibre lists in another order from run to run
 (`block_picture_769`, `block_picture_770`, `pictures_side_by_side_766` and
-`vertical_pictures_761` on 2026-11-14; the committed models were kept). The script
-needs kfxgen `ad38ec8` or later (the commit the port follows), and stops on a
-`KFXGEN_REF` that doesn't contain it. It exports commit
-`KFXGEN_REF` (default `3641f3d`, the commit the port is moving to) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only
-read) with `git archive`, puts the hook into the export
+`vertical_pictures_761` on 2026-11-14, and `transparent_pngs` too on 2026-11-18; the committed
+models were kept). The script needs kfxgen `d43b54f` or later (the commit the port follows), and
+stops on a `KFXGEN_REF` that doesn't contain it. It exports commit `KFXGEN_REF` (default
+`d43b54f`) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
+`git archive`, puts the hook into the export
 (`tools/ref/kfxgen_hook/inject.py` adds a call at the top of `generate_full_book`, and the two
 calls `cascade/` needs, and stops if an anchor line has moved), and builds the Calibre plugin from that export. kfxgen's `convert`
 runs the generator inside `page_width`, 480pt for a vertical-rl book (#754); that is not an
