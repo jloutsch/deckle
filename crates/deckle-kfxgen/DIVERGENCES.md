@@ -826,9 +826,11 @@ differs:
 
 - Calibre's parser keeps 256 levels of a file (`<html>` as 1) and drops everything after its
   deepest point: of `deep_nesting`'s 300-level file, kfxgen gets 254 `<div>`s, the last empty,
-  and no `INNERWORD` or `AFTERWORD`. The port's reader reads a file as XML up to 256 levels and
-  as HTML up to 257, and refuses a deeper one, which stops the book ("this file is nested more
-  than 256 levels deep"). So a file of 258 levels or more is refused where kfxgen makes the book
+  and no `INNERWORD` or `AFTERWORD`. The port's reader reads a file as XML up to 256 levels;
+  past that the XML parse refuses it and it is read as HTML, whose limit of 256 counts from
+  `<html>`'s children, so 257 levels are read too. A deeper file is refused, which stops the
+  book ("this file is nested more than 256 levels deep"): 256 and 257 levels convert, 258 is
+  refused (`a_file_at_the_readers_limit_converts`). So a file of 258 levels or more is refused where kfxgen makes the book
   from what Calibre keeps (smallest input: 255 nested `<div>`s round a `<p>`), and a file of 257
   levels converts whole where Calibre would drop its deepest element and all that follows it
   (inferred from the 300-level recording; not run).
