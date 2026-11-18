@@ -82,6 +82,7 @@ fn the_dumps_are_from_calibre_9_18() {
         .map(|e| e.unwrap())
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| !crate::support::set_aside(name))
         .collect();
     found.sort();
     assert_eq!(found, BOOKS);

@@ -18,7 +18,7 @@ use crate::convert_support::model_diff;
 /// Arguments that cannot match yet, with why: (source, argument). Empty is the goal.
 const SKIP: &[(&str, &str)] = &[];
 
-/// Every source fixture: each has a model kfxgen made from it.
+/// Every source fixture but [`crate::support::SET_ASIDE`]: each has a model kfxgen made from it.
 pub(crate) fn sources() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(fixtures::kfxgen("sources"))
         .unwrap()
@@ -26,6 +26,7 @@ pub(crate) fn sources() -> Vec<String> {
             let name = e.unwrap().file_name().into_string().unwrap();
             name.strip_suffix(".epub").map(str::to_owned)
         })
+        .filter(|name| !crate::support::set_aside(name))
         .collect();
     names.sort();
     names
@@ -47,7 +48,7 @@ pub(crate) fn dict(v: &PyValue) -> BTreeMap<String, &PyValue> {
 #[test]
 fn book_arguments_match_every_model() {
     let names = sources();
-    assert_eq!(names.len(), 62, "the source fixtures");
+    assert_eq!(names.len(), 61, "the source fixtures");
     let mut failures = Vec::new();
     let mut compared = 0;
     for name in &names {
@@ -74,7 +75,7 @@ fn book_arguments_match_every_model() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(compared, 62 * 13 - SKIP.len());
+    assert_eq!(compared, 61 * 13 - SKIP.len());
 }
 
 #[test]
@@ -277,7 +278,7 @@ fn calibre_opf_facts_match_what_calibre_wrote() {
         checked += 1;
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(checked, 62);
+    assert_eq!(checked, 61);
     assert_eq!(generated, ["ruby"]);
     // Calibre's OPF keeps each date as written: padded, empty, in words, a year alone.
     let dates: Vec<&str> = dates.iter().map(String::as_str).collect();

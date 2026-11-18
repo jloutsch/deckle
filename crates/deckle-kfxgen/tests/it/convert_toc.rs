@@ -66,7 +66,7 @@ fn contents(book: &Book, opf: &CalibreOpf) -> (Vec<TocEntry>, Vec<usize>) {
 #[test]
 fn contents_entries_and_file_order_match_the_dump() {
     let names = sources();
-    assert_eq!(names.len(), 62, "the source fixtures");
+    assert_eq!(names.len(), 61, "the source fixtures");
     let mut failures = Vec::new();
     for name in &names {
         let (book, opf) = read(name);

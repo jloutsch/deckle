@@ -63,18 +63,27 @@ pub fn allocated_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
     (got, ALLOCATED.with(std::cell::Cell::get) - before)
 }
 
-/// Every book under `fixtures/kfxgen/cascade/`.
+/// Sources recorded and committed but left out of the walks over every source, with why.
+/// `deep_nesting` holds files 201 and 300 levels deep: reading them recurses in roxmltree
+/// past a debug build's 2 MiB test thread (about 133 levels) and would abort the binary.
+pub const SET_ASIDE: &[(&str, &str)] = &[("deep_nesting", "read on a large-stack thread, Task 5")];
+
+/// Whether `name` is one of [`SET_ASIDE`].
+pub fn set_aside(name: &str) -> bool {
+    SET_ASIDE.iter().any(|(n, _)| *n == name)
+}
+
+/// Every book under `fixtures/kfxgen/cascade/` but [`SET_ASIDE`].
 /// How long a cost test may take. Debug builds run several times slower and share the machine
 /// with other test threads; 30 s still fails a quadratic loop (the ones found took 19 to 106 s).
 pub const COST_LIMIT: std::time::Duration =
     std::time::Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 5 });
 
-pub const BOOKS: [&str; 27] = [
+pub const BOOKS: [&str; 26] = [
     "cell_trailing_id",
     "comments_in_tree",
     "contents_under_entries",
     "css_quirks",
-    "deep_nesting",
     "directions",
     "fake_margins",
     "fonts",

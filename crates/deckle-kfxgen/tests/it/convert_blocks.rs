@@ -34,7 +34,6 @@ const FIXTURES: &[&str] = &[
     "contents_under_entries",
     "css_quirks",
     "dark_boxes",
-    "deep_nesting",
     "directions",
     "drop_caps",
     "fake_margins",

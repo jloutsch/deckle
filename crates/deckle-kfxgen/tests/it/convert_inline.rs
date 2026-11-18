@@ -94,7 +94,7 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 #[test]
 fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
-    assert_eq!(names.len(), 62, "the source fixtures");
+    assert_eq!(names.len(), 61, "the source fixtures");
     let mut failures = Vec::new();
     let (mut files_compared, mut calls, mut skipped) = (0, 0, 0);
     let mut jumps = Vec::new();

@@ -25,7 +25,7 @@ fn read_book_matches_every_dump() {
         check_book(&book, &Dump::fixture(name), &mut tally);
     }
     tally.assert_clean(&allowed());
-    assert_eq!(tally.books.len(), 27);
+    assert_eq!(tally.books.len(), 26);
     assert_eq!(
         (tally.files, tally.rules, tally.font_faces),
         (66, 427, 3),

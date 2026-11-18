@@ -22,7 +22,7 @@ use crate::support::{COST_LIMIT, find};
 /// Files whose rows cannot match yet, with why: (source, NNN). Empty is the goal.
 const SKIP: &[(&str, &str)] = &[];
 
-/// Every source fixture with convert dumps.
+/// Every source fixture with convert dumps, but [`crate::support::SET_ASIDE`].
 pub fn sources() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(fixtures::kfxgen("sources"))
         .unwrap()
@@ -30,6 +30,7 @@ pub fn sources() -> Vec<String> {
             let name = e.unwrap().file_name().into_string().unwrap();
             name.strip_suffix(".epub").map(str::to_owned)
         })
+        .filter(|name| !crate::support::set_aside(name))
         .collect();
     names.sort();
     names
@@ -38,7 +39,7 @@ pub fn sources() -> Vec<String> {
 #[test]
 fn resolver_matches_the_dump_for_every_element() {
     let names = sources();
-    assert_eq!(names.len(), 62, "the source fixtures");
+    assert_eq!(names.len(), 61, "the source fixtures");
     let mut failures = Vec::new();
     let (mut files_compared, mut elements, mut link_rows) = (0, 0, 0);
     // The most units any file's resolver charged, and where.
