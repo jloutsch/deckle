@@ -559,7 +559,18 @@ def span_margins(out):
         '<ul><li><span class="m2">item</span> words</li></ul>\n'
         '<ul><li><span class="neg">neg item</span> words</li></ul>\n'
         '<table><tr><td><span class="neg">cell</span> words</td>'
-        '<td><span class="m2">pos</span> cell</td></tr></table>',
+        '<td><span class="m2">pos</span> cell</td></tr></table>\n'
+        # The page's 1em indent less 1em: none. 24pt less 1em: kept, in its own unit.
+        '<p><span class="neg">zero</span> sum</p>\n'
+        '<p style="text-indent: 24pt"><span class="neg">pt</span> indent</p>\n'
+        # Margins passing over a no-break space and a picture to the words.
+        '<p>lead <span class="m2"><span>&#160;</span><img src="p.png" alt=""/> pic words '
+        '<img src="p.png" alt=""/></span> end</p>\n'
+        # A cell's own margin, and a row's opening margin, in rows (a hidden row keeps the
+        # table out of native tables). A leaf cell, which strips as a row does, would hold a
+        # paragraph with a block style, which the generator port refuses in a cell.
+        '<table><tr><td class="mc"><span class="neg">row</span> cell</td><td>z</td></tr>'
+        '<tr style="display: none"><td>hidden</td></tr></table>',
     )
     cuts = page(
         "Cuts",
@@ -574,12 +585,14 @@ def span_margins(out):
         ".neg { margin-left: -1em }\n.neg2 { margin-left: -2em }\n"
         ".hang { margin-left: 4em; text-indent: 0 }\n.flat { text-indent: 0 }\n"
         ".narrow { margin-left: 1em; text-indent: 0 }\n"
+        ".mc { margin-left: 2em }\n"
     )
     book(
         out,
         "span_margins",
         "Span Margins",
         [("runs", "Runs", runs), ("openings", "Openings", openings), ("cuts", "Cuts", cuts)],
+        files=[("p.png", png(8, 6, rgb=(90, 90, 90)))],
         css=css,
     )
 

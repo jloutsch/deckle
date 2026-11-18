@@ -101,7 +101,7 @@ fn margin(kind: &str, mag: &str, unit: &str) -> PyValue {
 /// last parts, which a `<br/>` keeps apart), so the runs are set by hand on `span_margins`'
 /// "Cuts" chapter. The digest is of what kfxgen 3641f3d's generator alone
 /// (`tools/ref/kfxgen_hook/generate_from_model.py`'s `generate`, no Calibre) wrote from the
-/// same model: 9,605 bytes.
+/// same model: 10,479 bytes.
 #[test]
 fn margins_on_a_run_across_cuts_match_kfxgen() {
     use sha2::{Digest, Sha256};
@@ -140,8 +140,8 @@ fn margins_on_a_run_across_cuts_match_kfxgen() {
     assert_eq!(
         (out.bytes.len(), digest.as_str()),
         (
-            9605,
-            "5aad5b4c73a643c016f2192c7bfa1132aa18d55ed9ccb9e29cf01089e561c1ad"
+            10479,
+            "d7c855b69ca64ac4c91529945b964abbdb82aa7e0301a35aee249819a75c6395"
         )
     );
 }

@@ -11,6 +11,7 @@
 <item id="i1" href="OEBPS/runs.xhtml" media-type="application/xhtml+xml"/>
 <item id="i2" href="OEBPS/openings.xhtml" media-type="application/xhtml+xml"/>
 <item id="i3" href="OEBPS/cuts.xhtml" media-type="application/xhtml+xml"/>
+<item id="i4" href="OEBPS/p.png" media-type="image/png"/>
 </manifest>
 <spine toc="ncx"><itemref idref="i1"/><itemref idref="i2"/><itemref idref="i3"/></spine>
 

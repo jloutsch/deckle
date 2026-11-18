@@ -2657,3 +2657,55 @@ fn an_svg_s_id_copied_onto_each_picture_is_charged() {
     assert!(is_over_budget(&got), "{got:?}");
     assert_eq!(walk("s").unwrap(), 200);
 }
+
+/// A leaf cell (words and a picture) strips a negative margin opening it and keeps a positive
+/// one as a run, as a row does (#781, the `elif` after `span_margin_as_indent`, which would
+/// make a positive one the indent). The recorded `span_margins` reaches the row; a leaf cell's
+/// paragraph carries a block style the generator port refuses in a cell, so it is here.
+/// Expected from kfxgen 3641f3d's `extract_blocks_from_html` run by name (kfxgen's venv Python
+/// with lxml, no Calibre, native tables): no runs for -1em (without the strip it keeps
+/// `(0, 4, -1em)`), and `(0, 4, 2em)` with no indent for 2em.
+#[test]
+fn a_leaf_cell_keeps_a_margin_opening_it_as_a_row_does() {
+    let paragraph = |class: &str| {
+        let file = page(
+            &format!(
+                "<table><tr><td><span class=\"{class}\">leaf</span> cell <img src=\"p.png\"/></td>\
+                 <td>w</td></tr></table>"
+            ),
+            ".neg { margin-left: -1em } .m2 { margin-left: 2em }",
+        );
+        let got = blocks_py(&extract(&file).unwrap().blocks);
+        let cell = got.as_list().unwrap()[0]
+            .get("table")
+            .and_then(|t| t.get("rows"))
+            .and_then(|r| r.as_list()?[0].get("cells"))
+            .and_then(|c| c.as_list()?.first())
+            .cloned()
+            .unwrap();
+        let paragraphs = cell.get("paragraphs").and_then(PyValue::as_list).unwrap();
+        assert_eq!(paragraphs.len(), 1);
+        let p = &paragraphs[0];
+        (
+            p.get("spans").cloned().unwrap(),
+            p.get("block_style").and_then(|b| b.get("indent")).cloned(),
+        )
+    };
+    assert_eq!(
+        paragraph("neg"),
+        (PyValue::List(Vec::new()), Some(PyValue::None))
+    );
+    let s = |x: &str| PyValue::Str(x.to_owned());
+    let run = PyValue::Tuple(vec![
+        PyValue::Int(0),
+        PyValue::Int(4),
+        PyValue::Set(vec![PyValue::Tuple(vec![
+            s("run-margin-left"),
+            PyValue::Tuple(vec![s("2"), s("$308")]),
+        ])]),
+    ]);
+    assert_eq!(
+        paragraph("m2"),
+        (PyValue::List(vec![run]), Some(PyValue::None))
+    );
+}

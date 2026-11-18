@@ -1191,3 +1191,37 @@ fn span_margins_as_deep_as_a_book_may_nest_cost() {
     };
     assert_eq!(flags.len(), 2, "{flags:?}");
 }
+
+/// `_with_span_margins` in vertical text leaves the margins (#781). Its resolver reads
+/// `writing-mode` on `<html>` and `<body>` only, so no book's span reaches it; a `<body>`
+/// set inline inside a paragraph, built by hand, does. Expected from kfxgen 3641f3d's
+/// `_with_span_margins` run by name (kfxgen's venv Python, no Calibre): with
+/// `writing-mode: vertical-rl` the parts are unchanged; with `horizontal-tb` they take both.
+#[test]
+fn span_margins_are_left_in_vertical_text() {
+    let walk = |mode: &str| {
+        let (mut dom, body) = empty_page();
+        let p = dom.append_child(body, "p");
+        let inner = dom.append_child(p, "body");
+        dom.set_attr(inner, "class", Some("m"));
+        dom.set_text(inner, "words");
+        let file = file_of(
+            dom,
+            &format!(
+                ".m {{ display: inline; writing-mode: {mode}; margin-left: 2em; margin-right: 1em }}"
+            ),
+        );
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+        let mut serials = Serials::default();
+        let segs = Walk::new(&file, &resolver, &mut serials)
+            .inline(first(&file, "p"))
+            .unwrap();
+        show(&segs)
+    };
+    assert_eq!(walk("vertical-rl"), ["words|"]);
+    assert_eq!(
+        walk("horizontal-tb"),
+        ["words|run-margin-left=(2,$308) run-margin-right=(1,$308)"]
+    );
+}
