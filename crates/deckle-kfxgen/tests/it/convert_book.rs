@@ -328,7 +328,8 @@ fn a_span_margin_of_42_digits_is_refused_by_the_generator() {
 }
 
 /// [`book_of_pages`] with `meta` in the OPF's metadata and, if given, a PNG `cover.png` that
-/// the metadata names as the cover. A page's content starting `<body` is its whole `<body>`.
+/// the metadata names as the cover. A page's content starting `<body` is its whole `<body>`;
+/// one starting `<head` is its head and body.
 fn book_with(
     path: &Path,
     files: &[(&str, &str)],
@@ -364,13 +365,13 @@ fn book_with(
     let pages: Vec<(String, String)> = (files.iter())
         .map(|(name, body)| {
             let body = if body.starts_with("<body") {
+                format!("<head><title>T</title></head>{body}")
+            } else if body.starts_with("<head") {
                 (*body).to_owned()
             } else {
-                format!("<body>{body}</body>")
+                format!("<head><title>T</title></head><body>{body}</body>")
             };
-            let page = format!(
-                r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head>{body}</html>"#
-            );
+            let page = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml">{body}</html>"#);
             ((*name).to_owned(), page)
         })
         .collect();

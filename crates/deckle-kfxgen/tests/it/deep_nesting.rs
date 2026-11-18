@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `deep_nesting` (kfxgen `3641f3d`), which the walks over every source set aside
-//! ([`crate::support::SET_ASIDE`]): every comparison they make, on a thread with a large stack,
-//! of the book as Calibre hands it to kfxgen. Its 300-level file is cut at 256 levels by
-//! Calibre's parser and refused by the port's reader, so the book read here has that file cut
-//! where Calibre cuts it ([`as_calibre_cuts_it`]).
+//! ([`crate::support::SET_ASIDE`]): the comparisons they make, on a thread with a large stack,
+//! of the book as Calibre hands it to kfxgen (the cascade, resolver, inline, block, per-file
+//! loop, model and KFX ones; not `css_sheet.rs`'s of each stylesheet). Its 300-level file is cut
+//! at 256 levels by Calibre's parser and refused by the port's reader, so the book read here has
+//! that file cut where Calibre cuts it ([`as_calibre_cuts_it`]).
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ use crate::convert_book::{Kfx, args_diff, book_of_pages, check_kfx};
 use crate::convert_chapters::compare_per_file_loop;
 use crate::convert_inline::{InlineCounts, compare_inline};
 use crate::convert_resolver::{ResolverCounts, compare_resolver, page};
+use crate::support::{Dump, Tally, allowed, check_book};
 
 /// The stack the tests here run on: a debug build's reader recurses about 10 KB a level in
 /// roxmltree, past a test thread's 2 MiB at about 133 levels.
@@ -118,6 +120,19 @@ fn the_model_and_kfx_are_kfxgens() {
 fn cut_book() -> Book {
     let dir = tempfile::tempdir().unwrap();
     read_book(&as_calibre_cuts_it(dir.path())).unwrap()
+}
+
+/// The book view, element tree, declared styles and computed values against the cascade dump,
+/// as `book.rs` compares every other book's.
+#[test]
+fn the_cascade_matches_the_dump() {
+    let tally = on_big_stack(|| {
+        let mut tally = Tally::default();
+        check_book(&cut_book(), &Dump::fixture("deep_nesting"), &mut tally);
+        tally
+    });
+    tally.assert_clean(&allowed());
+    assert_eq!((tally.files, tally.elements), (3, 488));
 }
 
 /// Every element's resolved style and block style, before kfxgen's unwrapping, against the
@@ -645,6 +660,40 @@ fn a_fill_kfxgen_would_raise_on_is_read_as_calibre_passes_it() {
             "<body><p>{}<span>W{}</p></body>",
             "<span>".repeat(99),
             "</span>".repeat(100)
+        )
+    );
+}
+
+/// 253 nested `<div>`s drawn inline, each holding a word of its own so that none is unwrapped,
+/// round "x" and empty `<span>`s: each `<div>` looks through all below it, charged to the
+/// file's budget (DIVERGENCES.md, "The block walk"). 1,832 spans convert; 1,833 are refused,
+/// where kfxgen makes its one paragraph.
+#[test]
+fn nested_divs_drawn_inline_round_many_spans_are_refused_past_the_budget() {
+    let got = on_big_stack(|| {
+        let dir = tempfile::tempdir().unwrap();
+        [1_832, 1_833].map(|spans| {
+            let body = format!(
+                "<head><title>T</title><style>.w {{ display: inline }}</style></head>\
+                 <body>{}x{}{}</body>",
+                r#"<div class="w">y"#.repeat(253),
+                "<span></span>".repeat(spans),
+                "</div>".repeat(253)
+            );
+            let path = dir.path().join(format!("{spans}.epub"));
+            book_of_pages(&path, &[("a.xhtml", &body)], &[("A", "a.xhtml")]);
+            (convert(&path, &ConvertOptions::default()))
+                .map(|got| got.warnings)
+                .map_err(|e| e.to_string())
+        })
+    });
+    assert_eq!(got[0], Ok(Vec::new()));
+    assert_eq!(
+        got[1],
+        Err(
+            "a.xhtml: converting this file copies or reads more than 32000000 bytes of its \
+             text and styles"
+                .into()
         )
     );
 }

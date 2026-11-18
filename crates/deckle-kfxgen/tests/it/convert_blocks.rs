@@ -508,7 +508,9 @@ fn a_block_drawn_inline_below_the_body_leaves_the_body_walk() {
 }
 
 /// Past the file's budget the search stops the file; 20,000 levels built by hand are refused
-/// the same way, without recursing.
+/// the same way, without recursing. The walk is called here without the unwrapping before it,
+/// which would unwrap most of these `<div>`s in a book; the input a book can hold is refused
+/// through `convert` in `deep_nesting.rs`.
 #[test]
 fn the_search_below_blocks_drawn_inline_past_the_budget_is_refused() {
     for file in [

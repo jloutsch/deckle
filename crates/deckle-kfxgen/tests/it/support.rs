@@ -67,8 +67,9 @@ pub fn allocated_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
 /// `deep_nesting` holds files 201 and 300 levels deep: the port's reader refuses the second,
 /// which Calibre cuts at 256 levels, and reading a file past about 133 levels recurses in
 /// roxmltree past a debug build's 2 MiB test thread and aborts the binary. `deep_nesting.rs`
-/// makes every comparison those walks make, on a large stack, with that file cut as Calibre
-/// cuts it.
+/// makes the comparisons those walks make (all but `css_sheet.rs`'s), on a large stack, with
+/// that file cut as Calibre cuts it. A new walk over [`BOOKS`] or `sources()` skips these
+/// silently: give it its twin in `deep_nesting.rs`.
 pub const SET_ASIDE: &[(&str, &str)] = &[(
     "deep_nesting",
     "the reader refuses its 300-level file, and a debug build's reader overflows a test \
