@@ -953,7 +953,8 @@ crate.
   writes its own at a high one (each of the 12 drawn PNGs recorded from kfxgen marks zlib level
   7 to 9 in its zlib header). It costs time an opaque picture kept as it is does not: 1.7 s in
   a release build (load 10 to 23) for a 1,920 × 1,920 grey picture of 1-bit noise with a
-  clear colour, against 2 ms for the same picture with none.
+  clear colour, against 2 ms for the same picture with none. The level is kept: whether the
+  drawn PNG is over 1 MiB, and so re-encoded, depends on it, as it does in kfxgen.
 - A re-encoded PNG with no alpha is the smaller of the PNG and a JPEG at quality 85 in both, but
   the sizes being compared are each encoder's, so the format chosen can differ. kfxgen also
   tries a palette PNG for a palette source, which the port does not. So whether a picture
