@@ -792,6 +792,38 @@ fn a_picture_needing_more_than_512_mib_is_refused_before_decoding() {
     }
 }
 
+/// 16-bit RGBA takes 8 bytes a pixel and its 8-bit copy 3 more, within 536,870,912: 6,986 ×
+/// 6,986 is decoded (its IDAT is not zlib, so it is then left out), 6,987 × 6,987 refused.
+#[test]
+fn a_16_bit_rgba_png_counts_11_bytes_a_pixel_against_the_decode_limit() {
+    let got = [6_986u32, 6_987].map(|side| {
+        let ihdr = [
+            &side.to_be_bytes()[..],
+            &side.to_be_bytes(),
+            &[16, 6, 0, 0, 0],
+        ]
+        .concat();
+        let png = png_of(&[
+            (b"IHDR", &ihdr),
+            (b"IDAT", &vec![0; 380_000]),
+            (b"IEND", b""),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = book_of(dir.path(), None, &[("p.png", &png)]);
+        let book = read_book(&path).unwrap();
+        match convert::images(&book, &path, &ConvertOptions::default()) {
+            Ok(got) => format!("{} pictures", got.images.len()),
+            Err(Error::TooLarge { what }) => what,
+            Err(e) => format!("{e:?}"),
+        }
+    });
+    assert_eq!(got[0], "0 pictures");
+    assert_eq!(
+        got[1],
+        "p.png: this picture needs more memory to decode than allowed"
+    );
+}
+
 #[test]
 fn svg_pictures_are_refused_by_name() {
     let dir = tempfile::tempdir().unwrap();
@@ -1020,7 +1052,7 @@ fn damaged_transparent_pngs_are_kept_drawn_or_left_out() {
         })
         .collect();
     // What libpng does with each, in Qt (worked out from its code, not run, but the chunk past
-    // the end, recorded once): it refuses an unknown critical chunk, a wrong CRC on a critical
+    // the end, whose shape was recorded once on a 4 × 2 palette PNG): it refuses an unknown critical chunk, a wrong CRC on a critical
     // chunk, a palette with no PLTE, IHDR not first and a palette picture's PLTE whose length is
     // not a multiple of 3, so kfxgen leaves those out, as the port does; it ignores a tRNS of
     // the wrong length or on RGBA with a warning, so the RGB one has no transparent pixel and
@@ -1056,13 +1088,22 @@ fn a_png_padded_after_its_end_is_not_decoded() {
     .concat();
     let mut png = png_of(&[(b"IHDR", &ihdr), (b"IDAT", &idat(&[])), (b"IEND", b"")]);
     png.resize(png.len() + 390_000, 0);
-    let dir = tempfile::tempdir().unwrap();
-    let path = book_of(dir.path(), None, &[("p.png", &png)]);
-    let book = read_book(&path).unwrap();
-    let (got, allocated) =
-        allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
-    assert!(got.unwrap().images.is_empty());
-    assert!(allocated < 8 << 20, "{allocated} bytes");
+    // The same 390 KB in a tEXt before IEND: not picture data either.
+    let text = png_of(&[
+        (b"IHDR", &ihdr),
+        (b"IDAT", &idat(&[])),
+        (b"tEXt", &vec![b'a'; 390_000]),
+        (b"IEND", b""),
+    ]);
+    for png in [png, text] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = book_of(dir.path(), None, &[("p.png", &png)]);
+        let book = read_book(&path).unwrap();
+        let (got, allocated) =
+            allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
+        assert!(got.unwrap().images.is_empty());
+        assert!(allocated < 8 << 20, "{allocated} bytes");
+    }
 }
 
 /// The zlib stream of `n` zero bytes, `n` a multiple of 1 MiB: a mebibyte compressed once, its
@@ -1111,6 +1152,14 @@ fn a_png_profile_inflating_to_1_gib_is_not_inflated() {
     let clear = png(6, &big, &[0, 0, 0, 0]);
     let opaque = png(2, &big, &[9, 9, 9]);
     let kept = png(2, &small, &[9, 9, 9]);
+    // A second iCCP, the large one, after a small one.
+    let second = png_of(&[
+        (b"IHDR", &ihdr(2)),
+        (b"iCCP", &small),
+        (b"iCCP", &big),
+        (b"IDAT", &idat(&[&[9, 9, 9]])),
+        (b"IEND", b""),
+    ]);
     let dir = tempfile::tempdir().unwrap();
     let path = book_of(
         dir.path(),
@@ -1119,6 +1168,7 @@ fn a_png_profile_inflating_to_1_gib_is_not_inflated() {
             ("clear.png", &clear),
             ("opaque.png", &opaque),
             ("kept.png", &kept),
+            ("second.png", &second),
         ],
     );
     let book = read_book(&path).unwrap();
@@ -1131,6 +1181,89 @@ fn a_png_profile_inflating_to_1_gib_is_not_inflated() {
     assert_eq!(white.to_rgb8().into_raw(), [255, 255, 255]);
     assert!(image::load_from_memory(&got["opaque.png"]).is_ok());
     assert_eq!(got["kept.png"], kept);
+    assert!(image::load_from_memory(&got["second.png"]).is_ok());
+}
+
+#[test]
+fn a_compressed_chunk_before_ihdr_or_between_idats_leaves_the_picture_out() {
+    // A 4 × 2 RGB or RGBA picture (alpha 100) with an iCCP, zTXt or iTXt before IHDR, or
+    // between two IDATs: the decoder refuses each, as libpng does, so all 12 are left out.
+    let rows = |kind: u8| {
+        let px: &[u8] = if kind == 6 {
+            &[200, 0, 0, 100]
+        } else {
+            &[200, 0, 0]
+        };
+        idat(&[&px.repeat(4), &px.repeat(4)])
+    };
+    let mut files = Vec::new();
+    for kind in [2u8, 6] {
+        let ihdr = [
+            &4u32.to_be_bytes()[..],
+            &2u32.to_be_bytes(),
+            &[8, kind, 0, 0, 0],
+        ]
+        .concat();
+        let z = rows(kind);
+        let (a, b) = z.split_at(z.len() / 2);
+        for (extra, body) in [
+            (b"iCCP", &b"p\0\0x\x9c\x03\0\0\0\0\x01"[..]),
+            (b"zTXt", b"k\0\0x\x9c\x03\0\0\0\0\x01"),
+            (b"iTXt", b"k\0\0\0\0\0v"),
+        ] {
+            let name = String::from_utf8_lossy(extra).into_owned();
+            let before = png_of(&[
+                (extra, body),
+                (b"IHDR", &ihdr),
+                (b"IDAT", &z),
+                (b"IEND", b""),
+            ]);
+            let between = png_of(&[
+                (b"IHDR", &ihdr),
+                (b"IDAT", a),
+                (extra, body),
+                (b"IDAT", b),
+                (b"IEND", b""),
+            ]);
+            files.push((format!("before_{name}_{kind}.png"), before));
+            files.push((format!("between_{name}_{kind}.png"), between));
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), &b[..])).collect();
+    let path = book_of(dir.path(), None, &named);
+    let book = read_book(&path).unwrap();
+    let got = convert::images(&book, &path, &ConvertOptions::default()).unwrap();
+    let kept: Vec<&String> = got.images.keys().collect();
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(files.len(), 12);
+}
+
+/// With originals embedded, a transparent picture over 1,920 px is drawn onto white at its own
+/// size, not fitted.
+#[test]
+fn an_embedded_transparent_picture_over_1920_px_is_drawn_at_its_size() {
+    let ihdr = [
+        &1_921u32.to_be_bytes()[..],
+        &4u32.to_be_bytes(),
+        &[8, 6, 0, 0, 0],
+    ]
+    .concat();
+    let row = [200, 0, 0, 100].repeat(1_921);
+    let png = png_of(&[
+        (b"IHDR", &ihdr),
+        (b"IDAT", &idat(&[&row, &row, &row, &row])),
+        (b"IEND", b""),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = book_of(dir.path(), None, &[("p.png", &png)]);
+    let opts = ConvertOptions {
+        embed_original_images: true,
+        ..ConvertOptions::default()
+    };
+    let out = image::load_from_memory(&images_of(&path, &opts).unwrap().images["p.png"]).unwrap();
+    assert_eq!((out.width(), out.height()), (1_921, 4));
+    assert_eq!(out.color(), image::ColorType::Rgb8);
 }
 
 /// A `side` × `side` grey picture of 1 bit a pixel, its bits noise, with a tRNS making the 1s

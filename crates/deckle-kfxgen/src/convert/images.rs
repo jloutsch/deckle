@@ -646,20 +646,23 @@ fn png_cannot_hold(data: &[u8], pixels: u64) -> bool {
 }
 
 /// Whether a palette PNG has a PLTE whose length is not a multiple of 3: libpng refuses it, so
-/// kfxgen leaves the picture out, and so does the port, before decoding it.
+/// kfxgen leaves the picture out (worked out, not run), and so does the port, before decoding
+/// it.
 fn png_palette_unreadable(data: &[u8]) -> bool {
     data.get(25) == Some(&3)
         && png_chunk_heads(data).any(|(kind, n, _)| kind == b"PLTE" && n % 3 != 0)
 }
 
-/// The PNG to decode: `data` without its whole iCCP, zTXt and iTXt chunks, whose compressed
-/// bodies a decoder inflates on reading the header (a profile of about 1 MB can inflate to 1 GiB,
-/// outside every picture limit). Nothing the port writes reads them, and the pixels do not
-/// depend on them; the bytes kept in the book are `data`'s. Anything else (a chunk running past
-/// the end, what follows IEND, a file that is not a PNG) is passed on as it is. Linear in the
-/// file; the copy, when one is made, is no larger than it.
+/// The PNG to decode: `data` without the whole iCCP, zTXt and iTXt chunks between its IHDR,
+/// the first chunk, and its first IDAT, the only place the decoder inflates a profile on
+/// reading the header (one of about 1 MB can inflate to 1 GiB, outside every picture limit).
+/// Nothing the port writes reads them, and the pixels do not depend on them; the bytes kept in
+/// the book are `data`'s. Anything else (a file whose first chunk is not IHDR, a chunk before
+/// IHDR or from the first IDAT on, which the decoder refuses or does not inflate, a chunk
+/// running past the end, a file that is not a PNG) is passed on as it is. Linear in the file;
+/// the copy, when one is made, is no larger than it.
 fn png_for_decoding(data: &[u8]) -> Cow<'_, [u8]> {
-    if !data.starts_with(PNG_SIG) {
+    if !data.starts_with(PNG_SIG) || data.get(12..16) != Some(b"IHDR") {
         return Cow::Borrowed(data);
     }
     let mut out: Option<Vec<u8>> = None;
@@ -670,7 +673,7 @@ fn png_for_decoding(data: &[u8]) -> Cow<'_, [u8]> {
         let kind = &head[4..8];
         let Some(end) = (i.checked_add(12))
             .and_then(|e| e.checked_add(n))
-            .filter(|&e| kind != b"IEND" && e <= data.len())
+            .filter(|&e| kind != b"IDAT" && kind != b"IEND" && e <= data.len())
         else {
             break;
         };
@@ -774,8 +777,8 @@ fn flatten_palette(chunks: &[(&[u8], &[u8])]) -> Option<Vec<u8>> {
 /// (`image_has_transparent_pixels`), or the picture has no alpha channel. A 16-bit alpha is
 /// taken to 8 bits as the drawn 16-bit recordings show Qt rounds it, so 65,407 and up count as
 /// opaque; the recordings themselves keep a picture whose alphas are 65,450 and 65,535, and hold
-/// no picture whose least alpha is between. Each sample is premultiplied by its alpha, rounded as Qt
-/// rounds (16-bit samples at 16 bits, then rounded to 8), and white times `255 − alpha` is
+/// no picture whose least alpha is between. Each sample is premultiplied by its alpha, rounded as
+/// Qt rounds (16-bit samples at 16 bits, then rounded to 8), and white times `255 − alpha` is
 /// added. A grey picture decodes as grey and stays grey: Qt's grey of an RGB grey is that grey
 /// (all 256 recorded). The result is 8-bit RGB or grey, as Qt writes it.
 fn onto_white(img: DynamicImage) -> Option<DynamicImage> {
@@ -1180,31 +1183,45 @@ mod tests {
         let ihdr: &[u8] = &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0];
         let plain = png_of(&[(b"IHDR", ihdr), (b"IDAT", b"rows"), (b"IEND", b"")]);
         assert!(matches!(png_for_decoding(&plain), Cow::Borrowed(_)));
+        // Between IHDR and the first IDAT they go; after it, they stay.
         let full = png_of(&[
             (b"IHDR", ihdr),
             (b"iCCP", b"p\0\0zz"),
             (b"tEXt", b"k\0v"),
             (b"zTXt", b"k\0\0zz"),
-            (b"IDAT", b"rows"),
             (b"iTXt", b"k\0\0\0\0\0zz"),
+            (b"IDAT", b"ro"),
+            (b"iCCP", b"p\0\0zz"),
+            (b"IDAT", b"ws"),
+            (b"zTXt", b"k\0\0zz"),
             (b"IEND", b""),
         ]);
         let kept = png_of(&[
             (b"IHDR", ihdr),
             (b"tEXt", b"k\0v"),
-            (b"IDAT", b"rows"),
+            (b"IDAT", b"ro"),
+            (b"iCCP", b"p\0\0zz"),
+            (b"IDAT", b"ws"),
+            (b"zTXt", b"k\0\0zz"),
             (b"IEND", b""),
         ]);
         assert_eq!(*png_for_decoding(&full), kept);
-        // What follows IEND, and a chunk running past the end, are passed on as they are.
-        let after = [&full[..], b"\0\0\0\x02iCCPzz"].concat();
-        assert_eq!(
-            *png_for_decoding(&after),
-            [&kept[..], b"\0\0\0\x02iCCPzz"].concat()
-        );
-        // Cut 4 bytes into the iTXt's CRC: the iTXt (20 bytes whole) is kept, cut.
-        let cut = &full[..full.len() - 12 - 4];
-        let want = [&kept[..kept.len() - 12], &cut[cut.len() - 16..]].concat();
+        // Where each chunk starts: 8 + 25 for IHDR, 17 for the iCCP, 15 for tEXt, 17 for zTXt.
+        let (iccp, itxt) = (33, 33 + 17 + 15 + 17);
+        // A chunk before IHDR: the whole file as it is.
+        let before = [
+            PNG_SIG,
+            &full[iccp..iccp + 17],
+            &full[8..iccp],
+            &full[iccp + 17..],
+        ]
+        .concat();
+        assert_eq!(&before[12..16], b"iCCP");
+        assert!(matches!(png_for_decoding(&before), Cow::Borrowed(_)));
+        // A chunk running past the end is passed on as it is: cut 4 bytes into the iTXt's CRC
+        // (20 bytes whole); the iCCP and zTXt before it still go.
+        let cut = &full[..itxt + 16];
+        let want = [&kept[..33 + 15], &full[itxt..itxt + 16]].concat();
         assert_eq!(*png_for_decoding(cut), want);
         // Not a PNG: as it is.
         assert!(matches!(png_for_decoding(b"GIF89a"), Cow::Borrowed(_)));
