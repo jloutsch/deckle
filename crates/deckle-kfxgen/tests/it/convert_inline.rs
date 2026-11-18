@@ -1119,12 +1119,14 @@ fn span_margins_go_on_the_first_and_last_words() {
             "<p>a <span class=\"m\"><span>\u{a0}</span><br/>b c<br/></span> d</p>\
              <p>a <span class=\"m\">\u{200d}<b>x</b><img src=\"q.png\"/></span></p>\
              <p>a <span class=\"fl\">12</span> b</p>\
+             <p>a <span class=\"fr\">34</span> b</p>\
              <p>a <span style=\"margin-left: {big}em\"><span style=\"margin-left: {big}em\">\
              x</span></span></p>\
              <p>x<td class=\"m\">y</td></p>"
         ),
         ".m { margin-left: 2em; margin-right: 20px } \
-         .fl { float: left; margin-left: -2.5em; margin-right: 1em }",
+         .fl { float: left; margin-left: -2.5em; margin-right: 1em } \
+         .fr { float: right; margin-left: 1em }",
     );
     let left = "run-margin-left=(2,$308)";
     let right = "run-margin-right=(20,$319)";
@@ -1144,6 +1146,7 @@ fn span_margins_go_on_the_first_and_last_words() {
             "<IMG^OEBPS/q.png^<|".into(),
         ],
         vec!["a |".into(), "12|".into(), " b|".into()],
+        vec!["a |".into(), "34|".into(), " b|".into()],
         vec!["a |".into(), "x|run-margin-left=(inf,$308)".into()],
         vec!["x|".into(), " |".into(), "y|".into(), " |".into()],
         vec!["y|".into()],

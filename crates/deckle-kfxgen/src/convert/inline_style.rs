@@ -1611,6 +1611,8 @@ mod tests {
             ("\u{2028}1em\u{2028}", "1"),
             ("\u{1c}1em\u{1f}", "1"),
             ("\u{1d}-1em\u{1e}", "-1"),
+            ("1em\u{85}", "1"),
+            ("\u{3000}1em", "1"),
         ] {
             assert_eq!(
                 css_run_margin(value),
@@ -1620,6 +1622,7 @@ mod tests {
         }
         assert_eq!(css_run_margin("1\u{131}n"), Err(UNIT_I));
         assert_eq!(css_run_margin("1\u{130}n"), Err(UNIT_I));
+        assert_eq!(css_run_margin("1\u{131}N"), Err(UNIT_I));
     }
 
     fn margin_flag(mag: &str) -> Flag {
@@ -1756,6 +1759,17 @@ mod tests {
                 None,
                 PyValue::None,
                 em("1"),
+                em("-1"),
+                false,
+                false,
+            ),
+            // Exactly at the margin, in another unit: 1em is 12pt.
+            (
+                "at the margin",
+                "-1",
+                None,
+                PyValue::None,
+                length_py("12", "$318"),
                 em("-1"),
                 false,
                 false,

@@ -305,6 +305,26 @@ fn book_of_pages(path: &Path, files: &[(&str, &str)], points: &[(&str, &str)]) {
     book_with(path, files, points, "", None);
 }
 
+/// A span's left margin of 42 digits (#781) reaches the generator as a run's margin, which
+/// deckle-kfx's decimal (38 digits) can't hold: the book is refused there, where kfxgen 3641f3d
+/// writes it (DIVERGENCES.md, "Block lengths deckle-kfx's decimal can't hold").
+#[test]
+fn a_span_margin_of_42_digits_is_refused_by_the_generator() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let digits = "123456789012345678901234567890123456789012";
+    let page = format!(r#"<p>a <span style="margin-left: {digits}em">b</span> c</p>"#);
+    book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    match generate(&got.model) {
+        Err(GenerateError::Model(m)) => assert_eq!(
+            m,
+            "chapters[0].blocks[0].spans: a run's margin, (a decimal deckle-kfx can hold, unit)"
+        ),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
+}
+
 /// [`book_of_pages`] with `meta` in the OPF's metadata and, if given, a PNG `cover.png` that
 /// the metadata names as the cover. A page's content starting `<body` is its whole `<body>`.
 fn book_with(

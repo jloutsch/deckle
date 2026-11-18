@@ -213,12 +213,14 @@ fn flag_of(f: &PyValue, at: &str) -> Result<Flag, GenerateError> {
                 read_typography_flag(kind, v, &format!("{at}.spans"))?
             }
             (Some(kind @ ("run-margin-left" | "run-margin-right")), v) => {
-                // kfxgen can't write a px past a float once made pt (Decimal("inf")).
+                // kfxgen can't write a px past a float once made pt (Decimal("inf")); it
+                // writes a magnitude past deckle-kfx's decimal (39 digits and more), which the
+                // port refuses (DIVERGENCES.md).
                 let margin = read_length(v)
                     .filter(|l| py::checked_decimal(&run_margin_length(l).0).is_some())
                     .ok_or_else(|| {
                         model_err(format!(
-                            "{at}.spans: a run's margin, (a decimal kfxgen can write, unit)"
+                            "{at}.spans: a run's margin, (a decimal deckle-kfx can hold, unit)"
                         ))
                     })?;
                 if kind == "run-margin-left" {

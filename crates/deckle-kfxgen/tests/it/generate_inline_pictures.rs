@@ -145,3 +145,32 @@ fn margins_on_a_run_across_cuts_match_kfxgen() {
         )
     );
 }
+
+/// A zero left margin opening a piece after a cut is kept (#781): kfxgen strips only a
+/// negative one, and `float("-0") >= 0`. The converter makes such a run from nested spans that
+/// cancel, `<p>a<br/><br/><span style="margin-left: 2em"><span style="margin-left: -2em">z
+/// </span></span> b</p>`. Here a "0" and a "-0" margin open the pieces after the first cut of
+/// `span_margins`' "Cuts" chapter. The digest is of what kfxgen 3641f3d's generator alone wrote
+/// from the same model: 10,093 bytes (9,825 with neither run).
+#[test]
+fn a_zero_margin_after_a_cut_is_kept_as_in_kfxgen() {
+    use sha2::{Digest, Sha256};
+    let mut model = load_model(&deckle_kfx::fixtures::kfxgen("models/span_margins")).unwrap();
+    let blocks = entry(item(entry(&mut model.args, "chapters"), 2), "blocks");
+    let ml = "run-margin-left";
+    // "cut first\n\nafter blank\n\ncut last" and "neg first\n\nneg piece rest".
+    *entry(item(blocks, 1), "spans") = PyValue::List(vec![run(11, 11, &[margin(ml, "0", "$308")])]);
+    *entry(item(blocks, 2), "spans") = PyValue::List(vec![run(11, 9, &[margin(ml, "-0", "$308")])]);
+    let out = generate(&model).unwrap();
+    let digest: String = Sha256::digest(&out.bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        (out.bytes.len(), digest.as_str()),
+        (
+            10093,
+            "066ff6f5fecf4223c792b124ca3aa9b34f593afb8055acbac559facbdc75dfa5"
+        )
+    );
+}
