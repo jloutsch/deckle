@@ -798,7 +798,7 @@ fn a_long_paragraph_in_nested_margined_divs_is_read_once() {
 
 /// `n` paragraphs holding only a picture inside 250 nested divs, each div with side margins
 /// of a whole number `digits + 1` long (calibre keeps a whole number's digits, and rounds a
-/// fraction to six places).
+/// fraction to six places; past 308 digits kfxgen 3641f3d reads no margin).
 fn pictures_in_long_margined_divs(n: usize, digits: usize) -> deckle_kfxgen::book::File {
     let (mut dom, body) = empty_page();
     let mut at = body;
@@ -827,7 +827,7 @@ fn long_margins_kept_for_pictures_in_many_divs_are_refused() {
         Some(PyValue::Tuple(boxes)) => assert_eq!(boxes.len(), 250),
         other => panic!("{other:?}"),
     }
-    let file = pictures_in_long_margined_divs(20, 3_200);
+    let file = pictures_in_long_margined_divs(400, 300);
     let budget = TextBudget::new();
     let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
     let mut serials = Serials::default();
@@ -861,9 +861,8 @@ fn spacers_between_paragraphs_are_spaced_in_linear_time() {
 }
 
 /// Where kfxgen raises inside the walk (it leaves the spine item out), the port gives
-/// `ItemError::Raised` with Python's exception: a box tag's width or side margin in `in`
-/// spelt with U+0131 (`_box_width`, `_make_box` → `parse_css_length`), a paragraph's
-/// `text-align` that calibre reads as a length (`compute_block_style`), and the rows below.
+/// `ItemError::Raised` with Python's exception: a paragraph's `text-align` that calibre reads
+/// as a length (`compute_block_style`), and the rows below.
 #[test]
 fn what_kfxgen_raises_on_in_the_walk_is_raised() {
     let many_digits = format!(
@@ -876,32 +875,9 @@ fn what_kfxgen_raises_on_in_the_walk_is_raised() {
     );
     for (body, css, exception) in [
         (
-            "<div class=\"w\">x</div>",
-            ".w { width: 2\u{131}n }",
-            "KeyError",
-        ),
-        (
             "<p class=\"a\">x</p>",
             ".a { text-align: 5px }",
             "AttributeError",
-        ),
-        // `_make_box` → `parse_css_length`: a box's own side margin.
-        (
-            "<div class=\"b\"><p>x</p></div>",
-            ".b { border: 1px solid; margin-left: 2\u{131}n }",
-            "KeyError",
-        ),
-        // `_carry_container_margins` → `parse_css_length`.
-        (
-            "<div class=\"m\"><p>x</p></div>",
-            ".m { margin-left: 2\u{131}n }",
-            "KeyError",
-        ),
-        // `_rule_look` → `parse_css_length`.
-        (
-            "<p>x</p><hr class=\"r\"/>",
-            ".r { width: 2\u{131}n }",
-            "KeyError",
         ),
         // `_spacer_em`: `round()` of an infinite line.
         (
@@ -921,12 +897,6 @@ fn what_kfxgen_raises_on_in_the_walk_is_raised() {
                 "px; line-height: normal }"
             ),
             "OverflowError",
-        ),
-        // `_width_pct`: `float()` of a width's points and digits.
-        (
-            "<table><tr><td width=\"1.2.3%\">x</td></tr></table>",
-            "",
-            "ValueError",
         ),
         // `_attr_border_px`: `int()` of more than 4300 digits.
         (many_digits.as_str(), "", "ValueError"),
@@ -949,6 +919,30 @@ fn what_kfxgen_raises_on_in_the_walk_is_raised() {
             Err(ItemError::Raised(r)) => assert_eq!(r.exception, exception, "{css}"),
             other => panic!("{css}: {:?}", other.map(|b| b.blocks.len())),
         }
+    }
+}
+
+/// What kfxgen ad38ec8 raised on in the walk and 3641f3d reads as no value (b6d1fa5): a length
+/// in `in` spelt with U+0131 read by `_box_width`, `_make_box`, `_carry_container_margins` and
+/// `_rule_look` (all through `parse_css_length`), and a cell width of two points
+/// (`_width_pct`). The file is walked; `unreadable_values` holds the recorded cases.
+#[test]
+fn what_kfxgen_raised_on_before_b6d1fa5_is_walked() {
+    for (body, css) in [
+        ("<div class=\"w\">x</div>", ".w { width: 2\u{131}n }"),
+        (
+            "<div class=\"b\"><p>x</p></div>",
+            ".b { border: 1px solid; margin-left: 2\u{131}n }",
+        ),
+        (
+            "<div class=\"m\"><p>x</p></div>",
+            ".m { margin-left: 2\u{131}n }",
+        ),
+        ("<p>x</p><hr class=\"r\"/>", ".r { width: 2\u{131}n }"),
+        ("<table><tr><td width=\"1.2.3%\">x</td></tr></table>", ""),
+    ] {
+        let got = extract(&page(body, css)).unwrap_or_else(|e| panic!("{css}: {e:?}"));
+        assert!(!got.blocks.is_empty(), "{css}");
     }
 }
 

@@ -47,7 +47,8 @@ use crate::convert::inline::{
     epub_switch_branch, keyword, own_anchor_ids, subtree_anchor_ids, text_of, words,
 };
 use crate::convert::inline_style::{
-    Flags, Segment, make_anchor_mark, normalize_runs_with_anchors, without_negative_opening_margin,
+    Flags, Segment, make_anchor_mark, normalize_runs_with_anchors, number,
+    without_negative_opening_margin,
 };
 use crate::convert::resolver::Resolved;
 use crate::convert::{ItemError, Raised};
@@ -73,10 +74,6 @@ const SOURCE_ALIGN: &str = "data-kfxgen-align";
 /// `_is_nav_listing` about the copies, which calibre never styled.
 const SWITCH: &str = "tables holding an epub:switch";
 
-const WIDTH_NOT_A_NUMBER: Raised = Raised {
-    exception: "ValueError",
-    note: "_width_pct: float() of a width's points and digits, such as \".%\" or \"1.2.3%\"",
-};
 const BORDER_DIGITS: Raised = Raised {
     exception: "ValueError",
     note: "_attr_border_px: int() of a border attribute of more than 4300 digits",
@@ -454,14 +451,15 @@ fn width_pct(dom: &Dom, elem: NodeId, css: Option<&Resolved>) -> Result<Option<f
     if end == 0 {
         return Ok(None);
     }
-    let (number, after) = rest.split_at(end);
+    let (number_text, after) = rest.split_at(end);
     let Some(after) = after.trim_start_matches(py::is_space).strip_prefix('%') else {
         return Ok(None);
     };
     if !after.chars().all(py::is_space) {
         return Ok(None);
     }
-    Ok(Some(py::py_float(number).ok_or(WIDTH_NOT_A_NUMBER)?))
+    // "1.2.3%" or 400 digits: no width (b6d1fa5).
+    Ok(number(number_text))
 }
 
 /// `_cell_padding(css)`: a cell's padding per side, or None when it is the default on every
@@ -476,7 +474,7 @@ fn cell_padding(css: Option<&Resolved>) -> Result<PyValue, ItemError> {
     };
     let mut out = Vec::with_capacity(4);
     for (side, value) in BORDER_SIDES.iter().zip(sides) {
-        let v = match padding_em(&text_of(Some(value)), 1.0)? {
+        let v = match padding_em(&text_of(Some(value)), 1.0) {
             None => PyValue::Float(DEFAULT_PADDING_EM),
             Some(Pad::Em(em)) => PyValue::Float(em),
             Some(Pad::Pct(n)) => PyValue::Tuple(vec![s("%"), PyValue::Float(n)]),
@@ -2069,10 +2067,13 @@ mod tests {
         assert_eq!(span_attr(&dom, td, "colspan"), 1);
     }
 
-    /// Values printed by the pinned `_width_pct` with no style resolver.
+    /// Values printed by kfxgen 3641f3d's `_width_pct` with no style resolver: a number that is
+    /// no finite float is no width (b6d1fa5).
     #[test]
     fn widths_in_percent_are_read_as_kfxgen_reads_them() {
-        let cases: [(Option<&str>, Option<f64>); 13] = [
+        let big = format!("{}%", "9".repeat(400));
+        let e308 = format!("1{}%", "0".repeat(308));
+        let cases: [(Option<&str>, Option<f64>); 19] = [
             (None, None),
             (Some("50%"), Some(50.0)),
             (Some(" 50 % "), Some(50.0)),
@@ -2086,17 +2087,16 @@ mod tests {
             (Some("-5%"), None),
             (Some("\u{a0}20%\u{2003}"), Some(20.0)),
             (Some("\u{1c}20%"), Some(20.0)),
+            (Some(".%"), None),
+            (Some("1.2.3%"), None),
+            (Some("..%"), None),
+            (Some(&big), None),
+            (Some(&e308), Some(1e308)),
+            (Some("\u{661}.\u{662}%"), Some(1.2)),
         ];
         for (value, want) in cases {
             let (dom, td) = cell_with("width", value);
-            assert_eq!(width_pct(&dom, td, None).unwrap(), want, "{value:?}");
-        }
-        for value in [".%", "1.2.3%", "..%"] {
-            let (dom, td) = cell_with("width", Some(value));
-            match width_pct(&dom, td, None) {
-                Err(ItemError::Raised(r)) => assert_eq!(r.exception, "ValueError"),
-                other => panic!("{value}: {other:?}"),
-            }
+            assert_eq!(width_pct(&dom, td, None).unwrap(), want, "{value:.12?}");
         }
     }
 

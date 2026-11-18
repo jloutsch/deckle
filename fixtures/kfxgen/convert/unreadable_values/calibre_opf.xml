@@ -23,9 +23,16 @@
 <item id="i13" href="OEBPS/fill_percent.xhtml" media-type="application/xhtml+xml"/>
 <item id="i14" href="OEBPS/shorthand_percent.xhtml" media-type="application/xhtml+xml"/>
 <item id="i15" href="OEBPS/border_percent.xhtml" media-type="application/xhtml+xml"/>
-<item id="i16" href="OEBPS/end.xhtml" media-type="application/xhtml+xml"/>
-<item id="i17" href="OEBPS/p.png" media-type="image/png"/>
+<item id="i16" href="OEBPS/length_huge.xhtml" media-type="application/xhtml+xml"/>
+<item id="i17" href="OEBPS/unit_overflow.xhtml" media-type="application/xhtml+xml"/>
+<item id="i18" href="OEBPS/span_margin.xhtml" media-type="application/xhtml+xml"/>
+<item id="i19" href="OEBPS/channels.xhtml" media-type="application/xhtml+xml"/>
+<item id="i20" href="OEBPS/img_limit.xhtml" media-type="application/xhtml+xml"/>
+<item id="i21" href="OEBPS/col_width.xhtml" media-type="application/xhtml+xml"/>
+<item id="i22" href="OEBPS/inline_div.xhtml" media-type="application/xhtml+xml"/>
+<item id="i23" href="OEBPS/end.xhtml" media-type="application/xhtml+xml"/>
+<item id="i24" href="OEBPS/p.png" media-type="image/png"/>
 </manifest>
-<spine toc="ncx"><itemref idref="i1"/><itemref idref="i2"/><itemref idref="i3"/><itemref idref="i4"/><itemref idref="i5"/><itemref idref="i6"/><itemref idref="i7"/><itemref idref="i8"/><itemref idref="i9"/><itemref idref="i10"/><itemref idref="i11"/><itemref idref="i12"/><itemref idref="i13"/><itemref idref="i14"/><itemref idref="i15"/><itemref idref="i16"/></spine>
+<spine toc="ncx"><itemref idref="i1"/><itemref idref="i2"/><itemref idref="i3"/><itemref idref="i4"/><itemref idref="i5"/><itemref idref="i6"/><itemref idref="i7"/><itemref idref="i8"/><itemref idref="i9"/><itemref idref="i10"/><itemref idref="i11"/><itemref idref="i12"/><itemref idref="i13"/><itemref idref="i14"/><itemref idref="i15"/><itemref idref="i16"/><itemref idref="i17"/><itemref idref="i18"/><itemref idref="i19"/><itemref idref="i20"/><itemref idref="i21"/><itemref idref="i22"/><itemref idref="i23"/></spine>
 
 </package>

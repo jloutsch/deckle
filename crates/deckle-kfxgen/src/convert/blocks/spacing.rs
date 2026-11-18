@@ -21,12 +21,12 @@
 use std::collections::HashMap;
 
 use super::boxes::css_px;
-use super::rules::{BORDER_SIDES, css_border};
+use super::rules::{BORDER_SIDES, css_border, magnitude};
 use super::walk::{Walker, has_words, text_field, unit_percent};
 use super::{Block, BlockId, Field, dict_set, s};
 use crate::convert::block_style::compute_block_style;
 use crate::convert::inline::{keyword, text_of};
-use crate::convert::inline_style::parse_css_length;
+use crate::convert::inline_style::{number as finite, parse_css_length};
 use crate::convert::resolver::Resolved;
 use crate::convert::{ItemError, Raised};
 use crate::css::TEXT_UNIT;
@@ -52,13 +52,6 @@ const NO_CARRY_TAGS: [&str; 9] = [
     "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "colgroup",
 ];
 
-/// `float()` of a number `[\d.]+` matched that has no digit or more than one point (`.`,
-/// `1.2.3`).
-const NOT_A_NUMBER: Raised = Raised {
-    exception: "ValueError",
-    note: "_padding_em, _hidden_rule_em: float() of a length's number of points and digits, \
-           such as \".\" or \"1.2.3\"",
-};
 /// `round()` of a NaN to an int.
 const ROUND_NAN: Raised = Raised {
     exception: "ValueError",
@@ -218,14 +211,12 @@ pub(super) enum Pad {
 }
 
 /// `_padding_em(value, ratio)`: a padding in the 16px root's ems (an em the element's own,
-/// `ratio` its font size against 16px), a percentage, or None when unreadable. Raises where
-/// `float()` does.
-pub(super) fn padding_em(value: &str, ratio: f64) -> Result<Option<Pad>, Raised> {
-    let Some((number, unit)) = match_length(value, false) else {
-        return Ok(None);
-    };
-    let n = py::py_float(number).ok_or(NOT_A_NUMBER)?;
-    Ok(match unit {
+/// `ratio` its font size against 16px), a percentage, or None when unreadable ("1.2.3px",
+/// 400 digits).
+pub(super) fn padding_em(value: &str, ratio: f64) -> Option<Pad> {
+    let (number, unit) = match_length(value, false)?;
+    let n = finite(number)?;
+    match unit {
         Some("%") => Some(Pad::Pct(n)),
         None => (n == 0.0).then_some(Pad::Em(0.0)),
         Some(unit) => {
@@ -237,7 +228,7 @@ pub(super) fn padding_em(value: &str, ratio: f64) -> Result<Option<Pad>, Raised>
             };
             Some(Pad::Em(n * per * if unit == "em" { ratio } else { 1.0 }))
         }
-    })
+    }
 }
 
 /// `_font_ratio(css)`: the element's font size against the 16px root, 1.0 without one.
@@ -265,7 +256,7 @@ pub(super) fn margin_em(css: Option<&Resolved>, side: &str, share: f64) -> Resul
     let value = py::strip(&text);
     let sign = if value.starts_with('-') { -1.0 } else { 1.0 };
     Ok(
-        match padding_em(value.trim_start_matches('-'), font_ratio(css))? {
+        match padding_em(value.trim_start_matches('-'), font_ratio(css)) {
             Some(Pad::Pct(n)) => sign * n * (page_pt() / 1200.0) * share,
             Some(Pad::Em(em)) => sign * em,
             None => 0.0,
@@ -275,16 +266,20 @@ pub(super) fn margin_em(css: Option<&Resolved>, side: &str, share: f64) -> Resul
 
 /// `_hidden_rule_em(css)` from the values it reads: (margin-top, height, margin-bottom) of an
 /// `<hr>` that draws nothing, in the 16px root's ems, 0.6 of each; with no height its margins
-/// collapse into one. `emit_rule`'s invisible rule calls it too.
+/// collapse into one. An unreadable length ("1.2.3px", 400 digits) is 0. `emit_rule`'s
+/// invisible rule calls it too.
 pub(super) fn hidden_rule_em(
     margin_top: &str,
     margin_bottom: &str,
     height: &str,
     ratio: f64,
-) -> Result<(f64, f64, f64), Raised> {
-    let em = |value: &str| -> Result<f64, Raised> {
+) -> (f64, f64, f64) {
+    let em = |value: &str| -> f64 {
         let Some((number, Some(unit))) = match_length(value, true) else {
-            return Ok(0.0);
+            return 0.0;
+        };
+        let Some(n) = finite(number) else {
+            return 0.0;
         };
         // `_HIDDEN_RULE_EM_PER_UNIT`.
         let per = match unit {
@@ -293,16 +288,16 @@ pub(super) fn hidden_rule_em(
             "%" => 0.74,
             _ => 1.0,
         };
-        let n = py::py_float(number).ok_or(NOT_A_NUMBER)? * per;
-        Ok(if unit == "em" { n * ratio } else { n })
+        let n = n * per;
+        if unit == "em" { n * ratio } else { n }
     };
-    let (top, bottom) = (em(margin_top)?, em(margin_bottom)?);
-    let height = py_max(&[0.0, em(height)?]);
+    let (top, bottom) = (em(margin_top), em(margin_bottom));
+    let height = py_max(&[0.0, em(height)]);
     let share = HIDDEN_RULE_SHARE;
     if height == 0.0 {
-        return Ok((collapse(top, bottom) * share, 0.0, 0.0));
+        return (collapse(top, bottom) * share, 0.0, 0.0);
     }
-    Ok((top * share, height * share, bottom * share))
+    (top * share, height * share, bottom * share)
 }
 
 /// `str(round(x))`: the nearest integer, half to even, as Python writes it. Raises where
@@ -344,19 +339,18 @@ fn spacer_em(css: &Resolved) -> Result<(f64, f64, f64), ItemError> {
         &bottom,
         &format!("{line}px"),
         font_ratio(Some(css)),
-    )?)
+    ))
 }
 
 /// `_page_share(margin)`: a `(magnitude, unit)` margin as a share of the page width, in %.
-pub(super) fn page_share(margin: &PyValue) -> Result<f64, Raised> {
+pub(super) fn page_share(margin: &PyValue) -> f64 {
     let PyValue::Tuple(parts) = margin else {
-        return Ok(0.0);
+        return 0.0;
     };
     let (Some(PyValue::Str(mag)), Some(PyValue::Str(unit))) = (parts.first(), parts.get(1)) else {
-        return Ok(0.0);
+        return 0.0;
     };
-    // A magnitude `parse_css_length` or `_add_margin` wrote: always one `float()` reads.
-    Ok(py::py_float(mag).ok_or(NOT_A_NUMBER)? * unit_percent(unit))
+    magnitude(mag) * unit_percent(unit)
 }
 
 /// A `(magnitude, unit)` length as the model holds it, or None.
@@ -382,34 +376,34 @@ fn fixed_4(x: f64, buf: &mut String) {
 /// `_add_margin(own, extra)`: a paragraph's margin with a container's added, as a share of
 /// the page width; with no container margin the paragraph's own as it is.
 #[cfg(test)]
-fn add_margin(own: &PyValue, extra: &PyValue) -> Result<PyValue, Raised> {
+fn add_margin(own: &PyValue, extra: &PyValue) -> PyValue {
     let mut buf = String::new();
-    Ok(if add_margin_into(own, extra, &mut buf)? {
+    if add_margin_into(own, extra, &mut buf) {
         PyValue::Tuple(vec![s(&buf), s("$314")])
     } else {
         own.clone()
-    })
+    }
 }
 
 /// `_add_margin(own, extra)` without making the value: true with the sum's magnitude in
 /// `buf` (its unit `$314`), false for no container margin (the margin is `own` as it is).
-fn add_margin_into(own: &PyValue, extra: &PyValue, buf: &mut String) -> Result<bool, Raised> {
+fn add_margin_into(own: &PyValue, extra: &PyValue, buf: &mut String) -> bool {
     if matches!(extra, PyValue::None) {
-        return Ok(false);
+        return false;
     }
-    let total = page_share(own)? + page_share(extra)?;
+    let total = page_share(own) + page_share(extra);
     fixed_4(total, buf);
     let kept = buf.trim_end_matches('0').trim_end_matches('.').len();
     buf.truncate(kept);
-    Ok(true)
+    true
 }
 
 /// `_page_share` of what `_add_margin` gave: the sum in `buf`, or `own`.
-fn added_share(own: &PyValue, added: bool, buf: &str) -> Result<f64, Raised> {
+fn added_share(own: &PyValue, added: bool, buf: &str) -> f64 {
     if !added {
         return page_share(own);
     }
-    Ok(py::py_float(buf).ok_or(NOT_A_NUMBER)? * unit_percent("$314"))
+    magnitude(buf) * unit_percent("$314")
 }
 
 /// `style[key] = new` for what `_add_margin` gave: a `(magnitude, unit)` pair already there
@@ -526,14 +520,12 @@ impl Walker<'_, '_, '_, '_> {
             _ => return Ok((false, false)),
         };
         let ratio = font_ratio(Some(&css));
-        let em = |value: &PyValue| -> Result<f64, Raised> {
-            Ok(match padding_em(&text_of(Some(value)), ratio)? {
-                Some(Pad::Pct(n)) => n * (page_pt() / 1200.0),
-                Some(Pad::Em(v)) if truthy(v) => v,
-                _ => 0.0,
-            })
+        let em = |value: &PyValue| match padding_em(&text_of(Some(value)), ratio) {
+            Some(Pad::Pct(n)) => n * (page_pt() / 1200.0),
+            Some(Pad::Em(v)) if truthy(v) => v,
+            _ => 0.0,
         };
-        let (top, bottom) = (em(&sides[0])?, em(&sides[2])?);
+        let (top, bottom) = (em(&sides[0]), em(&sides[2]));
         drop(css);
         if !(truthy(top) || truthy(bottom)) {
             return Ok((false, false));
@@ -695,7 +687,7 @@ impl Walker<'_, '_, '_, '_> {
                 Some(css) => text_of(css.get(key)?).into_owned(),
                 None => String::new(),
             };
-            Ok(parse_css_length(&raw, false)?)
+            Ok(parse_css_length(&raw, false))
         };
         let (left, right) = (side("margin-left")?, side("margin-right")?);
         if left.is_none() && right.is_none() {
@@ -737,7 +729,7 @@ impl Walker<'_, '_, '_, '_> {
                 }
                 Some("box") => {
                     // The box takes them, not its paragraphs: `(x or 0) + share or None`.
-                    let (left, right) = (page_share(&left)?, page_share(&right)?);
+                    let (left, right) = (page_share(&left), page_share(&right));
                     if let Some(PyValue::Dict(bx)) = self.blocks[i].get_mut("box") {
                         for (key, share) in [("margin_left", left), ("margin_right", right)] {
                             let had = bx
@@ -814,10 +806,10 @@ impl Walker<'_, '_, '_, '_> {
                     .map_or(&PyValue::None, |(_, v)| v)
             };
             let (own_left, own_right) = (get("margin_left"), get("margin_right"));
-            let added_left = add_margin_into(own_left, &left, &mut left_buf)?;
-            let added_right = add_margin_into(own_right, &right, &mut right_buf)?;
-            if added_share(own_left, added_left, &left_buf)?
-                + added_share(own_right, added_right, &right_buf)?
+            let added_left = add_margin_into(own_left, &left, &mut left_buf);
+            let added_right = add_margin_into(own_right, &right, &mut right_buf);
+            if added_share(own_left, added_left, &left_buf)
+                + added_share(own_right, added_right, &right_buf)
                 > MAX_CARRIED_MARGINS
             {
                 // Nested indents would leave a narrow column: the paragraph's own margins.
@@ -979,7 +971,7 @@ impl Walker<'_, '_, '_, '_> {
         let css = self.resolve(a)?;
         let drawn = css_border(css.as_ref())?.is_some_and(|b| b.iter().any(|s| s.side == side));
         let stops = drawn
-            || match padding_em(py::strip(&side_padding(css.as_ref(), side)?), 1.0)? {
+            || match padding_em(py::strip(&side_padding(css.as_ref(), side)?), 1.0) {
                 Some(Pad::Pct(_)) => true,
                 Some(Pad::Em(v)) => truthy(v),
                 None => false,
@@ -1121,8 +1113,8 @@ impl Walker<'_, '_, '_, '_> {
             Some(css) => text_of(css.get("width")?).into_owned(),
             None => String::new(),
         };
-        if let Some((mag, unit)) = parse_css_length(&width, false)? {
-            let w = py::py_float(&mag).ok_or(NOT_A_NUMBER)?;
+        if let Some((mag, unit)) = parse_css_length(&width, false) {
+            let w = magnitude(&mag);
             if unit == "$314" && 0.0 < w && w < 100.0 {
                 return Ok(share * (w / 100.0));
             }
@@ -1136,7 +1128,7 @@ impl Walker<'_, '_, '_, '_> {
         share -= 0.0 + pt("left") / pp + pt("right") / pp;
         let outer = share;
         for side in ["left", "right"] {
-            share -= match padding_em(py::strip(&side_padding(css.as_ref(), side)?), 1.0)? {
+            share -= match padding_em(py::strip(&side_padding(css.as_ref(), side)?), 1.0) {
                 Some(Pad::Pct(n)) => n / 100.0 * outer,
                 Some(Pad::Em(v)) if truthy(v) => v / (pp / 12.0),
                 _ => 0.0 / (pp / 12.0),
@@ -1710,16 +1702,9 @@ mod tests {
         py::repr_float(x)
     }
 
-    fn raised(r: Result<impl std::fmt::Debug, Raised>) -> &'static str {
-        match r {
-            Err(e) => e.exception,
-            Ok(v) => panic!("no raise: {v:?}"),
-        }
-    }
-
     #[test]
     fn padding_em_reads_lengths_as_kfxgen() {
-        let em = |v: &str, ratio: f64| match padding_em(v, ratio).unwrap() {
+        let em = |v: &str, ratio: f64| match padding_em(v, ratio) {
             Some(Pad::Em(x)) => show(x),
             Some(Pad::Pct(n)) => format!("%{}", show(n)),
             None => "None".to_owned(),
@@ -1738,9 +1723,34 @@ mod tests {
         assert_eq!(em("1px\u{1f}", 1.0), "0.0375");
         assert_eq!(em("1 2px", 1.0), "None");
         assert_eq!(em(".5em", 3.0), "1.5");
-        assert_eq!(em(&format!("{}px", "9".repeat(400)), 1.0), "inf");
-        assert_eq!(raised(padding_em(".", 1.0)), "ValueError");
-        assert_eq!(raised(padding_em("1.2.3px", 1.0)), "ValueError");
+        // kfxgen 3641f3d (b6d1fa5): a number that is no finite float is no padding; calibre
+        // hands "1.2.3px" on as "1.2 0.3px".
+        assert_eq!(em(&format!("{}px", "9".repeat(400)), 1.0), "None");
+        assert_eq!(em(".", 1.0), "None");
+        assert_eq!(em("1.2.3px", 1.0), "None");
+        assert_eq!(em("1.2 0.3px", 1.0), "None");
+        assert_eq!(em(&format!("1{}px", "0".repeat(308)), 1.0), "3.75e+306");
+    }
+
+    /// kfxgen 3641f3d's `_hidden_rule_em` (b6d1fa5): a length that is no finite number is 0.
+    #[test]
+    fn a_hidden_rule_reads_an_unreadable_length_as_zero() {
+        let three = |top: &str, height: &str| {
+            let (a, b, c) = hidden_rule_em(top, "6px", height, 1.0);
+            format!("({}, {}, {})", show(a), show(b), show(c))
+        };
+        let big = "9".repeat(400);
+        for top in [
+            "1.2.3px".to_owned(),
+            "-.px".to_owned(),
+            format!("{big}px"),
+            format!("-{big}px"),
+        ] {
+            assert_eq!(three(&top, "19.0px"), "(0.0, 0.7125, 0.22499999999999998)");
+            assert_eq!(three(&top, ""), "(0.22499999999999998, 0.0, 0.0)");
+        }
+        let e308 = format!("1{}em", "0".repeat(308));
+        assert_eq!(three(&e308, ""), "(6e+307, 0.0, 0.0)");
     }
 
     #[test]
@@ -1840,7 +1850,7 @@ mod tests {
     #[test]
     fn carried_margins_are_added_as_shares_of_the_page() {
         let len = |m: &str, u: &str| PyValue::Tuple(vec![s(m), s(u)]);
-        let add = |own: PyValue, extra: PyValue| match add_margin(&own, &extra).unwrap() {
+        let add = |own: PyValue, extra: PyValue| match add_margin(&own, &extra) {
             PyValue::Tuple(v) => format!("{}, {}", v[0].as_str().unwrap(), v[1].as_str().unwrap()),
             other => format!("{other:?}"),
         };

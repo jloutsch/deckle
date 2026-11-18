@@ -177,8 +177,25 @@ the macOS app's).
 | `contents_under_entries` | synthetic, the same script | a contents heading whose NCX children are headings over tables of links in its own file (kfxgen dc001b1) |
 | `transparent_pngs` | synthetic, the same script | a palette PNG with a clear and a half-clear colour, RGBA and grey-and-alpha PNGs with clear pixels, a grey PNG with a tRNS colour, an RGBA PNG with no clear pixel (kfxgen 2c1e339) |
 | `cell_trailing_id` | synthetic, the same script | an id after a rule at a cell's end, rules after the table, a link to the id (kfxgen 6fe3d9e) |
-| `unreadable_values` | synthetic, the same script | one file per value kfxgen `ad38ec8` raised on or read as infinite: `1ın` in a text-indent, margin and width, `width="1.2.3%"` on a table and a cell, 400-digit sizes (a picture's width and height, a float's width, padding, a hidden rule's margin), a 308-digit `rgb()` percentage as text colour, fill, `background` and border colour (kfxgen b6d1fa5) |
+| `unreadable_values` | synthetic, the same script | one file per value kfxgen `ad38ec8` raised on or read as infinite: `1ın` in a text-indent, margin and width, `width="1.2.3%"` on a table and a cell, 400-digit sizes (a picture's width and height, a float's width, padding, a hidden rule's margin), a 308-digit `rgb()` percentage as text colour, fill, `background` and border colour; and how kfxgen b6d1fa5 reads them where else they reach: a 400-digit and a 1e307-inch `text-indent`, spans' margins (400 digits, `1ın`, 1e307 inches), `rgb()` channels of 50%, `1000` and `0001`, pictures sized 1e9 and more (width, height, a float's width), `<col width="1.2.3%">`, inline `<div>`s with a 400-digit padding, a 308-digit percentage border colour and `padding-left: 1.2.3px` (kfxgen b6d1fa5) |
 | `deep_nesting` | synthetic, the same script | a file of 201 nested `<div>`s (one set centred and italic with an id, one bordered) and one of 300, of which calibre keeps 256 levels (kfxgen 3641f3d) |
+
+What calibre 9.18.0 does not hand kfxgen as written, so `unreadable_values` cannot hold it (seen
+in the recordings and ebook-convert runs made for the move to kfxgen 3641f3d, each colour shape
+tried as a text colour, a fill, `background` and a border colour); kfxgen's readers for these
+are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`:
+
+- A colour part of two points or none (`rgba(0,0,200,1.2.3)`, `rgba(0,0,200,.)`,
+  `hsl(1.2.3,50%,50%)`): calibre's CSS parser drops the declaration, and the first-pass rules
+  keep the rule with nothing in it (`[".hp", {}]`).
+- An `rgb()` channel of more than 4,300 digits: ebook-convert fails with `ValueError: Exceeds
+  the limit (4300 digits) for integer string conversion` (css_parser `css/value.py`, line 534,
+  `ColorValue`).
+- An `rgb()` percentage of 400 digits: ebook-convert fails with `OverflowError: integer division
+  result too large for a float` (css_parser `css/value.py`, line 426).
+- An `hsl()` hue of 400 digits: ebook-convert fails with `OverflowError: int too large to
+  convert to float` (css_parser `css/value.py`, line 432).
+- `rgb(0001, 0, 200)` reaches kfxgen as `rgb(1, 0, 200)`, and `1İn` as `1i̇n` (lower-cased).
 
 The generator refuses four of these models, as it refuses any book needing a feature not ported
 yet (phase 3 plan, Decision 6): `block_edges`, `css_quirks` and `text_edges` (preformatted text)
@@ -309,10 +326,10 @@ The manifest is Calibre's after its transforms: the book's stylesheets are gone,
 | `contents_under_entries` | 3 | 25 KB | a nested NCX: a contents heading over headings that hold tables of links |
 | `transparent_pngs` | 1 | 9 KB | PNGs with transparency |
 | `cell_trailing_id` | 2 | 23 KB | an id after a rule at a table cell's end |
-| `unreadable_values` | 16 | 134 KB | values kfxgen `ad38ec8` could not read, as calibre passes them on: `1ın`, `1.2.3%` attributes, 400-digit numbers, a 308-digit `rgb()` percentage |
+| `unreadable_values` | 23 | 206 KB | values kfxgen `ad38ec8` could not read, as calibre passes them on: `1ın`, `1.2.3%` attributes, 400-digit numbers, a 308-digit `rgb()` percentage |
 | `deep_nesting` | 3 | 204 KB | 201 levels of `<div>`, and 300, of which calibre's tree keeps 256 (the `<html>` counted) |
 
-1,427 KB in all, with `ua_rules.json` (19 KB).
+1,499 KB in all (1,498,878 bytes), with `ua_rules.json` (19 KB).
 
 ## convert/
 
@@ -368,7 +385,9 @@ Two checks before the new commit counts as ported; the recorded books do not cov
   lookup by a key from the book), added or changed in the diff: find one input that reaches
   it, run it in Python, and add it to the port's tests with what kfxgen then does (the file
   is dropped, the element resolves to nothing, or the book fails).
-  `inputs_kfxgen_raises_on_are_raised` in `crates/deckle-kfxgen/src/convert/inline_style.rs` holds the cases so far.
+  `values_kfxgen_raised_on_read_as_3641f3d_reads_them` in
+  `crates/deckle-kfxgen/src/convert/inline_style.rs` holds what kfxgen `ad38ec8` raised on
+  there, as `3641f3d` reads it.
 
 ## Phase 1 timings
 

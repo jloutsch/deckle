@@ -44,11 +44,14 @@ kfxgen writes the magnitude as `IonDecimal(magnitude)` (`build_fragment_157`,
 `native_generator.py:3640`), any length of coefficient and exponent. deckle-kfx's Ion decimal
 holds an i128 coefficient (38 digits) and an i32 exponent. A magnitude past those, such as 40
 digits or `1.5e-2147483648`, is a `GenerateError::Model` naming the length, where kfxgen writes
-a book. A span's margin reaches them: `<p>a <span style="margin-left:
-123456789012345678901234567890123456789012em">b</span> c</p>` (42 digits; 39 to 308 do the
-same) fails the book with that error where kfxgen writes it. "inf" and "NaN" are model errors too, but there kfxgen
-raises as well (`abs()` of a str when it serializes them): a run's margin is "inf" when two
-nested spans' margins of 308 digits are summed.
+a book. A CSS length reaches them: `<p>a <span style="margin-left:
+123456789012345678901234567890123456789012em">b</span> c</p>` (42 digits) fails the book with
+that error where kfxgen writes it, and so does a span's margin or a paragraph's `text-indent`
+of any whole number from 170141183460469231731687303715884105728 (an i128's largest plus one,
+39 digits) up to the largest a float holds, about 1.8e308 (measured). Past that, kfxgen reads
+no length since b6d1fa5, and the port neither. "inf" and "NaN" are model errors too, but there
+kfxgen raises as well (`abs()` of a str when it serializes them): a run's margin is "inf" when
+two nested spans' margins of 308 digits are summed.
 
 ## A box's width and float of another type
 
@@ -462,6 +465,11 @@ checked against calibre). It differs on spellings books rarely use:
   reads it as a bad URL and the declaration is dropped.
 - A number with a signed exponent (`1e+3`) is two items to css_parser (`1e +3`) and one to the
   port (`1e+3`). `1e3%` is dropped by css_parser and kept by the port.
+- A colour function holding a number of two points (`color: hsl(1.2.3, 50%, 50%)`,
+  `rgba(0, 0, 200, 1.2.3)`) is dropped by css_parser: Calibre 9.18.0 keeps the rule with no
+  declaration. The port keeps the declaration (`hsl(1.2 0.3, 50%, 50%)`), so the resolver's
+  `color` differs; it reads it as no colour, and a red paragraph's span holding it gives the
+  same runs as with the rule left empty (measured in the port only).
 - An escape of a surrogate code point (`\D800`) is kept by Python; the port writes U+FFFD.
 - In `calc()`, css_parser's spacing rules for `*` and `/` are its own: it drops `calc(1px* 2)`,
   `calc(1px/ 2)`, `calc(1px/2/3)` and `calc(1px*2/3)` but keeps `calc(1px *2)`,
@@ -669,14 +677,18 @@ each href it rejects to its security log; the port has no such log.
 - A nested shift whose depth is a digit `isdigit()` takes and `int()` refuses (`"sub@²"`)
   is no nested shift, where kfxgen raises. kfxgen writes the depth itself, in ASCII.
 
-Where kfxgen raises on a value from the book, the helper returns `Raised` naming the exception:
-a length unit whose "i" is U+0130 or U+0131 (`KeyError`), and a colour function whose number
-`float()` or `int()` refuses (`ValueError`: two points, a channel of more than 4,300 digits, a
-percentage too big for a float). This is no difference by itself: kfxgen catches these higher
-up, and its callers' handling is what the port's callers follow. Raised inside the style
-resolver's `resolve` (`converter.py` `_build_style_resolver`, a box's or cell's fill), the
-element resolves to None; raised anywhere else in a spine item's extraction, the item is left
-out with a warning (`extract_chapters_from_oeb`'s `except Exception`, "Spine item parse
+Where kfxgen raises on a value from the book, the helper returns `Raised` naming the exception.
+Since kfxgen b6d1fa5 these helpers raise on one value only: an `rgb()` channel of more than
+4,300 digits all but three or fewer of them leading zeros, which `int()` refuses (`ValueError`).
+No book reaches it: calibre's CSS parser writes a channel's number without its leading zeros,
+as the port's does, and fails the conversion on a channel of more than 4,300 digits (seen with
+4,301 ones), where the port writes the book. A length unit whose "i" is U+0130 or U+0131 is no
+unit (`re.A`), a number that is no finite float (`1.2.3`, `.`, 400 digits) is no length or no
+colour, and any other channel is at most 255. This is no difference by itself: kfxgen catches
+these higher up, and its callers' handling is what the port's callers follow. Raised inside the
+style resolver's `resolve` (`converter.py` `_build_style_resolver`, a box's or cell's fill),
+the element resolves to None; raised anywhere else in a spine item's extraction, the item is
+left out with a warning (`extract_chapters_from_oeb`'s `except Exception`, "Spine item parse
 failed"), and the book is still made.
 
 ## The inline walk

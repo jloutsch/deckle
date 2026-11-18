@@ -60,14 +60,14 @@ pub fn compute_block_style(css: &Resolved) -> Result<PyValue, StyleError> {
     };
     let align = align_keyword(&raw_align).map(str::to_owned);
     let text_indent = text(css.get("text-indent")?);
-    let mut indent = parse_css_length(text_indent, false)?;
-    let margin_left = parse_css_length(text(css.get("margin-left")?), false)?;
+    let mut indent = parse_css_length(text_indent, false);
+    let margin_left = parse_css_length(text(css.get("margin-left")?), false);
     if indent.is_none()
         && let Some(margin) = &margin_left
     {
         // A hanging indent within its left margin, as Previewer writes it (#465): one past it
         // is clamped to it. With no margin it would pull the first line off the page.
-        let hang = parse_css_length(text_indent, true)?;
+        let hang = parse_css_length(text_indent, true);
         if let (Some(hang_pct), Some(margin_pct)) = (
             length_percent(borrowed(&hang))?,
             length_percent(borrowed(&margin_left))?,
@@ -79,7 +79,7 @@ pub fn compute_block_style(css: &Resolved) -> Result<PyValue, StyleError> {
             };
         }
     }
-    let margin_right = parse_css_length(text(css.get("margin-right")?), false)?;
+    let margin_right = parse_css_length(text(css.get("margin-right")?), false);
     let weight = css.get("font-weight")?;
     let bold = weight.is_some_and(|w| match w {
         PyValue::Str(s) => py::strip(s).to_lowercase() == "bolder",

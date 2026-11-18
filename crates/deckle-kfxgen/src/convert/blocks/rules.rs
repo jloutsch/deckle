@@ -115,8 +115,9 @@ fn float_or_none(v: &PyValue) -> Option<f64> {
     }
 }
 
-/// `float(length[0])` of a magnitude `parse_css_length` wrote: always a number.
-fn magnitude(mag: &str) -> f64 {
+/// `float()` of a magnitude `parse_css_length` or `_add_margin` wrote: always one it reads
+/// (inf and nan too).
+pub(super) fn magnitude(mag: &str) -> f64 {
     py::py_float(mag).unwrap_or(0.0)
 }
 
@@ -137,7 +138,7 @@ fn rule_look(
     let Some(css) = css else {
         return Ok(look);
     };
-    let width = parse_css_length(&text_of(css.get("width")?), false)?;
+    let width = parse_css_length(&text_of(css.get("width")?), false);
     match &width {
         Some((mag, unit @ ("$314" | "$319"))) => {
             // `_page_share(width)`.
@@ -155,7 +156,7 @@ fn rule_look(
     .enumerate()
     {
         let value = py::strip(&text_of(css.get(key)?)).to_lowercase();
-        if let Some((mag, unit)) = parse_css_length(&value, false)?
+        if let Some((mag, unit)) = parse_css_length(&value, false)
             && magnitude(&mag) > 0.0
             && UNIT_TO_PCT.contains(&unit)
         {
@@ -216,7 +217,7 @@ fn rule_look(
         {
             let at = BORDER_SIDES.iter().position(|s| *s == side);
             let declared = at.and_then(|i| declared.get(i));
-            let width = match parse_css_length(&text_of(declared), false)? {
+            let width = match parse_css_length(&text_of(declared), false) {
                 Some((mag, "$308")) => pair(py::round(magnitude(&mag) * ratio, 4), "em"),
                 _ => PyValue::Float(pt),
             };
@@ -237,7 +238,7 @@ fn rule_look(
         look.push(("border", PyValue::Dict(drawn)));
     }
     let height = py::strip(&text_of(css.get("height")?)).to_owned();
-    let length = parse_css_length(&height, false)?;
+    let length = parse_css_length(&height, false);
     let mut tall = 0.0;
     if height == "0" {
         look.push(("height", pair(0.0, "pt")));
@@ -282,7 +283,7 @@ impl Walker<'_, '_, '_, '_> {
                 &text_of(css.get("margin-bottom")?),
                 &text_of(css.get("height")?),
                 font_ratio(Some(css)),
-            )?;
+            );
             self.emit_space(top, 0.0, height, bottom);
             return Ok(());
         }
@@ -603,6 +604,27 @@ pub(super) mod tests {
                 None,
                 "{'width': (100.0, '%'), 'align': 'centre'}",
             ),
+            // kfxgen ad38ec8 raised on these; 3641f3d reads an unreadable colour as none and
+            // a unit with a dotless or dotted i as no length (b6d1fa5).
+            (
+                vec![(
+                    "border-sides",
+                    sides(vec![side("solid", f(1.0), "rgba(0,0,0,1.2.3)")]),
+                )],
+                None,
+                "{'border': {'top': ('solid', 0.625, None)}}",
+            ),
+            (vec![("width", s("2\u{131}n"))], None, "{}"),
+            (vec![("margin-left", s("2\u{130}n"))], None, "{}"),
+            (vec![("height", s("2\u{131}n"))], None, "{}"),
+            (
+                vec![
+                    ("border-sides", sides(vec![side("solid", f(1.0), "red")])),
+                    ("border-widths", widths("2\u{131}n")),
+                ],
+                None,
+                "{'border': {'top': ('solid', 0.625, 4294901760)}}",
+            ),
         ];
         let budget = TextBudget::new();
         for (pairs, fill, want) in cases {
@@ -647,54 +669,6 @@ pub(super) mod tests {
             );
             let look = rule_look(Some(&css), || Ok(Some(0xFF00_0000))).unwrap();
             assert!(look.is_empty(), "{v:?}: {look:?}");
-        }
-    }
-
-    /// Where the pinned `_rule_look` raises (run as above), the port raises the same exception;
-    /// `2İn` lowers to `2i̇n`, which reads as no length, as in Python.
-    #[test]
-    fn what_kfxgen_raises_on_in_a_rule_is_raised() {
-        let budget = TextBudget::new();
-        let none = || side("none", PyValue::Float(1.0), "red");
-        let cases: Vec<(Css, Option<&str>)> = vec![
-            (
-                vec![(
-                    "border-sides",
-                    PyValue::Tuple(vec![
-                        side("solid", PyValue::Float(1.0), "rgba(0,0,0,1.2.3)"),
-                        none(),
-                        none(),
-                        none(),
-                    ]),
-                )],
-                Some("ValueError"),
-            ),
-            (vec![("width", s("2ın"))], Some("KeyError")),
-            (vec![("margin-left", s("2İn"))], None),
-            (vec![("height", s("2ın"))], Some("KeyError")),
-            (
-                vec![
-                    (
-                        "border-sides",
-                        PyValue::Tuple(vec![
-                            side("solid", PyValue::Float(1.0), "red"),
-                            none(),
-                            none(),
-                            none(),
-                        ]),
-                    ),
-                    ("border-widths", widths("2ın")),
-                ],
-                Some("KeyError"),
-            ),
-        ];
-        for (pairs, want) in cases {
-            let css = Resolved::of(pairs.clone(), &budget);
-            match (rule_look(Some(&css), || Ok(None)), want) {
-                (Err(ItemError::Raised(r)), Some(want)) => assert_eq!(r.exception, want),
-                (Ok(look), None) => assert!(look.is_empty()),
-                (got, _) => panic!("{pairs:?}: {got:?}"),
-            }
         }
     }
 }

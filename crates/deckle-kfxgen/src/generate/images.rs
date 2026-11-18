@@ -498,9 +498,11 @@ pub(crate) fn picture_of(m: &regex::Captures, images: &Images) -> Option<Picture
     })
 }
 
-/// `inline_style.parse_css_length(value, negative=True)` (ad38ec8): a CSS length as
+/// `inline_style.parse_css_length(value, negative=True)` (3641f3d): a CSS length as
 /// (magnitude, KFX unit), a negative one too; None for none, a zero, or another unit. `in`,
-/// `cm` and `ex` are read as pt, mm and em.
+/// `cm` and `ex` are read as pt, mm and em. It reads only what the converter's
+/// `parse_css_length` already took (a picture's `ml=`/`mr=`), so what b6d1fa5 changed there
+/// (an ASCII pattern, finite numbers only) gives no other answer here.
 fn parse_css_length(value: &str) -> Option<Length> {
     static CSS_LENGTH: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\A([+-]?[0-9]*\.?[0-9]+)((?i:em|rem|%|pt|px|mm|in|cm|ex))\z").unwrap()

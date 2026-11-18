@@ -11,7 +11,8 @@
 //! Hostile input: the href, alt, sizes and SVG content come from the book. Every SVG walk is a
 //! loop with a stack of its own, once over the `<svg>`'s subtree (no recursion however deep it
 //! nests); the size and length patterns are matched by hand in one pass; no number is parsed
-//! here but by `parse_css_length`. The callers charge the text a token copies.
+//! here but by `parse_css_length` and `number`, each in time linear in its digits. The
+//! callers charge the text a token copies.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -20,7 +21,7 @@ use regex::Regex;
 
 use super::href::{is_unsafe, resolve_doc_path};
 use super::inline::{keyword, text_of, words};
-use super::inline_style::parse_css_length;
+use super::inline_style::{number, parse_css_length};
 use super::resolver::{Resolved, Resolver};
 use super::{Error, ItemError};
 use crate::css;
@@ -107,27 +108,30 @@ fn at_end(s: &str) -> bool {
     s.is_empty() || s == "\n"
 }
 
-/// `_IMG_SIZE_RE.match(s)`: `^\d+(?:\.\d+)?(?:%|px|em|pt)?$`.
+/// `_IMG_SIZE_LIMIT`: a picture size this large is no size (b6d1fa5). 400 digits read as
+/// infinity, which the generator could not write.
+const IMG_SIZE_LIMIT: f64 = 1e9;
+
+/// `_img_size(s)`: whether `s` matches `_IMG_SIZE_RE`, `^(\d+(?:\.\d+)?)(?:%|px|em|pt)?$`,
+/// with a number under [`IMG_SIZE_LIMIT`].
 pub(crate) fn is_img_size(s: &str) -> bool {
     let n = digits(s);
     if n == 0 {
         return false;
     }
-    let mut rest = &s[n..];
-    if let Some(frac) = rest.strip_prefix('.') {
+    let mut end = n;
+    if let Some(frac) = s[n..].strip_prefix('.') {
         let m = digits(frac);
         if m > 0 {
-            rest = &frac[m..];
+            end = n + 1 + m;
         }
     }
-    for unit in ["%", "px", "em", "pt"] {
-        if let Some(after) = rest.strip_prefix(unit)
-            && at_end(after)
-        {
-            return true;
-        }
-    }
-    at_end(rest)
+    let rest = &s[end..];
+    let shape = at_end(rest)
+        || ["%", "px", "em", "pt"]
+            .iter()
+            .any(|unit| rest.strip_prefix(unit).is_some_and(at_end));
+    shape && number(&s[..end]).is_some_and(|x| x < IMG_SIZE_LIMIT)
 }
 
 /// `_INLINE_VALIGN_LENGTH_RE.match(s)`:
@@ -236,7 +240,7 @@ pub(crate) fn img_inline_extras(
     for (side, key) in [("margin-left", "ml"), ("margin-right", "mr")] {
         let value = text_of(get(css, side)?);
         let raw = py::strip(&value);
-        if parse_css_length(raw, true)?.is_some() {
+        if parse_css_length(raw, true).is_some() {
             out.push(format!("{key}={raw}"));
         }
     }
@@ -556,13 +560,35 @@ mod tests {
             "10pt",
             "\u{661}\u{660}px",
             "3\n",
+            "0",
+            "0.0px",
+            // Under kfxgen 3641f3d's `_IMG_SIZE_LIMIT`, 1e9 (b6d1fa5).
+            "999999999",
+            "999999999.99",
+            "999999999%",
+            "\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}pt",
         ] {
             assert!(is_img_size(s), "{s:?}");
         }
+        let big = "9".repeat(400);
         for s in [
-            "", "1.", ".5", "1.5.", "1e3", "-1", "2ex", "1 px", "1px\n\n", "auto",
+            "",
+            "1.",
+            ".5",
+            "1.5.",
+            "1e3",
+            "-1",
+            "2ex",
+            "1 px",
+            "1px\n\n",
+            "auto",
+            "1000000000",
+            "1000000000.0",
+            "\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}\u{669}",
+            &big,
+            &format!("{big}px"),
         ] {
-            assert!(!is_img_size(s), "{s:?}");
+            assert!(!is_img_size(s), "{s:.14?}");
         }
         for s in [
             "0", "-0", "+0.000", "1px", "-1.5em", ".5rem", "+2%", "0\n", "0px",

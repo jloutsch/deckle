@@ -91,7 +91,7 @@ fn ours(name: &str, args: &[PyValue], row: &PyValue) -> PyValue {
             let PyValue::Bool(negative) = args[1] else {
                 panic!("{row:?}")
             };
-            length(ok(parse_css_length(text(&args[0]), negative), row))
+            length(parse_css_length(text(&args[0]), negative))
         }
         "parse_vertical_align" => parse_vertical_align(text(&args[0])).map_or(PyValue::None, s),
         "css_rgb" => opt_int(ok(css_rgb(text(&args[0])), row)),
@@ -104,7 +104,7 @@ fn ours(name: &str, args: &[PyValue], row: &PyValue) -> PyValue {
             opt_int(ok(css_text_colour(text(&args[0]), background), row))
         }
         "css_link_colour" => opt_int(ok(css_link_colour(text(&args[0])), row)),
-        "css_letter_spacing" => length(ok(css_letter_spacing(text(&args[0])), row)),
+        "css_letter_spacing" => length(css_letter_spacing(text(&args[0]))),
         "normalize_runs_with_anchors" => {
             normalized(normalize_runs_with_anchors(&segments(&args[0])))
         }
@@ -151,34 +151,22 @@ fn plain(text: &str) -> Segment {
     }
 }
 
-/// Numbers past every bound, inf and NaN as text, and no number at all.
+/// Numbers past every bound, inf and NaN as text, and no number at all, as kfxgen 3641f3d
+/// reads them (b6d1fa5: a length or a colour part that is no finite number is none).
 #[test]
 fn numbers_past_every_bound_give_pythons_answer() {
     let digits = "9".repeat(400);
-    // float("9" * 400) is inf: the in, cm and ex forms format it as "inf".
-    assert_eq!(
-        parse_css_length(&format!("{digits}in"), false),
-        Ok(Some(("inf".into(), "$318")))
-    );
-    assert_eq!(
-        parse_css_length(&format!("-{digits}cm"), true),
-        Ok(Some(("-inf".into(), "$316")))
-    );
-    // A unit read as written keeps its digits, all of them.
-    assert_eq!(
-        parse_css_length(&format!("{digits}px"), false),
-        Ok(Some((digits.clone(), "$319")))
-    );
-    assert_eq!(
-        css_letter_spacing(&format!("{digits}px")),
-        Ok(Some(("inf".into(), "$318")))
-    );
+    // float("9" * 400) is inf: no length, in any unit.
+    assert_eq!(parse_css_length(&format!("{digits}in"), false), None);
+    assert_eq!(parse_css_length(&format!("-{digits}cm"), true), None);
+    assert_eq!(parse_css_length(&format!("{digits}px"), false), None);
+    assert_eq!(css_letter_spacing(&format!("{digits}px")), None);
     assert_eq!(parse_vertical_align(&format!("-{digits}em")), Some("sub"));
     // Python's float() reads these words; the length pattern does not.
     for word in [
         "inf", "nan", "infinity", "-inf", "1e3em", "1_0em", "100.", ".",
     ] {
-        assert_eq!(parse_css_length(word, true), Ok(None), "{word}");
+        assert_eq!(parse_css_length(word, true), None, "{word}");
         assert_eq!(parse_vertical_align(word), None, "{word}");
     }
     // Rounded to four places, a tiny length is no longer zero to the zero test, which
@@ -186,29 +174,32 @@ fn numbers_past_every_bound_give_pythons_answer() {
     // stripped to "-0".
     assert_eq!(
         parse_css_length("0.0000001in", false),
-        Ok(Some(("0".into(), "$318")))
+        Some(("0".into(), "$318"))
     );
     assert_eq!(
         parse_css_length("-0.0000001in", true),
-        Ok(Some(("-0".into(), "$318")))
+        Some(("-0".into(), "$318"))
     );
-    // A channel of 300 digits is 255; a percentage too big for a float is inf, and
-    // int(inf * 256 // 100) raises.
+    // A channel is 255 however long: 400 digits, a percentage too big for a float, more
+    // digits than int() reads.
     assert_eq!(css_rgb(&format!("rgb({digits},0,0)")), Ok(Some(0xFF0000)));
-    assert!(css_rgb(&format!("rgb({digits}%,0,0)")).is_err());
-    // int() refuses more than 4300 digits.
-    assert!(css_rgb(&format!("rgb({},0,0)", "1".repeat(4301))).is_err());
+    assert_eq!(css_rgb(&format!("rgb({digits}%,0,0)")), Ok(Some(0xFF0000)));
+    assert_eq!(
+        css_rgb(&format!("rgb({},0,0)", "1".repeat(4301))),
+        Ok(Some(0xFF0000))
+    );
     assert_eq!(
         css_rgb(&format!("rgb({},0,0)", "1".repeat(4300))),
         Ok(Some(0xFF0000))
     );
-    // A hue too big for a float is inf: its hue % 360 is NaN, which colorsys draws as m1.
-    assert_eq!(css_rgb(&format!("hsl({digits}, 100%, 50%)")), Ok(Some(0)));
-    // float() of "1.2.3" or "." raises, inside a colour the pattern accepted.
+    // Leading zeros leave one digit for int(), which still refuses more than 4300.
+    assert!(css_rgb(&format!("rgb({}1,0,0)", "0".repeat(4300))).is_err());
+    // A hue too big for a float, or a part of two points or none: no colour.
+    assert_eq!(css_rgb(&format!("hsl({digits}, 100%, 50%)")), Ok(None));
     for colour in ["rgba(0,0,0,1.2.3)", "rgba(0,0,0,.)", "hsl(1.2.3,10%,10%)"] {
-        assert!(css_rgb(colour).is_err(), "{colour}");
-        assert!(css_text_colour(colour, None).is_err(), "{colour}");
-        assert!(css_link_colour(colour).is_err(), "{colour}");
+        assert_eq!(css_rgb(colour), Ok(None), "{colour}");
+        assert_eq!(css_text_colour(colour, None), Ok(None), "{colour}");
+        assert_eq!(css_link_colour(colour), Ok(None), "{colour}");
     }
     // int(" +7_00 ") is 700; " 7 0" and "7__0" are no int.
     assert_eq!(parse_weight(Some(&s(" +7_00 "))), 700);
@@ -232,31 +223,27 @@ fn digits_and_spaces_outside_ascii_are_pythons() {
     // [0-9] does not.
     assert_eq!(css_rgb("rgb(٢٥٥,0,0)"), Ok(Some(0xFF0000)));
     assert_eq!(css_rgb("rgb(٥٠%,0,0)"), Ok(Some(0x800000)));
-    assert_eq!(parse_css_length("٣em", false), Ok(None));
+    assert_eq!(parse_css_length("٣em", false), None);
     assert_eq!(parse_weight(Some(&s("\u{3000}٧٠٠\u{a0}"))), 700);
     assert_eq!(parse_weight(Some(&s("٧_٠٠"))), 700);
     // str.strip() takes U+001C; then int() reads "700".
     assert_eq!(parse_weight(Some(&s("\u{1c}700"))), 700);
     // A superscript two is a digit to isdigit() but not to int().
     assert_eq!(parse_weight(Some(&s("²"))), 400);
-    // Python's \s around a length or a colour is isspace: U+001C and the ideographic space
-    // too.
-    assert_eq!(
-        parse_css_length("\u{1c}\u{3000}2em\u{2028}", false),
-        Ok(Some(("2".into(), "$308")))
-    );
+    // Python's \s around a colour is isspace: U+001C and the ideographic space too. Around a
+    // length it is ASCII since b6d1fa5 (`re.A`): no length.
+    assert_eq!(parse_css_length("\u{1c}\u{3000}2em\u{2028}", false), None);
     assert_eq!(
         css_rgb("\u{3000}rgb(\u{1c}1 ,\u{a0}2,3\u{85})\u{1f}"),
         Ok(Some(0x010203))
     );
     // A non-breaking space between number and unit is no length, and is in vertical-align.
-    assert_eq!(parse_css_length("2\u{a0}em", false), Ok(None));
+    assert_eq!(parse_css_length("2\u{a0}em", false), None);
     assert_eq!(parse_vertical_align("2\u{a0}em"), Some("super"));
-    // A dotted or dotless i is the i of "in" to re.I, and .lower() leaves no unit kfxgen
-    // knows: KeyError.
-    assert!(parse_css_length("1\u{130}n", false).is_err());
-    assert!(parse_css_length("1\u{131}N", false).is_err());
-    assert!(css_letter_spacing("2\u{131}n").is_err());
+    // A dotted or dotless i is no unit's i under `re.A`.
+    assert_eq!(parse_css_length("1\u{130}n", false), None);
+    assert_eq!(parse_css_length("1\u{131}N", false), None);
+    assert_eq!(css_letter_spacing("2\u{131}n"), None);
     // The Kelvin sign lowers to k: "blac\u{212a}" is black.
     assert_eq!(css_rgb("BLAC\u{212a}"), Ok(Some(0)));
     assert!(parse_style(Some(&s("\u{1c} ITALIC\u{3000}"))));

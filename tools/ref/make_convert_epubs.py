@@ -717,11 +717,14 @@ def cell_trailing_id(out):
 #: kfxgen b6d1fa5's unreadable values: a number of 400 digits (infinite as a float), and an
 #: rgb() percentage of 308 digits, finite but infinite once kfxgen takes 256 of it. calibre
 #: 9.18.0 lets through neither a colour part of two points or none (its CSS parser drops the
-#: declaration, in a rule, a <font color> or a bgcolor), nor an rgb() channel over 4,300
+#: declaration, in a rule, a <font color> or a bgcolor: fixtures/kfxgen/README.md), nor an rgb() channel over 4,300
 #: digits or a percentage of 400 (its parser raises and ebook-convert fails), nor a length in
 #: inches spelled with U+0130 (it is lower-cased to "i" and U+0307 first).
 HUGE = "9" * 400
 PERCENT = f"rgb(1{'0' * 307}%, 0, 0)"
+#: 1e307 written out: finite, infinite once kfxgen takes 72pt an inch of it (10mm a cm of
+#: it is 1e308, still finite, and a run margin of 309 digits the port refuses: DIVERGENCES).
+BIG = "1" + "0" * 307
 
 
 def unreadable_values(out):
@@ -776,6 +779,39 @@ def unreadable_values(out):
         "border_percent": (
             f".b {{ border: 1px solid; border-color: {PERCENT} }}",
             '<div class="b"><p>BORDERWORD bordered.</p></div>',
+        ),
+        "length_huge": (f".lh {{ text-indent: {HUGE}px }}", '<p class="lh">LENGTHWORD huge.</p>'),
+        "unit_overflow": (f".uo {{ text-indent: {BIG}in }}", '<p class="uo">INCHWORD over.</p>'),
+        "span_margin": (
+            f".sh {{ margin-left: {HUGE}px }} .sd {{ margin-right: 1ın }}"
+            f" .so {{ margin-left: {BIG}in }}",
+            '<p>SPANWORD <span class="sh">huge</span> <span class="sd">dotless</span>'
+            ' <span class="so">over</span> after.</p>',
+        ),
+        "channels": (
+            ".cl { color: rgb(50%, 0, 0) } .cd { color: rgb(1000, 0, 0) }"
+            " .cz { color: rgb(0001, 0, 200) }",
+            '<p>CHANNELWORD <span class="cl">half</span> <span class="cd">long</span>'
+            ' <span class="cz">zeros</span>.</p>',
+        ),
+        "img_limit": (
+            ".fl { float: left; width: 9999999999px }",
+            '<p>LIMITWORD a <img src="p.png" alt="" width="1000000000"/> b'
+            ' <img src="p.png" alt="" height="9999999999"/> pictures.</p>\n'
+            '<div class="fl"><img src="p.png" alt=""/></div><p>LIMITFLOAT after.</p>',
+        ),
+        "col_width": (
+            "",
+            '<table><colgroup><col width="1.2.3%"/><col/></colgroup>'
+            "<tr><td>COLWORD col.</td><td>x</td></tr></table>",
+        ),
+        "inline_div": (
+            f".ip {{ display: inline; padding-left: {HUGE}px }}"
+            f" .ib {{ display: inline; border: 1px solid; border-color: {PERCENT} }}"
+            " .iq { display: inline; padding-left: 1.2.3px }",
+            '<div><div class="ip">INLINEWORD padded</div> <div class="ip">two</div></div>\n'
+            '<div><div class="ib">bordered</div> <div class="ib">two</div></div>\n'
+            '<div><div class="iq">points</div> <div class="iq">two</div></div>',
         ),
     }
     # Each case's rule in its own file's <style>, and each case a file: kfxgen ad38ec8 left

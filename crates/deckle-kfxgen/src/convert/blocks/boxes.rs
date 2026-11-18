@@ -74,14 +74,14 @@ fn width_length(css: Option<&Resolved>) -> Result<Option<(String, &'static str)>
         Some(css) => text_of(css.get("width")?).into_owned(),
         None => String::new(),
     };
-    Ok(parse_css_length(&raw, false)?)
+    Ok(parse_css_length(&raw, false))
 }
 
 /// `_box_width(css)`: a wrapper's CSS width as a share of the page, in %, or None for none,
 /// `auto`, the full width or anything unreadable.
 fn box_width(css: Option<&Resolved>) -> Result<Option<f64>, ItemError> {
     let share = match width_length(css)? {
-        Some(width) => page_share(&length_py(&Some(width)))?,
+        Some(width) => page_share(&length_py(&Some(width))),
         None => 0.0,
     };
     Ok((share > 0.0 && share < 100.0).then_some(share))
@@ -114,7 +114,7 @@ pub(super) fn box_padding(css: Option<&Resolved>) -> Result<PyValue, ItemError> 
     let mut out = Vec::with_capacity(4);
     for (side, value) in BORDER_SIDES.iter().zip(sides) {
         // `em = _padding_em(value, ratio) or 0.0`, then `em / ratio` unless a percentage.
-        let em = match padding_em(&text_of(Some(value)), ratio)? {
+        let em = match padding_em(&text_of(Some(value)), ratio) {
             Some(Pad::Pct(n)) => {
                 out.push((s(side), PyValue::Tuple(vec![s("%"), PyValue::Float(n)])));
                 continue;
@@ -367,7 +367,7 @@ impl Walker<'_, '_, '_, '_> {
                 Some(css) => text_of(css.get(key)?).into_owned(),
                 None => String::new(),
             };
-            Ok(parse_css_length(&raw, false)?)
+            Ok(parse_css_length(&raw, false))
         };
         let (left, right) = (side_margin("margin-left")?, side_margin("margin-right")?);
         let auto = |key: &str| -> Result<bool, ItemError> {
@@ -388,8 +388,8 @@ impl Walker<'_, '_, '_, '_> {
             (PyValue::None, PyValue::None)
         } else {
             (
-                share_or_none(page_share(&length_py(&left))?),
-                share_or_none(page_share(&length_py(&right))?),
+                share_or_none(page_share(&length_py(&left))),
+                share_or_none(page_share(&length_py(&right))),
             )
         };
         let width_px = match width {

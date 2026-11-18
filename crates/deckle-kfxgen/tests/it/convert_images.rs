@@ -153,8 +153,9 @@ fn picture_sets_match_every_model() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    // pictures_more's GIF, CMYK JPEG and oversize PNG are the three kfxgen made.
-    assert_eq!((as_in_the_book, made), (58, 3));
+    // pictures_more's GIF, CMYK JPEG and oversize PNG, and the four transparent_pngs drew
+    // onto white, are the seven kfxgen made.
+    assert_eq!((as_in_the_book, made), (61, 7));
 }
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;

@@ -184,8 +184,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files_compared, 216);
-    assert_eq!(calls + skipped, 2025);
+    assert_eq!(files_compared, 223);
+    assert_eq!(calls + skipped, 2045);
 }
 
 /// The paragraph of a page, and the page.
@@ -692,7 +692,8 @@ fn pictures_in_text_are_kfxgens() {
                     "<IMG^^<|",
                 ],
                 &[
-                    "<IMG^OEBPS/a.png^^w=99999999999999999999999999px<|",
+                    // No size at or past 1e9 (kfxgen 3641f3d's `_img_size`, b6d1fa5).
+                    "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^^h=\u{661}\u{660}^^h=\u{661}\u{660}<|",
                     "<IMG^OEBPS/a.png^^h=50%^^h=50%<|",
@@ -1081,31 +1082,37 @@ fn many_pictures_and_svg_parts_take_linear_time() {
     assert_eq!(svg[2 * MANY + 1], "c |");
 }
 
-/// Where kfxgen raises in these helpers, the port gives the same exception as a
-/// [`ItemError::Raised`] (the spine item is left out): a picture's side margin in `in` spelt
-/// with a dotless or dotted i, and a `::first-letter` letter-spacing spelt so
-/// (`parse_css_length`, through `_css_emphasis` for the initial). Checked against the pinned
-/// helpers under Python 3.14.
+/// What kfxgen ad38ec8 raised on in these helpers (`KeyError`, the spine item left out) and
+/// 3641f3d reads as no length (b6d1fa5): a picture's side margin in `in` spelt with a dotless
+/// i, and a `::first-letter` letter-spacing spelt so (`parse_css_length`, through
+/// `_css_emphasis` for the initial), which comes out as with no letter-spacing.
 #[test]
-fn what_kfxgen_raises_on_in_pictures_and_initials_is_raised() {
+fn what_kfxgen_raised_on_in_pictures_and_initials_is_no_length() {
     let got = walk_page(
         "<p>x<img src=\"a.png\" class=\"m\"/></p>",
         "img.m { margin-left: 1\u{131}n }",
     );
-    assert_eq!(got, [Err("KeyError".to_owned())]);
-
-    let file = page(
-        "<p class=\"dc\">Once</p>",
-        ".dc::first-letter { letter-spacing: 2\u{131}n }",
+    assert_eq!(
+        got,
+        [Ok(vec![
+            "x|".to_owned(),
+            "\0IMG\u{1}OEBPS/a.png\u{1}\0|".to_owned()
+        ])]
     );
-    let budget = TextBudget::new();
-    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
-    let p = first(&file, "p");
-    let css = resolver.resolve(p).unwrap();
-    match initial(&file.dom, &resolver, p, css.as_ref(), "Once", Vec::new()) {
-        Err(ItemError::Raised(r)) => assert_eq!(r.exception, "KeyError"),
-        other => panic!("{other:?}"),
-    }
+
+    let initial_of = |css: &str| {
+        let file = page("<p class=\"dc\">Once</p>", css);
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+        let p = first(&file, "p");
+        let own = resolver.resolve(p).unwrap();
+        let got = initial(&file.dom, &resolver, p, own.as_ref(), "Once", Vec::new());
+        format!("{:?}", got.unwrap())
+    };
+    assert_eq!(
+        initial_of(".dc::first-letter { font-size: 2em; letter-spacing: 2\u{131}n }"),
+        initial_of(".dc::first-letter { font-size: 2em }")
+    );
 }
 
 /// A span's own margins (#781) where the recorded `span_margins` doesn't go: parts with no

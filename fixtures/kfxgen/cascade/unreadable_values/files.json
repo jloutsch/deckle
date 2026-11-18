@@ -14,5 +14,12 @@
  "OEBPS/fill_percent.xhtml": "012",
  "OEBPS/shorthand_percent.xhtml": "013",
  "OEBPS/border_percent.xhtml": "014",
- "OEBPS/end.xhtml": "015"
+ "OEBPS/length_huge.xhtml": "015",
+ "OEBPS/unit_overflow.xhtml": "016",
+ "OEBPS/span_margin.xhtml": "017",
+ "OEBPS/channels.xhtml": "018",
+ "OEBPS/img_limit.xhtml": "019",
+ "OEBPS/col_width.xhtml": "020",
+ "OEBPS/inline_div.xhtml": "021",
+ "OEBPS/end.xhtml": "022"
 }

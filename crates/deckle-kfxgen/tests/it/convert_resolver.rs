@@ -149,8 +149,8 @@ fn resolver_matches_the_dump_for_every_element() {
     );
     // Far below the budget: an ordinary book reads no value of TEXT_UNIT bytes many times.
     assert!(most.0 < MAX_CASCADE_DECLS / 1000, "{most:?}");
-    assert_eq!(files_compared, 212 - SKIP.len());
-    assert_eq!(elements + link_rows, 4451);
+    assert_eq!(files_compared, 219 - SKIP.len());
+    assert_eq!(elements + link_rows, 4539);
 }
 
 /// A spine file of `dom` styled with `css`, flattened as `read_book` would.
@@ -324,8 +324,9 @@ fn dict(pairs: &[(&str, PyValue)]) -> PyValue {
 /// `Stylizer` giving each element's declarations as `read_book` has them).
 #[test]
 fn values_no_dump_row_reaches_are_kfxgens() {
-    // A fill Python's float() turns into inf, then int(nan): `resolve` gives None for the box
-    // and what lies on it, but not for a box inside with its own fill.
+    // A fill whose percentage is past a float is 255 (kfxgen b6d1fa5; at ad38ec8 it raised and
+    // `resolve` gave None): red behind the box and what lies on it, but not behind a box
+    // inside with its own fill.
     let f = page(
         "<div class=\"a\"><span>a</span><p class=\"fill\">b<span>c</span></p></div>\
          <div class=\"pct\"><p>p</p></div>",
@@ -337,8 +338,9 @@ fn values_no_dump_row_reaches_are_kfxgens() {
     );
     let b = TextBudget::new();
     let r = Resolver::new(&f, &DEFAULT_PROFILE, &b);
-    assert!(r.resolve(nth(&f, "div", 0)).unwrap().is_none());
-    assert!(r.resolve(nth(&f, "span", 0)).unwrap().is_none());
+    for n in [nth(&f, "div", 0), nth(&f, "span", 0)] {
+        assert_eq!(get(&r, n, "background-behind"), PyValue::Int(0xFF0000));
+    }
     assert_eq!(
         get(&r, nth(&f, "span", 1), "background-behind"),
         PyValue::Int(0x333333)
@@ -346,6 +348,23 @@ fn values_no_dump_row_reaches_are_kfxgens() {
     assert_eq!(
         get(&r, nth(&f, "p", 1), "background-behind"),
         PyValue::Int(0x010203)
+    );
+    // kfxgen 3641f3d's `_rgb_alpha` still raises on a channel whose leading zeros leave three
+    // digits at most for int(), past 4300 of them. No style reaches it: calibre's CSS parser
+    // writes the number without its zeros (`rgb(0001, 0, 200)` reaches kfxgen as
+    // `rgb(1, 0, 200)`), and so does the port's, here past 4300 digits too.
+    let f = page(
+        "<div class=\"z\"><span>a</span></div>",
+        &format!(
+            ".z {{ background-color: rgb({}1, 0, 0) }}",
+            "0".repeat(4300)
+        ),
+    );
+    let b = TextBudget::new();
+    let r = Resolver::new(&f, &DEFAULT_PROFILE, &b);
+    assert_eq!(
+        get(&r, nth(&f, "span", 0), "background-behind"),
+        PyValue::Int(0x010000)
     );
 
     // A <q>'s marks: `quotes` up to a change of language, and its ::before and ::after.

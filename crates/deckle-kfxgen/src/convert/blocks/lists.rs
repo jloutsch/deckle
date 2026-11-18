@@ -373,7 +373,7 @@ fn list_marker(
 fn side_share(value: &str, ratio: f64) -> Result<f64, Raised> {
     let value = py::strip(value);
     let sign = if value.starts_with('-') { -1.0 } else { 1.0 };
-    Ok(match padding_em(value.trim_start_matches('-'), ratio)? {
+    Ok(match padding_em(value.trim_start_matches('-'), ratio) {
         None => 0.0,
         Some(Pad::Pct(n)) => sign * n,
         Some(Pad::Em(em)) => sign * em * em_percent(),

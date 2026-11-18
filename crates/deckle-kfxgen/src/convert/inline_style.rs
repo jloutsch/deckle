@@ -92,21 +92,12 @@ pub struct Raised {
     pub note: &'static str,
 }
 
-const UNIT_I: Raised = Raised {
-    exception: "KeyError",
-    note: "parse_css_length: a unit whose i is U+0130 or U+0131, matched by re.I as \"in\"",
-};
-const COLOUR_NUMBER: Raised = Raised {
-    exception: "ValueError",
-    note: "_rgb_alpha: float() of a colour's number of two points or no digit",
-};
-const PERCENT_INF: Raised = Raised {
-    exception: "ValueError",
-    note: "_rgb_alpha: int() of NaN, from a percentage channel too big for a float",
-};
+/// What kfxgen 3641f3d's `_rgb_alpha` still raises on (b6d1fa5 caps a long channel at 255 by
+/// its length once its leading zeros go, so only zeros make it long enough for `int()`).
 const CHANNEL_DIGITS: Raised = Raised {
     exception: "ValueError",
-    note: "_rgb_alpha: int() of a channel of more than 4300 digits",
+    note: "_rgb_alpha: int() of a channel of more than 4300 digits, all but three at most \
+           leading zeros",
 };
 
 /// A member of a run's flag set: a string, or a (kind, value) pair.
@@ -420,7 +411,7 @@ pub const MARGIN_RIGHT_FLAG: &str = "run-margin-right";
 
 /// `css_run_margin`: a span's declared `margin-left`/`margin-right` as (mag, unit), or None
 /// for none, auto or zero; a negative one kept.
-pub fn css_run_margin(value: &str) -> Result<Option<(String, &'static str)>, Raised> {
+pub fn css_run_margin(value: &str) -> Option<(String, &'static str)> {
     parse_css_length(value, true)
 }
 
@@ -751,27 +742,31 @@ fn kfx_unit(unit: &str) -> Option<&'static str> {
     })
 }
 
-/// The length of `unit` at the start of `s`, matched as `re.I` does: ASCII letters either
-/// case, and the "i" also by U+0130 and U+0131.
+/// `unit` at the start of `s` in ASCII letters of either case: `re.I | re.A`. The units
+/// read here hold no i, k or s, the letters plain `re.I` also matches outside ASCII, so it is
+/// `re.I` too for them.
 fn unit_prefix(s: &str, unit: &str) -> Option<usize> {
-    let mut chars = s.char_indices();
-    for u in unit.chars() {
-        let (_, c) = chars.next()?;
-        let same = c == u
-            || c == u.to_ascii_uppercase()
-            || (u == 'i' && (c == '\u{130}' || c == '\u{131}'));
-        if !same {
-            return None;
-        }
-    }
-    Some(chars.next().map_or(s.len(), |(i, _)| i))
+    s.get(..unit.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(unit))
+        .then_some(unit.len())
+}
+
+/// `\s` under `re.A`: `[ \t\n\r\f\v]`.
+fn is_ascii_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
 }
 
 /// `^\s*([+-]?[0-9]*\.?[0-9]+)` + (`\s*` when `spaced`) + `(units)\s*$`, `re.I`, matched
-/// from the start: (number, unit as written). The number is all the digits and points
-/// after the sign: the unit cannot start with either, so no other split matches.
-fn number_unit<'a>(value: &'a str, spaced: bool, units: &[&str]) -> Option<(&'a str, &'a str)> {
-    let s = value.trim_start_matches(py::is_space);
+/// from the start, `\s` being `space`: (number, unit as written). The number is all the
+/// digits and points after the sign: the unit cannot start with either, so no other split
+/// matches.
+fn number_unit<'a>(
+    value: &'a str,
+    spaced: bool,
+    space: fn(char) -> bool,
+    units: &[&str],
+) -> Option<(&'a str, &'a str)> {
+    let s = value.trim_start_matches(space);
     let sign = usize::from(s.starts_with(['+', '-']));
     let body = &s[sign..];
     let end = sign
@@ -784,38 +779,31 @@ fn number_unit<'a>(value: &'a str, spaced: bool, units: &[&str]) -> Option<(&'a 
     }
     let mut rest = &s[end..];
     if spaced {
-        rest = rest.trim_start_matches(py::is_space);
+        rest = rest.trim_start_matches(space);
     }
     units.iter().find_map(|u| {
         let len = unit_prefix(rest, u)?;
         rest[len..]
             .chars()
-            .all(py::is_space)
+            .all(space)
             .then(|| (&s[..end], &rest[..len]))
     })
 }
 
 /// `parse_css_length`: a CSS length as (magnitude text, KFX unit), or None for none, a unit
-/// it doesn't read, zero, or a negative magnitude unless `negative` (#465). in, cm and ex
-/// become pt, mm and em (#486).
-pub fn parse_css_length(
-    value: &str,
-    negative: bool,
-) -> Result<Option<(String, &'static str)>, Raised> {
+/// it doesn't read, zero, a magnitude that is no finite number (400 digits), or a negative
+/// magnitude unless `negative` (#465). in, cm and ex become pt, mm and em (#486), None when
+/// that overflows.
+pub fn parse_css_length(value: &str, negative: bool) -> Option<(String, &'static str)> {
     const UNITS: [&str; 9] = ["em", "rem", "%", "pt", "px", "mm", "in", "cm", "ex"];
     if value.is_empty() {
-        return Ok(None);
+        return None;
     }
-    let Some((mag, unit)) = number_unit(value, false, &UNITS) else {
-        return Ok(None);
-    };
-    // Python's .lower(): "İn" becomes "i̇n" and "ın" stays, neither a unit kfxgen knows.
-    let unit = unit.to_lowercase();
-    let Ok(x) = mag.parse::<f64>() else {
-        return Ok(None);
-    };
+    let (mag, unit) = number_unit(value, false, is_ascii_space, &UNITS)?;
+    let unit = unit.to_ascii_lowercase();
+    let x = number(mag)?;
     if x == 0.0 || (x < 0.0 && !negative) {
-        return Ok(None);
+        return None;
     }
     let factor = match unit.as_str() {
         "in" => Some((72.0, "pt")),
@@ -824,18 +812,27 @@ pub fn parse_css_length(
         _ => None,
     };
     let (mut mag, unit) = match factor {
-        // Both round the exact value half to even; inf is "inf", a negative one rounded to
-        // nothing keeps its sign ("-0.0000").
-        Some((factor, unit)) => (format!("{:.4}", x * factor), unit),
+        // Both round the exact value half to even; a negative one rounded to nothing keeps
+        // its sign ("-0.0000").
+        Some((factor, unit)) => (format!("{:.4}", number_of(x * factor)?), unit),
         None => (mag.to_owned(), unit.as_str()),
     };
     if mag.contains('.') {
         mag = mag.trim_end_matches('0').trim_end_matches('.').to_owned();
     }
-    match kfx_unit(unit) {
-        Some(sym) => Ok(Some((mag, sym))),
-        None => Err(UNIT_I),
-    }
+    // Every unit the pattern takes, lowered, is one the table has.
+    kfx_unit(unit).map(|sym| (mag, sym))
+}
+
+/// `number(text)`: `text` as a finite float, or None (b6d1fa5). A pattern such as `[\d.]+`
+/// lets through "1.2.3" and ".", and 400 digits read as infinity.
+pub(crate) fn number(text: &str) -> Option<f64> {
+    py::py_float(text).and_then(number_of)
+}
+
+/// `number(x)` of a float: `x` when finite.
+fn number_of(x: f64) -> Option<f64> {
+    x.is_finite().then_some(x)
 }
 
 /// `parse_vertical_align`: "super", "sub", "text-top", "text-bottom" or None. A length
@@ -852,7 +849,12 @@ pub fn parse_vertical_align(value: &str) -> Option<&'static str> {
         "text-bottom" => return Some("text-bottom"),
         _ => {}
     }
-    let (mag, _) = number_unit(&raw, true, &["em", "rem", "%", "pt", "px", "mm"])?;
+    let (mag, _) = number_unit(
+        &raw,
+        true,
+        py::is_space,
+        &["em", "rem", "%", "pt", "px", "mm"],
+    )?;
     let x = mag.parse::<f64>().ok()?;
     if x > 0.0 {
         Some("super")
@@ -991,22 +993,6 @@ fn is_decimal(c: char) -> bool {
     py::digit_value(c).is_some()
 }
 
-/// `float(x)` of decimal digits of any script and points: one point at most, a digit at
-/// least, else `ValueError`.
-fn digits_float(x: &str) -> Result<f64, Raised> {
-    let ascii: String = x
-        .chars()
-        .map(|c| match py::digit_value(c) {
-            Some(d) => char::from(b'0' + d as u8),
-            None => c,
-        })
-        .collect();
-    if ascii.matches('.').count() > 1 || !ascii.bytes().any(|b| b.is_ascii_digit()) {
-        return Err(COLOUR_NUMBER);
-    }
-    ascii.parse().map_err(|_| COLOUR_NUMBER)
-}
-
 /// Python's `a % b` for floats: the sign of `b` (CPython `float_rem`).
 fn py_mod(a: f64, b: f64) -> f64 {
     let m = a % b;
@@ -1109,14 +1095,19 @@ fn rgb_alpha(value: &str) -> Result<Option<(i64, f64)>, Raised> {
         };
         let mut rgb = 0;
         for (x, percent) in channels {
+            // Capped at 255 however long (b6d1fa5). The scan took digits, which float()
+            // reads, and int() too up to 4300 of them.
             let c = if percent {
-                // floor(p x 2.56), capped at 255 (#394). Too big for a float, p is inf and
-                // inf // 100 is NaN, which int() refuses.
-                let c = py_floordiv(digits_float(x)? * 256.0, 100.0);
-                if c.is_nan() {
-                    return Err(PERCENT_INF);
+                // floor(p x 2.56) under 100% (#394).
+                let p = py::py_float(x).unwrap_or(0.0);
+                if p >= 100.0 {
+                    255
+                } else {
+                    py_floordiv(p * 256.0, 100.0) as i64
                 }
-                c.min(255.0) as i64
+            } else if x.trim_start_matches('0').chars().count() > 3 {
+                // `len(x.lstrip("0"))`: only ASCII zeros go.
+                255
             } else {
                 py::py_int(x).ok_or(CHANNEL_DIGITS)?.min(255)
             };
@@ -1148,11 +1139,12 @@ fn rgb_alpha(value: &str) -> Result<Option<(i64, f64)>, Raised> {
         let Some(alpha) = sc.alpha_and_close() else {
             return Ok(None);
         };
-        let (h, sat, light) = (
-            digits_float(parts[0])?,
-            digits_float(parts[1])?,
-            digits_float(parts[2])?,
-        );
+        // "1.2.3", "." or infinite: no colour (b6d1fa5).
+        let (Some(h), Some(sat), Some(light)) =
+            (number(parts[0]), number(parts[1]), number(parts[2]))
+        else {
+            return Ok(None);
+        };
         let [r, g, b] = hls_to_rgb(
             py_mod(h, 360.0) / 360.0,
             light.min(100.0) / 100.0,
@@ -1163,9 +1155,10 @@ fn rgb_alpha(value: &str) -> Result<Option<(i64, f64)>, Raised> {
     } else {
         return Ok(None);
     };
-    let alpha = match alpha {
+    let alpha = match alpha.map(number) {
         None => 1.0,
-        Some(a) => digits_float(a)?,
+        Some(Some(a)) => a,
+        Some(None) => return Ok(None),
     };
     Ok(Some((rgb, alpha)))
 }
@@ -1317,19 +1310,17 @@ pub fn css_text_transform(value: &str) -> Option<&'static str> {
 
 /// `css_letter_spacing`: a widening letter-spacing as the KFX length Previewer writes: em,
 /// rem and pt as written, px as 0.45pt each (#239); not a negative one, a % or mm.
-pub fn css_letter_spacing(value: &str) -> Result<Option<(String, &'static str)>, Raised> {
-    let Some((mag, unit)) = parse_css_length(value, false)? else {
-        return Ok(None);
-    };
+pub fn css_letter_spacing(value: &str) -> Option<(String, &'static str)> {
+    let (mag, unit) = parse_css_length(value, false)?;
     match unit {
-        "$314" | "$316" => Ok(None),
+        "$314" | "$316" => None,
         "$319" => {
             // The length pattern's number ([+-]?[0-9]*\.?[0-9]+), which float() and Rust
             // both always read.
             let px: f64 = mag.parse().unwrap_or(0.0);
-            Ok(Some((py::format_g(px * 0.45, 4), "$318")))
+            Some((py::format_g(px * 0.45, 4), "$318"))
         }
-        _ => Ok(Some((mag, unit))),
+        _ => Some((mag, unit)),
     }
 }
 
@@ -1402,7 +1393,7 @@ fn style_text(v: Option<&PyValue>) -> &str {
 pub fn css_typography<'a>(css: impl Fn(&str) -> Option<&'a PyValue>) -> Result<Typography, Raised> {
     let small_caps = css_small_caps(style_text(css("font-variant")));
     let transform = css_text_transform(style_text(css("text-transform")));
-    let spacing = css_letter_spacing(style_text(css("letter-spacing")))?;
+    let spacing = css_letter_spacing(style_text(css("letter-spacing")));
     // Unset is black, measured against the box behind the text or the page (#383). The
     // resolver gives the box's fill as an int or None.
     let colour = match style_text(css("color")) {
@@ -1523,52 +1514,111 @@ mod tests {
         PyValue::Dict(pairs.into_iter().map(|(k, v)| (s(k), v)).collect())
     }
 
-    /// Each kind of input kfxgen raises on, through every helper that reaches it, and the
-    /// zero and sign checks that come before the unit's `KeyError`.
+    /// Each kind of input kfxgen ad38ec8 raised on, through every helper that reads it, as
+    /// kfxgen 3641f3d reads it (b6d1fa5): no length, no colour, or a channel capped at 255; and
+    /// the one it still raises on. Expected values from 3641f3d's `inline_style.py` run by
+    /// name (Python 3.15).
     #[test]
-    fn inputs_kfxgen_raises_on_are_raised() {
+    fn values_kfxgen_raised_on_read_as_3641f3d_reads_them() {
         let big = "9".repeat(400);
-        let long = "1".repeat(4301);
-        assert_eq!(parse_css_length("1\u{130}n", true), Err(UNIT_I));
-        assert_eq!(parse_css_length("1\u{131}N", false), Err(UNIT_I));
-        assert_eq!(parse_css_length("0\u{131}n", false), Ok(None));
-        assert_eq!(parse_css_length("-1\u{131}n", false), Ok(None));
-        assert_eq!(css_letter_spacing("2\u{131}n"), Err(UNIT_I));
-        for colour in [
-            "rgba(0,0,0,1.2.3)",
-            "rgba(0,0,0,.)",
-            "hsl(1.2.3,10%,10%)",
-            "hsl(0,.%,0%)",
-            "hsla(0,0%,0%,..)",
+        let e307 = format!("1{}", "0".repeat(307));
+        // A unit spelled with a dotted or dotless i is no unit; nor is a number past a
+        // float, or one past it once an inch or a cm is converted.
+        for (value, negative) in [
+            ("1\u{130}n".to_owned(), true),
+            ("1\u{131}N".to_owned(), false),
+            ("0\u{131}n".to_owned(), false),
+            ("-1\u{131}n".to_owned(), false),
+            (format!("{big}px"), false),
+            (format!("-{big}em"), true),
+            (format!("{e307}in"), false),
+            (format!("-{e307}in"), true),
         ] {
-            assert_eq!(css_rgb(colour), Err(COLOUR_NUMBER), "{colour}");
-            assert_eq!(is_transparent(colour), Err(COLOUR_NUMBER), "{colour}");
-            assert_eq!(css_text_colour(colour, Some(0x333333)), Err(COLOUR_NUMBER));
-            assert_eq!(css_link_colour(colour), Err(COLOUR_NUMBER), "{colour}");
+            assert_eq!(parse_css_length(&value, negative), None, "{value:.12}");
         }
-        assert_eq!(css_rgb(&format!("rgb(1,2,{big}.5%)")), Err(PERCENT_INF));
-        assert_eq!(
-            is_transparent(&format!("rgb({big}%,0,0)")),
-            Err(PERCENT_INF)
-        );
+        assert_eq!(css_letter_spacing("2\u{131}n"), None);
+        assert_eq!(css_letter_spacing(&format!("{big}px")), None);
+        // 1e307 cm is 1e308 mm, still finite: written out to four places.
+        let (mag, unit) = parse_css_length(&format!("{e307}cm"), false).unwrap();
+        assert_eq!((mag.len(), unit), (309, "$316"));
+        assert!(mag.starts_with("10000000000000000109790636294404554174"));
+        // A colour part of two points or none, or past a float: no colour.
+        for colour in [
+            "rgba(0,0,0,1.2.3)".to_owned(),
+            "rgba(0,0,0,.)".to_owned(),
+            "hsl(1.2.3,10%,10%)".to_owned(),
+            "hsl(0,.%,0%)".to_owned(),
+            "hsla(0,0%,0%,..)".to_owned(),
+            format!("rgba(0,0,0,{big})"),
+            format!("hsl({big}, 100%, 50%)"),
+            format!("hsl(0, {big}%, 50%)"),
+            // A percentage alpha is no colour at all.
+            format!("rgba(0,0,0,{big}%)"),
+        ] {
+            assert_eq!(css_rgb(&colour), Ok(None), "{colour:.20}");
+            assert_eq!(is_transparent(&colour), Ok(false), "{colour:.20}");
+            assert_eq!(css_text_colour(&colour, Some(0x333333)), Ok(None));
+            assert_eq!(css_link_colour(&colour), Ok(None), "{colour:.20}");
+        }
+        // A channel is 255 however long: a percentage from 100 on, and more than three
+        // digits after the leading ASCII zeros (an Arabic-Indic zero is not one).
+        let long = "1".repeat(4301);
+        for (colour, rgb) in [
+            (format!("rgb(1,2,{big}.5%)"), 0x0102FF),
+            (format!("rgb({big}%,0,0)"), 0xFF0000),
+            (format!("rgb({long},0,0)"), 0xFF0000),
+            ("rgb(1000,0,0)".to_owned(), 0xFF0000),
+            ("rgb(0999,0,0)".to_owned(), 0xFF0000),
+            ("rgb(00000000255, 0, 0)".to_owned(), 0xFF0000),
+            ("rgb(0001,0,200)".to_owned(), 0x0100C8),
+            ("rgb(00\u{661},0,0)".to_owned(), 0x010000),
+            ("rgb(\u{660}\u{660}\u{660}\u{661},0,0)".to_owned(), 0xFF0000),
+            ("rgb(\u{661}\u{660}\u{660}\u{660},0,0)".to_owned(), 0xFF0000),
+            ("rgb(50%,0,0)".to_owned(), 0x800000),
+            ("rgb(99.9%,0,0)".to_owned(), 0xFF0000),
+            ("rgb(100%,0,0)".to_owned(), 0xFF0000),
+        ] {
+            assert_eq!(css_rgb(&colour), Ok(Some(rgb)), "{colour:.20}");
+            assert_eq!(is_transparent(&colour), Ok(false), "{colour:.20}");
+            let link = css_link_colour(&colour);
+            assert_eq!(link, Ok(Some(BLACK | rgb)), "{colour:.20}");
+        }
         assert_eq!(
             css_text_colour(&format!("rgb({long},0,0)"), None),
-            Err(CHANNEL_DIGITS)
+            Ok(Some(0xFFEE_0000))
         );
-        // A percentage alpha is no colour at all, not an error.
-        assert_eq!(css_link_colour(&format!("rgba(0,0,0,{big}%)")), Ok(None));
-        // The first to raise wins: letter spacing comes before colour.
+        assert_eq!(
+            css_text_colour("rgb(1000,0,0)", Some(0x333333)),
+            Ok(Some(0xFFFF_0000))
+        );
+        // Still raised: a channel whose leading zeros leave three digits at most goes to
+        // int(), which refuses more than 4300 digits.
+        let zeros = |n: usize| format!("rgb({}1,0,0)", "0".repeat(n));
+        assert_eq!(css_rgb(&zeros(4299)), Ok(Some(0x010000)));
+        assert_eq!(css_rgb(&zeros(4300)), Err(CHANNEL_DIGITS));
+        assert_eq!(is_transparent(&zeros(4300)), Err(CHANNEL_DIGITS));
+        assert_eq!(css_text_colour(&zeros(5000), None), Err(CHANNEL_DIGITS));
+        assert_eq!(css_link_colour(&zeros(4300)), Err(CHANNEL_DIGITS));
+        let css = dict(vec![("color", s(&zeros(4300)))]);
+        assert_eq!(css_typography(|k| css.get(k)), Err(CHANNEL_DIGITS));
+        // Typography reads both as nothing.
         let css = dict(vec![
             ("letter-spacing", s("1\u{131}n")),
             ("color", s("rgba(0,0,0,.)")),
         ]);
-        assert_eq!(css_typography(|k| css.get(k)), Err(UNIT_I));
-        let css = dict(vec![("color", s("rgba(0,0,0,.)"))]);
-        assert_eq!(css_typography(|k| css.get(k)), Err(COLOUR_NUMBER));
+        let none = Typography {
+            small_caps: None,
+            transform: None,
+            spacing: None,
+            colour: None,
+            orientation: None,
+            emphasis: None,
+        };
+        assert_eq!(css_typography(|k| css.get(k)), Ok(none));
     }
 
     /// `css_run_margin` on the characters Python's patterns and Rust's treat apart, against
-    /// kfxgen 3641f3d's and ad38ec8's `parse_css_length` (Python 3.15).
+    /// kfxgen 3641f3d's `parse_css_length` (Python 3.15).
     #[test]
     fn run_margins_read_as_kfxgen_reads_them() {
         let none = [
@@ -1586,9 +1636,20 @@ mod tests {
             " 2 em",
             "5.em",
             "",
+            // b6d1fa5: `_LENGTH_RE` is ASCII (`re.A`): its `\s` is `[ \t\n\r\f\v]`, and a
+            // dotted or dotless i is no unit's i.
+            "\u{a0}1em\u{a0}",
+            "\u{2028}1em\u{2028}",
+            "\u{1c}1em\u{1f}",
+            "\u{1d}-1em\u{1e}",
+            "1em\u{85}",
+            "\u{3000}1em",
+            "1\u{131}n",
+            "1\u{130}n",
+            "1\u{131}N",
         ];
         for value in none {
-            assert_eq!(css_run_margin(value), Ok(None), "{value:?}");
+            assert_eq!(css_run_margin(value), None, "{value:?}");
         }
         for (value, mag, unit) in [
             ("2EM", "2", "$308"),
@@ -1596,33 +1657,16 @@ mod tests {
             ("+3%", "+3", "$314"),
             ("2em ", "2", "$308"),
             ("-.5em", "-.5", "$308"),
+            (" 1em\t", "1", "$308"),
+            ("\t-1em\u{b}", "-1", "$308"),
+            ("\u{c}1em\r\n", "1", "$308"),
         ] {
             assert_eq!(
                 css_run_margin(value),
-                Ok(Some((mag.to_owned(), unit))),
+                Some((mag.to_owned(), unit)),
                 "{value:?}"
             );
         }
-        // kfxgen 3641f3d reads these as no length (b6d1fa5: `_LENGTH_RE` is ASCII, its unit
-        // no longer a KeyError); the port reads them as ad38ec8 did until that commit is
-        // ported.
-        for (value, mag) in [
-            ("\u{a0}1em\u{a0}", "1"),
-            ("\u{2028}1em\u{2028}", "1"),
-            ("\u{1c}1em\u{1f}", "1"),
-            ("\u{1d}-1em\u{1e}", "-1"),
-            ("1em\u{85}", "1"),
-            ("\u{3000}1em", "1"),
-        ] {
-            assert_eq!(
-                css_run_margin(value),
-                Ok(Some((mag.to_owned(), "$308"))),
-                "{value:?}"
-            );
-        }
-        assert_eq!(css_run_margin("1\u{131}n"), Err(UNIT_I));
-        assert_eq!(css_run_margin("1\u{130}n"), Err(UNIT_I));
-        assert_eq!(css_run_margin("1\u{131}N"), Err(UNIT_I));
     }
 
     fn margin_flag(mag: &str) -> Flag {

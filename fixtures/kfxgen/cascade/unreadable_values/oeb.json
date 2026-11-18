@@ -61,6 +61,34 @@
    "linear": true
   },
   {
+   "href": "OEBPS/length_huge.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/unit_overflow.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/span_margin.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/channels.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/img_limit.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/col_width.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/inline_div.xhtml",
+   "linear": true
+  },
+  {
    "href": "OEBPS/end.xhtml",
    "linear": true
   }
@@ -78,12 +106,22 @@
    "media_type": "application/xhtml+xml"
   },
   {
+   "id": "i19",
+   "href": "OEBPS/channels.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i21",
+   "href": "OEBPS/col_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
    "id": "i12",
    "href": "OEBPS/colour_percent.xhtml",
    "media_type": "application/xhtml+xml"
   },
   {
-   "id": "i16",
+   "id": "i23",
    "href": "OEBPS/end.xhtml",
    "media_type": "application/xhtml+xml"
   },
@@ -108,6 +146,11 @@
    "media_type": "application/xhtml+xml"
   },
   {
+   "id": "i20",
+   "href": "OEBPS/img_limit.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
    "id": "i7",
    "href": "OEBPS/img_width.xhtml",
    "media_type": "application/xhtml+xml"
@@ -123,12 +166,22 @@
    "media_type": "application/xhtml+xml"
   },
   {
+   "id": "i22",
+   "href": "OEBPS/inline_div.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i16",
+   "href": "OEBPS/length_huge.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
    "id": "i3",
    "href": "OEBPS/margin_rule.xhtml",
    "media_type": "application/xhtml+xml"
   },
   {
-   "id": "i17",
+   "id": "i24",
    "href": "OEBPS/p.png",
    "media_type": "image/png"
   },
@@ -143,8 +196,18 @@
    "media_type": "application/xhtml+xml"
   },
   {
+   "id": "i18",
+   "href": "OEBPS/span_margin.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
    "id": "i5",
    "href": "OEBPS/table_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i17",
+   "href": "OEBPS/unit_overflow.xhtml",
    "media_type": "application/xhtml+xml"
   },
   {
@@ -240,6 +303,41 @@
    "children": []
   },
   {
+   "title": "length_huge",
+   "href": "OEBPS/length_huge.xhtml",
+   "children": []
+  },
+  {
+   "title": "unit_overflow",
+   "href": "OEBPS/unit_overflow.xhtml",
+   "children": []
+  },
+  {
+   "title": "span_margin",
+   "href": "OEBPS/span_margin.xhtml",
+   "children": []
+  },
+  {
+   "title": "channels",
+   "href": "OEBPS/channels.xhtml",
+   "children": []
+  },
+  {
+   "title": "img_limit",
+   "href": "OEBPS/img_limit.xhtml",
+   "children": []
+  },
+  {
+   "title": "col_width",
+   "href": "OEBPS/col_width.xhtml",
+   "children": []
+  },
+  {
+   "title": "inline_div",
+   "href": "OEBPS/inline_div.xhtml",
+   "children": []
+  },
+  {
    "title": "End",
    "href": "OEBPS/end.xhtml",
    "children": []
@@ -264,6 +362,6 @@
  },
  "raw": {
   "opfname": "OEBPS/content.opf",
-  "sha256": "a23dd1442872684c418514aa61b137943a4d65179e7c0366b2f94e311001bbb5"
+  "sha256": "e8012962bfdae9432121d5dac48d514b7be381d4fcbfb55c1c0ad7bed4b3d655"
  }
 }

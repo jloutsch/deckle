@@ -1958,24 +1958,28 @@ mod tests {
             let display = keyword(Some(&css), "display").unwrap();
             assert_eq!(styles_its_own_box(&css, &display).unwrap(), want, "{name}");
         }
-        // Task 4 (kfxgen b6d1fa5): the padding and colour readers here are still ad38ec8's.
-        // At 3641f3d `1.2.3px` and 400 digits are no padding (False) and the percentage
-        // colour draws a side (True); none raises.
+        // kfxgen b6d1fa5: a padding that is no finite number ("1.2.3px", as calibre hands it
+        // on too, or 400 digits) is none, and a side whose colour is unreadable or a
+        // percentage past a float is drawn; none raises.
         let nines = "9".repeat(400);
-        let raises = |r: Result<bool, ItemError>| matches!(r, Err(ItemError::Raised(r)) if r.exception == "ValueError");
         let own = |pairs| {
             let css = Resolved::of(pairs, &budget);
-            styles_its_own_box(&css, "inline")
+            styles_its_own_box(&css, "inline").unwrap()
         };
-        assert!(raises(own(vec![("padding-sides", pads("1.2.3px", "0"))])));
         let pad = format!("{nines}px");
-        assert!(own(vec![("padding-sides", pads(&pad, "0"))]).unwrap());
-        let colour = format!("rgb({nines}%,0,0)");
-        assert!(raises(own(vec![(
-            "border-sides",
-            sides("solid", "0.72", &colour)
-        )])));
-        let colour = format!("rgba(1,2,3,{nines})");
-        assert!(own(vec![("border-sides", sides("solid", "0.72", &colour))]).unwrap());
+        for padding in ["1.2.3px", "1.2 0.3px", &pad] {
+            assert!(
+                !own(vec![("padding-sides", pads(padding, "0"))]),
+                "{padding:.12}"
+            );
+        }
+        for colour in [
+            format!("rgb({nines}%,0,0)"),
+            format!("rgba(1,2,3,{nines})"),
+            "rgba(1,2,3,1.2.3)".to_owned(),
+        ] {
+            let drawn = vec![("border-sides", sides("solid", "0.72", &colour))];
+            assert!(own(drawn), "{colour:.20}");
+        }
     }
 }

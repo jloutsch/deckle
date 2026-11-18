@@ -453,24 +453,23 @@ fn whole_baseline_dropped(parts: &mut [Segment], depth: usize) {
     }
 }
 
-/// An inline element's own left and right margin (#781), or what reading them raised.
-type Margins = Result<[Option<(String, &'static str)>; 2], Raised>;
+/// An inline element's own left and right margin (#781).
+type Margins = [Option<(String, &'static str)>; 2];
 
 /// What `_with_span_margins` reads from an inline element's `css`: none in vertical text or
-/// on a floated element (whose margin places the float). What `css_run_margin` raises is kept
-/// for the end of the element's walk, where kfxgen raises it.
+/// on a floated element (whose margin places the float).
 fn run_margins(css: Option<&Resolved>) -> Result<Margins, ItemError> {
     let Some(css) = css else {
-        return Ok(Ok([None, None]));
+        return Ok([None, None]);
     };
     if text_of(css.get("writing-mode")?).starts_with("vertical")
         || matches!(keyword(Some(css), "float")?.as_str(), "left" | "right")
     {
-        return Ok(Ok([None, None]));
+        return Ok([None, None]);
     }
     let left = css_run_margin(&text_of(css.get("margin-left")?));
     let right = css_run_margin(&text_of(css.get("margin-right")?));
-    Ok(left.and_then(|l| Ok([l, right?])))
+    Ok([left, right])
 }
 
 /// `_css_emphasis(css)`, None without a resolved style. kfxgen raises where
@@ -1148,7 +1147,7 @@ impl<'a, 's> Walk<'a, 's> {
             after: After::Nothing,
             line: false,
             cell: false,
-            margins: Ok([None, None]),
+            margins: [None, None],
         };
         if let Some((ids, default)) = epub_switch_branch(dom, n) {
             for id in &ids {
@@ -1567,7 +1566,7 @@ impl<'a, 's> Walk<'a, 's> {
                     let shifts = job.cur.iter().filter(|f| is_shift(f)).count();
                     whole_baseline_dropped(&mut bufs[out][job.start..], shifts);
                 }
-                let margins = std::mem::replace(&mut job.margins, Ok([None, None]))?;
+                let margins = std::mem::take(&mut job.margins);
                 self.with_span_margins(&mut bufs[out][job.start..], margins)?;
                 // Close a cell with a boundary so the next one cannot fuse onto it (#128).
                 if job.cell {
