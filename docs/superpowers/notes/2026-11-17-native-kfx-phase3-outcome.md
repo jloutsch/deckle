@@ -336,3 +336,103 @@ From the ledger, none of them a difference a fixture or the corpus shows:
   `<tspan>`s took 1.48 s for the walk and the check together (review, release; depth × nodes,
   as kfxgen).
 - Peak memory of `convert` on the corpus.
+
+## Addendum, 2026-11-18: the port follows kfxgen `d43b54f`
+
+The pin moved from `ad38ec8` to `d43b54f` (5.24.0 plus #753 to #799). Plan:
+`docs/superpowers/plans/2026-11-18-native-kfx-repin-3641f3d.md`. What this note says above is
+as it was on 2026-11-17; this section says what changed.
+
+### The nine kfxgen commits
+
+| kfxgen commit | What the port does now |
+|---|---|
+| `62ea586` a div, p or heading set display: inline runs into its words (#780) | walks a `<div>`, `<p>` or heading drawn `inline` or `inline-block` as a span of its paragraph (`convert/blocks/walk.rs`) |
+| `6b1512e` write a span's own left and right margin (#781) | puts a span's own side margins on its runs and writes them (`convert/inline_style.rs`, `generate/inline.rs`) |
+| `dc001b1` keep a contents heading whose listings sit under its own entries (#782) | keeps a "Contents" page of its heading alone when the entries under it hold links, instead of rebuilding it (`convert/contents_page.rs`) |
+| `2c1e339` draw a transparent PNG onto white and keep it a PNG (#783) | draws a PNG with transparent pixels onto white and keeps it a PNG (`convert/images.rs`) |
+| `fc578fd` rebuild a contents page in time linear in its entries (#789, #790) | nothing: speed only, no output changed (0 differences between kfxgen before and after on 31 crafted and 50,000 random pages); the port was already linear there |
+| `6fe3d9e` an id after a rule at a cell's end stays in its cell (#795) | keeps that id in its cell (`convert/blocks/tables.rs`); the generator also writes a block style on a paragraph in a table cell now (about 25 lines) |
+| `b6d1fa5` a CSS value kfxgen can't read no longer drops its chapter (#792) | reads the same values as no value and keeps the chapter (`convert/inline_style.rs` and the block steps) |
+| `3641f3d` a file nested past any real book keeps its text (#794) | unwraps the plain wrappers more than 100 levels deep in a file nested more than 200 deep before the walk (`convert/blocks/nesting.rs`) |
+| `d43b54f` find a tab's stop without walking back to the line start (#793) | nothing: speed only (0 differences between kfxgen before and after on 45 crafted and 50,000 random inputs); the port already kept the line start (a line of 10,000 tabs 0.37 ms, 100,000 4.1 ms, release) |
+
+The cell paragraph's block style closes the generator's "block styles" refusal on
+`tables_more` ("Refusals the fixtures and corpus reach" above): that fixture is now
+byte-identical. The generator still refuses three fixtures by name, all for "preformatted
+text" (`block_edges`, `css_quirks`, `text_edges`).
+
+### Fixtures
+
+Seven new sources, one for each commit that changes output: `inline_blocks`, `span_margins`,
+`contents_under_entries`, `transparent_pngs`, `cell_trailing_id`, `unreadable_values`,
+`deep_nesting`. Totals: 62 sources (55 before), 108 models (101), 27 cascade dumps (20), 63
+converter dumps (56); the cascade dumps take 1,512,621 bytes. Everything was recorded at
+`d43b54f`; against the `3641f3d` recording only the commit fields changed, and the order of
+the `images` argument in four fixture models and four corpus models, which Calibre changes
+from run to run (the committed fixture order was kept).
+
+`deep_nesting` is left out of the walks over every source by name (the reader refuses its
+300-level file, and a debug build's reader overflows a test thread past about 133 levels);
+`tests/it/deep_nesting.rs` compares it on a large stack, that file cut as Calibre cuts it.
+`transparent_pngs` is compared with kfxgen's pictures swapped in, as `pictures_more` is.
+
+### Timings
+
+M-series Mac, not a quiet machine (one-minute load average 8 to 20 during the runs).
+
+- `cargo test -p deckle-kfxgen -- --test-threads=4` (debug): 434 s with the build; 120 unit
+  tests, 479 integration tests in 190 s, 17 ignored, none failed.
+- `cargo clippy --workspace --all-targets`: 154 s, no warning.
+- The ignored tests in a release build with the corpus (`--ignored --test-threads=1`): 150 s
+  with the build, 17 passed in 69.7 s, none failed.
+- The nine books, `convert` and `generate` together: 3.86 s (2.7 s on 2026-11-17 at load 22).
+  `convert` took 58 ms (pg23) to 816 ms (pg86); the three picture books' `convert` rose most
+  (pg74 406 to 668 ms, pg76 523 to 699 ms, pg86 547 to 816 ms). Why was not measured.
+- Recording the nine books through Calibre: 72 s.
+
+Every book: 0 model differences, KFX identical (pg84 and pg98 with kfxgen's cover put in, as
+before), 0 warnings.
+
+### Differences from kfxgen this move added or left
+
+Each is in `crates/deckle-kfxgen/DIVERGENCES.md` with its smallest input.
+
+- A span's margin of 39 to 308 digits fails the book (deckle-kfx's decimal holds 38), where
+  kfxgen writes it.
+- Budget refusals where kfxgen makes the book: 253 nested spans with a margin round 1,977
+  `<br/>`s; 253 nested `<div>`s drawn inline round a word and 1,723 empty `<span>`s; 131
+  wrappers unwrapped into a parent holding 3,754 comments.
+- The port's CSS layer keeps a colour function holding a number of two points
+  (`hsl(1.2.3, 50%, 50%)`), which Calibre drops, so a paragraph loses the colour it would
+  inherit.
+- Pages that keep a dropped contents listing each get their own copy of its keys (kfxgen's
+  share one since `fc578fd`), counted: a page of 5,000 ids and 222 entries is refused.
+- A file of 258 levels or more is refused, where Calibre cuts it to 256 and kfxgen makes the
+  book; a file of 257 levels converts whole.
+- A second pass does not match Calibre's `html.css` again on the unwrapped tree (a cell can
+  miss `valign` middle).
+- A PNG with an alpha channel or a tRNS chunk comes out equal to kfxgen's in pixels, colour
+  type, bit depth and size, not in bytes (Qt writes it through libpng).
+- A PNG with a chunk past the file's end is kept as it is; kfxgen leaves it out.
+
+### Gates for phase 4 this move added
+
+- A span margin of 39 to 308 digits fails the book where kfxgen writes it.
+- The CSS layer's two-point colour: about 5 lines in `css/value.rs`, once css_parser's handling
+  of such arguments is confirmed.
+- A debug build aborts the process reading a file 134 to 257 levels deep on a 2 MiB thread:
+  the app must run the reader on a thread with enough stack, or the parser must stop
+  recursing.
+- A book of many pages keeping one large listing is refused where kfxgen converts it.
+- `docs/books.md`'s sentence on nesting, checked against the 257-level figure once the app
+  calls this crate.
+- The blend of a transparent PNG onto white follows Qt's arithmetic as fitted to the
+  recordings (24 rounding pairs among them), not as read from Qt's source.
+
+### Not checked in this move
+
+- Pictures with transparency beyond the recorded ones against Qt.
+- A 257-level file through Calibre (what Calibre drops is inferred from the 300-level one).
+- Why the picture books' `convert` time rose, and peak memory.
+- Timings on a quiet machine.
