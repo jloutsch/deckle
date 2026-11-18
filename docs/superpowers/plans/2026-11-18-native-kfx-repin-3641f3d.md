@@ -92,6 +92,7 @@
 
 **Files:** `KFXGEN_COMMIT` in `convert/mod.rs`, `NOTICE`, `DIVERGENCES.md`, the phase 3 outcome note (a dated addendum), `fixtures/kfxgen/README.md`.
 
-- [ ] **Step 1:** Move every remaining "at `ad38ec8`" statement that is now about `3641f3d`.
+- [ ] **Step 0:** kfxgen `d43b54f` (#793, a tab's stop found without walking back; `inline_style.py` +8 -4) came after this plan was written and changes speed only. Record everything again at `d43b54f` (plain, `--cascade`, `--convert`, the corpus): nothing but the commit fields may change. If anything else changes, stop and report. The pin this task writes is `d43b54f`.
+- [ ] **Step 1:** Move every remaining "at `ad38ec8`" statement that is now about the new pin.
 - [ ] **Step 2:** Full suite, the release run of the ignored tests, the corpus (nine books, 0 model differences, KFX identical), `cargo clippy --workspace --all-targets`.
 - [ ] **Step 3:** Addendum to the outcome note: what moved, the new sources, timings, anything left open. Commit.
