@@ -5,8 +5,10 @@
 //! `_walk_split_row`, `_inline_picture_parts`, and the module helpers they call
 //! (`_is_nav_listing`, `_is_front_matter`, `_page_breaks`, `_clear_side`,
 //! `_pictures_among_words`, `_lone_block_picture`, `_is_spacer`, `_anchors_follow_rows`,
-//! `_row_align`, `_dedupe_keep_order`), at kfxgen `ad38ec8`. Lists are `lists.rs`, tables
-//! `tables.rs`.
+//! `_row_align`, `_dedupe_keep_order`), at kfxgen `ad38ec8`; and, from `62ea586`, the blocks
+//! drawn inline walked as spans (`_inline_blocks_as_spans`, `_styles_its_own_box`,
+//! `_nonzero_length`, the wrapper `extract_blocks_from_html` that puts their tags back).
+//! Lists are `lists.rs`, tables `tables.rs`.
 //!
 //! kfxgen recurses once per nested element (`_walk` → `_walk_flow` → `_walk_element` →
 //! `_walk_container` → `_walk`, and `_discard_listing`); here each open call is a [`Frame`] on
@@ -18,9 +20,10 @@ use std::collections::{HashMap, HashSet};
 
 use deckle_limits::MAX_DEPTH;
 
-use super::boxes::Seen;
+use super::boxes::{Seen, box_padding};
 use super::lists::Marker;
 use super::lists::{Item, Lists, Native};
+use super::rules::css_border;
 use super::spacing::Noted;
 use super::tables::{CellEnd, TableJob, Tables, add_ids, is_cell, is_non_text};
 use super::{Block, BlockId, ExtractOptions, Field, dedupe, dict_set, s, strs, unsupported};
@@ -28,8 +31,8 @@ use crate::convert::block_bidi::{BlockBidi, start_end_align};
 use crate::convert::block_style::compute_block_style;
 use crate::convert::initial::initial;
 use crate::convert::inline::{
-    Walk, epub_switch_branch, epub_types, is_body_block, is_non_rendered, keyword, own_anchor_ids,
-    subtree_anchor_ids,
+    Walk, draws_as_block, epub_switch_branch, epub_types, is_body_block, is_non_rendered, keyword,
+    own_anchor_ids, subtree_anchor_ids, text_of,
 };
 use crate::convert::inline_style::{
     FLAG_PRE, Flag, Flags, Segment, make_anchor_mark, normalize_runs_with_anchors,
@@ -41,10 +44,11 @@ use crate::convert::pictures::{
 };
 use crate::convert::resolver::{Resolved, Resolver};
 use crate::convert::{Error, ItemError, Raised};
+use crate::css::TEXT_UNIT;
 use crate::dom::{Dom, NodeId, XHTML_NS};
 use crate::generate::page_scale::em_percent;
 use crate::generate::py;
-use crate::pyvalue::PyValue;
+use crate::pyvalue::{PyValue, truthy};
 
 const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
 const WEIGHT_NOT_A_NUMBER: Raised = Raised {
@@ -284,7 +288,11 @@ pub(super) struct Walker<'o, 'w, 'a, 's> {
 }
 
 /// The walk of one file: everything `extract_blocks_from_html` does before `_space_between`.
-pub(super) fn walk(w: &mut Walk, opts: &ExtractOptions) -> Result<Walked, ItemError> {
+pub(super) fn walk(
+    w: &mut Walk,
+    opts: &ExtractOptions,
+    spans: &InlineSpans,
+) -> Result<Walked, ItemError> {
     let file = w.file();
     let dom = &file.dom;
     let resolver = w.resolver();
@@ -314,7 +322,7 @@ pub(super) fn walk(w: &mut Walk, opts: &ExtractOptions) -> Result<Walked, ItemEr
         seen: HashMap::new(),
         tables: Tables::default(),
     };
-    walker.walk_body(body)?;
+    walker.walk_body(body, spans)?;
     // Each listing's index counts the space blocks before it, which `_space_between` takes
     // out.
     if !walker.nav_listing_at.is_empty() {
@@ -352,6 +360,142 @@ fn find_body(dom: &Dom) -> NodeId {
         .find(|&n| dom.qualified(n) == (Some(XHTML_NS), "body"))
         .or_else(|| below().find(|&n| dom.qualified(n) == (None, "body")))
         .unwrap_or(root)
+}
+
+/// The blocks drawn inline that one extraction walks as `<span>`s; dropped, it gives them
+/// their own tags back (kfxgen's `extract_blocks_from_html`, in its `finally`).
+pub struct InlineSpans<'a> {
+    dom: &'a Dom,
+    renamed: Vec<NodeId>,
+}
+
+impl Drop for InlineSpans<'_> {
+    fn drop(&mut self) {
+        for &n in &self.renamed {
+            self.dom.walk_as_span(n, false);
+        }
+    }
+}
+
+/// `_INLINE_ABLE_TAGS`, by local name in any namespace.
+fn is_inline_able(local: &str) -> bool {
+    matches!(local, "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+}
+
+/// `_nonzero_length(value)`: `re.match(r"\s*[-+]?(\d*\.?\d+)", str(value or ""))` and its
+/// `float()` other than 0 (`\s` and `\d` as Python's, a digit of any script).
+fn nonzero_length(v: Option<&PyValue>) -> bool {
+    let value = text_of(v);
+    let rest = value.trim_start_matches(py::is_space);
+    let rest = rest.strip_prefix(['-', '+']).unwrap_or(rest);
+    let digits = |s: &str| {
+        s.char_indices()
+            .find(|&(_, c)| py::digit_value(c).is_none())
+            .map_or(s.len(), |(i, _)| i)
+    };
+    let whole = digits(rest);
+    let after = &rest[whole..];
+    let fraction = after.strip_prefix('.').map_or(0, digits);
+    let number = if fraction > 0 {
+        &rest[..whole + 1 + fraction]
+    } else if whole > 0 {
+        &rest[..whole]
+    } else {
+        return false;
+    };
+    py::py_float(number).is_some_and(|n| n != 0.0)
+}
+
+/// `_styles_its_own_box(css)`: side padding or margin, a border, a width, or an inline-block's
+/// own text-align, which Previewer draws in a run of its own and kfxgen writes on no run.
+fn styles_its_own_box(css: &Resolved, display: &str) -> Result<bool, ItemError> {
+    let pads = box_padding(Some(css))?;
+    let side = |key: &str| match &pads {
+        PyValue::Dict(pairs) => truthy(
+            pairs
+                .iter()
+                .find(|(k, _)| k.as_str() == Some(key))
+                .map(|(_, v)| v),
+        ),
+        _ => false,
+    };
+    // `str(css.get("width") or "auto")`: only a value that is there and not "auto" is a width.
+    let width = text_of(css.get("width")?).into_owned();
+    Ok(side("left")
+        || side("right")
+        || nonzero_length(css.get("margin-left")?)
+        || nonzero_length(css.get("margin-right")?)
+        || css_border(Some(css))?.is_some()
+        || (!width.is_empty() && py::strip(&width).to_lowercase() != "auto")
+        || (display == "inline-block" && has_words(&text_of(css.get("own-text-align")?))))
+}
+
+/// `_inline_blocks_as_spans(body, style_resolver, block_tags)`: each `<div>`, `<p>` or heading
+/// below the file's body that its CSS draws `inline` or `inline-block`, holds no block, is no
+/// spacer and draws no box of its own, named `span` until the returned value is dropped.
+///
+/// Innermost first, as kfxgen (`reversed(list(body.iterdescendants()))`), so an inline `<div>`
+/// in another is a span by the time the outer one is looked through. Each element looked at
+/// below a candidate, and again for `_is_spacer` with its text, is charged to the file's text
+/// budget before it is looked at: nested candidates look through the same elements once each.
+/// Whether an element below is drawn as a block is worked out once: its tag is settled before
+/// any candidate above it looks, so kfxgen's answer is the same each time it asks.
+pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, ItemError> {
+    let dom = &w.file().dom;
+    let resolver = w.resolver();
+    let body = find_body(dom);
+    let mut spans = InlineSpans {
+        dom,
+        renamed: Vec::new(),
+    };
+    let candidates: Vec<NodeId> = dom
+        .subtree(body)
+        .skip(1)
+        .filter(|&n| !dom.is_comment(n) && is_inline_able(dom.tag(n)))
+        .collect();
+    let mut blocks: HashMap<NodeId, bool> = HashMap::new();
+    'candidates: for elem in candidates.into_iter().rev() {
+        let Some(css) = resolver.resolve(elem)? else {
+            continue;
+        };
+        let display = keyword(Some(&css), "display")?;
+        if !matches!(display.as_str(), "inline" | "inline-block")
+            || styles_its_own_box(&css, &display)?
+        {
+            continue;
+        }
+        let mut looked = TEXT_UNIT + dom.text(elem).len();
+        for d in dom.subtree(elem).skip(1) {
+            resolver.charge(TEXT_UNIT)?;
+            looked += TEXT_UNIT + dom.text(d).len() + dom.tail(d).len();
+            // A `<br>` is a line break in the words whatever display it has.
+            if dom.is_comment(d) || dom.tag(d) == "br" {
+                continue;
+            }
+            let block = match blocks.get(&d) {
+                Some(&block) => block,
+                None => {
+                    let block = is_block_tag(dom, d)
+                        || draws_as_block(
+                            dom.tag(d),
+                            &keyword(resolver.resolve(d)?.as_ref(), "display")?,
+                        );
+                    blocks.insert(d, block);
+                    block
+                }
+            };
+            if block {
+                continue 'candidates;
+            }
+        }
+        resolver.charge(looked)?;
+        if is_spacer(dom, elem) {
+            continue;
+        }
+        dom.walk_as_span(elem, true);
+        spans.renamed.push(elem);
+    }
+    Ok(spans)
 }
 
 impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
@@ -407,10 +551,12 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
 
     /// The body: its loose text walked as a `<div>`'s, or each child walked. (kfxgen's branch
     /// for a page that is an SVG file is not reached: Calibre leaves such a spine item out.)
-    fn walk_body(&mut self, body: NodeId) -> Result<(), ItemError> {
+    fn walk_body(&mut self, body: NodeId, spans: &InlineSpans) -> Result<(), ItemError> {
         let dom = self.dom;
-        let loose =
-            has_words(dom.text(body)) || dom.children(body).iter().any(|&c| has_words(dom.tail(c)));
+        // A block drawn inline straight under the body runs with its loose words (#780).
+        let loose = has_words(dom.text(body))
+            || dom.children(body).iter().any(|&c| has_words(dom.tail(c)))
+            || spans.renamed.iter().any(|&e| dom.parent(e) == Some(body));
         if loose {
             let c = self.container(body, true, 0)?;
             self.stack.push(Frame::Container(c));
@@ -1578,5 +1724,208 @@ pub(super) fn unit_percent(unit: &str) -> f64 {
         "$318" => em / 12.0,
         "$316" => em * 72.0 / 25.4 / 12.0,
         _ => 1.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::convert::resolver::TextBudget;
+
+    /// A resolved style's pairs, as a case gives them.
+    type Css = Vec<(&'static str, PyValue)>;
+
+    /// `_nonzero_length` on the characters where Python's `\s`, `\d` and `float()` differ from
+    /// Rust's; each expected value from kfxgen 3641f3d's function, run by name.
+    #[test]
+    fn a_length_is_nonzero_as_kfxgen_reads_it() {
+        let zeros = "0".repeat(400);
+        let nines = "9".repeat(400);
+        let tiny = format!("0.{zeros}1em");
+        let huge = format!("{nines}em");
+        let cases: [(&str, bool); 44] = [
+            ("", false),
+            ("0", false),
+            ("0em", false),
+            ("-0em", false),
+            ("+0.0px", false),
+            ("auto", false),
+            ("1em", true),
+            ("-1em", true),
+            (".5em", true),
+            ("0.", false),
+            ("1.", true),
+            (".", false),
+            ("..5", false),
+            ("1.2.3em", true),
+            ("0.0001em", true),
+            // Its `float()` is 0: below the smallest float.
+            (&tiny, false),
+            // Infinity, not 0.
+            (&huge, true),
+            ("\u{a0}1em", true),
+            ("\u{2028}1em", true),
+            ("\u{1c}1em", true),
+            ("\u{1f}1em", true),
+            ("\u{200d}1em", false),
+            ("\u{3000}-1em", true),
+            ("\u{663}em", true),
+            ("\u{660}em", false),
+            ("\u{ff13}em", true),
+            ("\u{ff10}.\u{ff10}em", false),
+            ("1_0em", true),
+            ("0_1em", false),
+            ("- 1em", false),
+            ("+-1em", false),
+            ("calc(1em)", false),
+            ("e5", false),
+            ("0e5", false),
+            ("1e-400em", true),
+            ("0x1", false),
+            ("\u{131}", false),
+            ("\u{212a}1em", false),
+            ("00.00em", false),
+            ("0.5.0em", true),
+            ("\u{660}\u{661}em", true),
+            ("1\u{660}", true),
+            // `²` is a digit (No), not a decimal one (Nd): `\d` does not match it.
+            ("\u{b2}em", false),
+            ("--1em", false),
+        ];
+        for (value, want) in cases {
+            let v = PyValue::Str(value.to_owned());
+            assert_eq!(nonzero_length(Some(&v)), want, "{value:?}");
+        }
+        assert!(!nonzero_length(None));
+        assert!(!nonzero_length(Some(&PyValue::None)));
+    }
+
+    /// `_styles_its_own_box(css)` against kfxgen 3641f3d's function, run by name on the same
+    /// dicts (a key left out is None).
+    #[test]
+    fn an_own_box_is_what_kfxgen_keeps_a_block() {
+        let budget = TextBudget::new();
+        let s = |v: &str| PyValue::Str(v.to_owned());
+        let pads =
+            |left: &str, right: &str| PyValue::Tuple(vec![s("0"), s(right), s("0"), s(left)]);
+        let sides = |kind: &str, width: &str, colour: &str| {
+            PyValue::Tuple(vec![PyValue::Tuple(vec![s(kind), s(width), s(colour)]); 4])
+        };
+        let none = sides("none", "3", "black");
+        let bottom = PyValue::Tuple(vec![
+            PyValue::Tuple(vec![s("none"), s("3"), s("black")]),
+            PyValue::Tuple(vec![s("none"), s("3"), s("black")]),
+            PyValue::Tuple(vec![s("solid"), s("0.72"), s("black")]),
+            PyValue::Tuple(vec![s("none"), s("3"), s("black")]),
+        ]);
+        let cases: Vec<(&str, Css, bool)> = vec![
+            ("nothing", vec![], false),
+            ("pad left", vec![("padding-sides", pads("10px", "0"))], true),
+            (
+                "pad right",
+                vec![("padding-sides", pads("0", "10px"))],
+                true,
+            ),
+            (
+                "pad top only",
+                vec![(
+                    "padding-sides",
+                    PyValue::Tuple(vec![s("1em"), s("0"), s("1em"), s("0")]),
+                )],
+                false,
+            ),
+            // `("%", 0.0)` is a tuple, and true.
+            ("pad 0%", vec![("padding-sides", pads("0%", "0"))], true),
+            (
+                "pad nbsp",
+                vec![("padding-sides", pads("\u{a0}1px", "0"))],
+                true,
+            ),
+            (
+                "pad arabic",
+                vec![("padding-sides", pads("\u{661}px", "0"))],
+                true,
+            ),
+            (
+                "pad font 0",
+                vec![
+                    ("padding-sides", pads("1em", "0")),
+                    ("font-size", PyValue::Float(0.0)),
+                ],
+                true,
+            ),
+            ("ml 0em", vec![("margin-left", s("0em"))], false),
+            ("mr -0em", vec![("margin-right", s("-0em"))], false),
+            ("ml auto", vec![("margin-left", s("auto"))], false),
+            ("mr 1em", vec![("margin-right", s("1em"))], true),
+            ("ml arabic", vec![("margin-left", s("\u{663}em"))], true),
+            ("border none", vec![("border-sides", none)], false),
+            ("border bottom", vec![("border-sides", bottom)], true),
+            (
+                "border transparent",
+                vec![("border-sides", sides("solid", "0.72", "transparent"))],
+                false,
+            ),
+            (
+                "border zero width",
+                vec![("border-sides", sides("solid", "0", "red"))],
+                false,
+            ),
+            ("width auto", vec![("width", s("auto"))], false),
+            ("width AUTO", vec![("width", s(" AUTO\u{2028}"))], false),
+            ("width empty", vec![("width", s(""))], false),
+            // A width of spaces is true, and not "auto" once stripped.
+            ("width spaces", vec![("width", s("   "))], true),
+            ("width 10em", vec![("width", s("10em"))], true),
+            ("align inline", vec![("own-text-align", s("left"))], false),
+            (
+                "align ib",
+                vec![
+                    ("own-text-align", s("left")),
+                    ("display", s("inline-block")),
+                ],
+                true,
+            ),
+            (
+                "align ib spaces",
+                vec![
+                    ("own-text-align", s(" \u{a0}")),
+                    ("display", s("inline-block")),
+                ],
+                false,
+            ),
+            (
+                "align ib upper",
+                vec![
+                    ("own-text-align", s("left")),
+                    ("display", s(" Inline-Block")),
+                ],
+                true,
+            ),
+        ];
+        for (name, pairs, want) in cases {
+            let css = Resolved::of(pairs, &budget);
+            let display = keyword(Some(&css), "display").unwrap();
+            assert_eq!(styles_its_own_box(&css, &display).unwrap(), want, "{name}");
+        }
+        // Task 4 (kfxgen b6d1fa5): the padding and colour readers here are still ad38ec8's.
+        // At 3641f3d `1.2.3px` and 400 digits are no padding (False) and the percentage
+        // colour draws a side (True); none raises.
+        let nines = "9".repeat(400);
+        let raises = |r: Result<bool, ItemError>| matches!(r, Err(ItemError::Raised(r)) if r.exception == "ValueError");
+        let own = |pairs| {
+            let css = Resolved::of(pairs, &budget);
+            styles_its_own_box(&css, "inline")
+        };
+        assert!(raises(own(vec![("padding-sides", pads("1.2.3px", "0"))])));
+        let pad = format!("{nines}px");
+        assert!(own(vec![("padding-sides", pads(&pad, "0"))]).unwrap());
+        let colour = format!("rgb({nines}%,0,0)");
+        assert!(raises(own(vec![(
+            "border-sides",
+            sides("solid", "0.72", &colour)
+        )])));
+        let colour = format!("rgba(1,2,3,{nines})");
+        assert!(own(vec![("border-sides", sides("solid", "0.72", &colour))]).unwrap());
     }
 }

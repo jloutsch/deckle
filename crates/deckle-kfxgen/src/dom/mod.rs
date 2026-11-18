@@ -29,6 +29,7 @@ pub(crate) use parse::{from_xml, py_space};
 pub use structure::{generated_toc, mark_chapters};
 pub use write::to_xhtml;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use deckle_limits::MAX_DEPTH;
@@ -109,6 +110,8 @@ struct Element {
     /// A comment or processing instruction: no name, no attributes, no children; `text` is its
     /// content (a processing instruction's value).
     comment: bool,
+    /// Named `span` for one extraction ([`Dom::walk_as_span`]).
+    span: Cell<bool>,
 }
 
 /// An element tree in an arena. Removed elements stay in the arena, detached.
@@ -178,6 +181,7 @@ impl Dom {
             pos: 0,
             epos: 0,
             comment: false,
+            span: Cell::new(false),
         });
         id
     }
@@ -212,7 +216,20 @@ impl Dom {
     /// The element's local name, as Calibre keeps it (see the module documentation); empty for
     /// a comment.
     pub fn tag(&self, n: NodeId) -> &str {
-        self.name(self.el(n).tag)
+        let e = self.el(n);
+        if e.span.get() {
+            "span"
+        } else {
+            self.name(e.tag)
+        }
+    }
+
+    /// Names `n` `span`, in its own namespace, or gives it back its own name: kfxgen renames a
+    /// block drawn inline for one extraction and puts its tag back after (`62ea586`), and every
+    /// reader of the tree in between sees a `<span>`. Through a shared tree, as the walk and
+    /// the style resolver both hold it.
+    pub(crate) fn walk_as_span(&self, n: NodeId, span: bool) {
+        self.el(n).span.set(span);
     }
 
     /// The element's namespace URI; None for an element in no namespace.

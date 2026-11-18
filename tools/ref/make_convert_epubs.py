@@ -35,8 +35,10 @@ One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
 
 - inline_blocks.epub (62ea586): <div>, <p> and <h3> set display: inline or inline-block,
   straight under <body> (the text-into-<body> branch) and inside a <div>, a list item and a
-  cell; ones kept as blocks: holding a <p>, holding only a <br> or a no-break space, with a side
-  margin, a border, side padding or a width, an inline-block set left in a centred blockquote.
+  cell; ones kept as blocks: holding a <p> or a <span> set display: block, holding only a <br>
+  or a no-break space, with a side margin (left or right alone), a border, side padding (left
+  or right alone) or a width, an inline-block set left in a centred blockquote; one with a fill,
+  its words in a colour near it.
 - span_margins.epub (6b1512e): spans' left and right margins in em, px and nested; opening a
   paragraph (to its indent, negative ones held in its margin), a heading, a list item, a cell;
   of their own size; floated; a link's; opening a line after an empty one.
@@ -507,6 +509,10 @@ def inline_blocks(out):
         '<div><div class="bb">left</div><div class="bb">right</div></div>\n'
         '<div><div class="pad">left</div><div class="pad">right</div></div>\n'
         '<div><div class="wid">left</div><div class="wid">right</div></div>\n'
+        '<div><div class="pl">left</div><div class="pl">right</div></div>\n'
+        '<div><div class="mr">left</div><div class="mr">right</div></div>\n'
+        f'<div {w}>a <span class="sb">b</span> c</div>\n'
+        '<div><div class="wf">on <span class="lt">grey</span></div> words</div>\n'
         '<blockquote class="mid"><p class="lib">left words</p></blockquote>\n'
         '<p class="rule">ruled</p><p class="rule">twice</p>',
     )
@@ -517,6 +523,10 @@ def inline_blocks(out):
         ".bb { display: inline-block; border: 1px solid black }\n"
         ".pad { display: inline; padding: 0 10px }\n"
         ".wid { display: inline-block; width: 10em }\n"
+        ".pl { display: inline; padding-left: 10px }\n"
+        ".mr { display: inline; margin-right: 1em }\n"
+        ".sb { display: block }\n"
+        ".wf { display: inline; background-color: #333333 }\n.lt { color: #444444 }\n"
         "div.boxed { font-style: normal }\nblockquote.mid { text-align: center }\n"
         "p.lib { display: inline-block; text-align: left }\n"
         "p.rule { display: inline-block; border-bottom: 1px solid black }\n"

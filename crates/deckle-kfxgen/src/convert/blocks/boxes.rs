@@ -101,7 +101,7 @@ fn box_width_px(css: Option<&Resolved>) -> Result<Option<f64>, ItemError> {
 
 /// `_box_padding(css)`: a box's padding per side, in its own ems or `("%", n)`, or None when
 /// it has none.
-fn box_padding(css: Option<&Resolved>) -> Result<PyValue, ItemError> {
+pub(super) fn box_padding(css: Option<&Resolved>) -> Result<PyValue, ItemError> {
     let Some(css) = css else {
         return Ok(PyValue::None);
     };

@@ -10,7 +10,7 @@ use deckle_kfxgen::book::read_book;
 use deckle_kfxgen::convert::{
     BeforeSpacing, Block, CalibreOpf, ConvertOptions, Error, ExtractOptions, FileBlocks,
     HORIZONTAL_PT, ItemError, Resolver, Serials, TextBudget, VERTICAL_PT, Walk,
-    blocks_before_spacing, book_args, extract_blocks, page_width,
+    blocks_before_spacing, book_args, extract_blocks, inline_blocks_as_spans, page_width,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::pyvalue::PyValue;
@@ -361,6 +361,159 @@ fn divs_as_deep_as_a_book_may_nest_are_walked() {
     let got = extract(&file).unwrap();
     assert_eq!(got.blocks.len(), 1);
     assert_eq!(got.blocks[0].get("text"), Some(&PyValue::Str("x".into())));
+}
+
+/// `levels` `<div>`s drawn inline, each in the one before, under the body, round the word "x"
+/// and `many` empty `<span>`s.
+fn nested_inline_divs(levels: usize, many: usize) -> deckle_kfxgen::book::File {
+    let (mut dom, body) = empty_page();
+    let mut n = body;
+    for _ in 0..levels {
+        n = dom.append_child(n, "div");
+        dom.set_attr(n, "class", Some("w"));
+    }
+    dom.set_text(n, "x");
+    for _ in 0..many {
+        dom.append_child(n, "span");
+    }
+    file_of(dom, ".w { display: inline }")
+}
+
+/// The units `inline_blocks_as_spans` charges on `file`, or its error, within `COST_LIMIT`;
+/// every `<div>` has its own tag back once it is done.
+fn spans_charge(file: &deckle_kfxgen::book::File) -> Result<usize, ItemError> {
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let walk = Walk::new(file, &resolver, &mut serials);
+    let start = Instant::now();
+    let got = inline_blocks_as_spans(&walk).map(drop);
+    let took = start.elapsed();
+    assert!(took < COST_LIMIT, "{took:?}");
+    let dom = &file.dom;
+    assert!(
+        dom.descendants()
+            .all(|n| dom.attr(n, "class") != Some("w") || dom.tag(n) == "div")
+    );
+    got.map(|()| budget.charged())
+}
+
+/// Nested as deep as a book may nest, the divs drawn inline are all spans, and the body's
+/// words one paragraph; the search for a block below each looks through what is below it
+/// without recursion.
+#[test]
+fn divs_drawn_inline_as_deep_as_a_book_may_nest_join() {
+    let file = nested_inline_divs(deckle_limits::MAX_DEPTH - 3, 10);
+    let got = extract(&file).unwrap();
+    assert_eq!(got.blocks.len(), 1);
+    assert_eq!(got.blocks[0].get("text"), Some(&PyValue::Str("x".into())));
+    let dom = &file.dom;
+    assert!(
+        dom.descendants()
+            .all(|n| dom.attr(n, "class") != Some("w") || dom.tag(n) == "div")
+    );
+}
+
+/// While an extraction runs its blocks drawn inline are spans; once it is done they are what
+/// the book has.
+#[test]
+fn blocks_drawn_inline_are_spans_only_while_walked() {
+    let file = page(
+        "<div class=\"w\">a</div><div class=\"w\">b</div><p>c</p>",
+        ".w { display: inline }",
+    );
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let walk = Walk::new(&file, &resolver, &mut serials);
+    let tags = || {
+        let dom = &file.dom;
+        let body = dom.descendants().find(|&n| dom.tag(n) == "body").unwrap();
+        dom.children(body)
+            .iter()
+            .map(|&c| dom.tag(c))
+            .collect::<Vec<_>>()
+    };
+    let spans = inline_blocks_as_spans(&walk).unwrap();
+    assert_eq!(tags(), ["span", "span", "p"]);
+    drop(spans);
+    assert_eq!(tags(), ["div", "div", "p"]);
+}
+
+/// Each `<div>` drawn inline looks through all that is below it for a block, as kfxgen does
+/// (nested ones look through the same elements once each), and again for `_is_spacer`: the
+/// port charges a unit for each element each time, before it looks.
+#[test]
+fn the_search_below_a_block_drawn_inline_is_charged() {
+    let levels = deckle_limits::MAX_DEPTH - 3;
+    let more = spans_charge(&nested_inline_divs(levels, 400)).unwrap();
+    let fewer = spans_charge(&nested_inline_divs(levels, 200)).unwrap();
+    assert_eq!(more - fewer, levels * 400);
+}
+
+/// Past the file's budget the search stops the file; 20,000 levels built by hand are refused
+/// the same way, without recursing.
+#[test]
+fn the_search_below_blocks_drawn_inline_past_the_budget_is_refused() {
+    for file in [
+        nested_inline_divs(deckle_limits::MAX_DEPTH - 3, 5_000),
+        nested_inline_divs(20_000, 0),
+    ] {
+        let got = spans_charge(&file);
+        assert!(
+            matches!(got, Err(ItemError::Error(Error::Book(_)))),
+            "{got:?}"
+        );
+    }
+}
+
+/// A `<div>` drawn inline with a zero side margin is a span with no margin on its run; one
+/// with a margin is a block with it. Expected from kfxgen 3641f3d's `extract_blocks_from_html`
+/// run by name on the same markup (lxml, a resolver giving each element its display and these
+/// margins): "a b c" with no runs; "d", "e" (margin_left 1em), "f".
+#[test]
+fn a_block_drawn_inline_with_zero_side_margins_has_no_run_margin() {
+    let blocks = before_spacing(
+        "<p>a <div class=\"z\">b</div> c</p><p>d <div class=\"y\">e</div> f</p>",
+        ".z { display: inline; margin-left: 0; margin-right: -0em }\n\
+         .y { display: inline; margin-left: 1em }",
+    );
+    // Each block's text, runs and left margin (None where its style has none).
+    let got: Vec<String> = blocks
+        .iter()
+        .map(|b| {
+            let margin = match b.get("block_style") {
+                Some(PyValue::Dict(pairs)) => pairs
+                    .iter()
+                    .find(|(k, _)| k.as_str() == Some("margin_left"))
+                    .map(|(_, v)| v.clone()),
+                _ => None,
+            };
+            format!(
+                "{:?} {:?} {:?}",
+                b.get("text").unwrap(),
+                b.get("spans").unwrap(),
+                margin.unwrap_or(PyValue::None)
+            )
+        })
+        .collect();
+    let em = PyValue::Tuple(vec![PyValue::Str("1".into()), PyValue::Str("$308".into())]);
+    let want: Vec<String> = [
+        ("a b c", PyValue::None),
+        ("d", PyValue::None),
+        ("e", em),
+        ("f", PyValue::None),
+    ]
+    .into_iter()
+    .map(|(t, m)| {
+        format!(
+            "{:?} {:?} {m:?}",
+            PyValue::Str(t.into()),
+            PyValue::List(vec![])
+        )
+    })
+    .collect();
+    assert_eq!(got, want);
 }
 
 /// The bytes `extract` allocates on `make(n)` and on `make(2 * n)`, each run within

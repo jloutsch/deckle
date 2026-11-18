@@ -32,6 +32,8 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+pub use walk::{InlineSpans, inline_blocks_as_spans};
+
 use super::inline::Walk;
 use super::{Error, ItemError};
 use crate::generate::chapters::{BLOCK_KEYS, IGNORED_KEYS};
@@ -251,14 +253,16 @@ pub struct FileBlocks {
 /// walks, with every out-list given.
 ///
 /// It changes nothing in the book: the walk's own per-element answers live in `w`, so a
-/// second pass over the file with another `w` is a fresh run.
+/// second pass over the file with another `w` is a fresh run, and the blocks drawn inline it
+/// walks as spans ([`inline_blocks_as_spans`]) have their own tags back when it returns.
 ///
 /// Errors: [`ItemError::Raised`] where kfxgen raises (it leaves the spine item out with a
 /// warning); [`ItemError::Error`] stops the conversion: a branch not ported yet or refused
 /// ([`Error::Unsupported`]), a tree nested past `MAX_DEPTH` or a file past its text budget
 /// ([`Error::TooLarge`], [`Error::Book`]).
 pub fn extract_blocks(w: &mut Walk, opts: &ExtractOptions) -> Result<FileBlocks, ItemError> {
-    let walked = walk::walk(w, opts)?;
+    let spans = inline_blocks_as_spans(w)?;
+    let walked = walk::walk(w, opts, &spans)?;
     anchors::finish(w, walked)
 }
 
@@ -280,7 +284,8 @@ pub fn blocks_before_spacing(
     w: &mut Walk,
     opts: &ExtractOptions,
 ) -> Result<BeforeSpacing, ItemError> {
-    let walked = walk::walk(w, opts)?;
+    let spans = inline_blocks_as_spans(w)?;
+    let walked = walk::walk(w, opts, &spans)?;
     Ok(BeforeSpacing {
         blocks: walked.blocks,
         margins: walked.margins,

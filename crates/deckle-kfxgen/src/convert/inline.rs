@@ -276,7 +276,7 @@ fn near_black(argb: Option<i64>) -> bool {
 }
 
 /// `_draws_as_block(local, css)`: an inline element its CSS draws as a block.
-fn draws_as_block(local: &str, display: &str) -> bool {
+pub(super) fn draws_as_block(local: &str, display: &str) -> bool {
     if is_cell_block(local) || is_cell(local) || is_body_block(local) {
         return false;
     }

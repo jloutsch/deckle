@@ -172,7 +172,7 @@ the macOS app's).
 | `package_more` | synthetic, the same script | landmarks from the OPF guide only, an NCX `pageList`, four dates (a full one padded with white space, an empty one, one in words, a year alone), a publisher, a `class="toc"` listing, a dedication |
 | `listing_rerun` | synthetic, the same script | a `class="toc"` listing on an opening page holding the title and a byline, and no Contents chapter: kfxgen converts the book a second time keeping the listing (`keep_nav_listings`) |
 | `marks` | synthetic, the same script | link colours by `a:link`, a class's `a:visited`, a bare `a:visited` and a link's own style, in a vertical Japanese book; a horizontal block in a vertical-rl file, vertical text inside it |
-| `inline_blocks` | synthetic, the same script | `<div>`, `<p>` and `<h3>` set `display: inline` or `inline-block`, straight under `<body>` and inside a `<div>`, an item and a cell; ones kept as blocks (holding a `<p>`, a spacer, a side margin, border, side padding or width, their own `text-align`) (kfxgen 62ea586) |
+| `inline_blocks` | synthetic, the same script | `<div>`, `<p>` and `<h3>` set `display: inline` or `inline-block`, straight under `<body>` and inside a `<div>`, an item and a cell; ones kept as blocks (holding a `<p>` or a `<span>` set `display: block`, a spacer, a side margin, border, side padding or width, each side alone, their own `text-align`); one with a fill, its words coloured near it (kfxgen 62ea586) |
 | `span_margins` | synthetic, the same script | spans' left and right margins: em, px, nested, on a link; opening a paragraph (its indent, a negative one held in its margin), a heading, an item, a cell, a row; of their own size; floated; a negative one against the paragraph's own indent; past a no-break space and a picture; a cell's own margin in rows; opening a line after an empty one (kfxgen 6b1512e) |
 | `contents_under_entries` | synthetic, the same script | a contents heading whose NCX children are headings over tables of links in its own file (kfxgen dc001b1) |
 | `transparent_pngs` | synthetic, the same script | a palette PNG with a clear and a half-clear colour, RGBA and grey-and-alpha PNGs with clear pixels, a grey PNG with a tRNS colour, an RGBA PNG with no clear pixel (kfxgen 2c1e339) |
@@ -304,7 +304,7 @@ The manifest is Calibre's after its transforms: the book's stylesheets are gone,
 | `marks` | 2 | 22 KB | link colours by `a:link`, `a:visited` and a link's own style, in a vertical book |
 | `package_more` | 4 | 30 KB | `data-kfxgen-toc` and `-front`: a `class="toc"` listing and a dedication |
 | `refused_selector` | 2 | 18 KB | made by `tools/ref/make_cascade_epubs.py`: two vertical-rl files with the same margin rules, one also holding `::marker` rules Calibre's `Select` refuses, which leaves that file no `data-kfxgen-v-*` marks but its link colour; `align=" Center "` and `class="TOC Dedication"` |
-| `inline_blocks` | 2 | 43 KB | made by `tools/ref/make_convert_epubs.py`, as are the six below: blocks set `display: inline` or `inline-block` |
+| `inline_blocks` | 2 | 49 KB | made by `tools/ref/make_convert_epubs.py`, as are the six below: blocks set `display: inline` or `inline-block` |
 | `span_margins` | 3 | 68 KB | spans' own left and right margins |
 | `contents_under_entries` | 3 | 25 KB | a nested NCX: a contents heading over headings that hold tables of links |
 | `transparent_pngs` | 1 | 9 KB | PNGs with transparency |
@@ -312,7 +312,7 @@ The manifest is Calibre's after its transforms: the book's stylesheets are gone,
 | `unreadable_values` | 16 | 134 KB | values kfxgen `ad38ec8` could not read, as calibre passes them on: `1ın`, `1.2.3%` attributes, 400-digit numbers, a 308-digit `rgb()` percentage |
 | `deep_nesting` | 3 | 204 KB | 201 levels of `<div>`, and 300, of which calibre's tree keeps 256 (the `<html>` counted) |
 
-1,422 KB in all, with `ua_rules.json` (19 KB).
+1,427 KB in all, with `ua_rules.json` (19 KB).
 
 ## convert/
 

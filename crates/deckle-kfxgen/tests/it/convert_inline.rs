@@ -9,7 +9,7 @@ use deckle_kfx::fixtures;
 use deckle_kfxgen::book::read_book;
 use deckle_kfxgen::convert::{
     Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, css_background_image, initial,
-    normalize_runs_with_anchors,
+    inline_blocks_as_spans, normalize_runs_with_anchors,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::dom::NodeId;
@@ -83,7 +83,8 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 
 /// For each `_walk_inline` call a block made in the first pass (and the second, where the
 /// book has one), in call order: the walk of the element at the dumped path gives the dumped
-/// segments, and normalizing them gives the dumped text, spans and anchors.
+/// segments, and normalizing them gives the dumped text, spans and anchors. The file's blocks
+/// drawn inline are spans meanwhile, as in the extraction that made the calls.
 ///
 /// Both of kfxgen's calls with `is_root` true (`_table_cell`, and a leaf block in
 /// `extract_blocks_from_html._walk`) pass no flags, no `split_tables` and no
@@ -120,6 +121,9 @@ fn runs_match_the_dump_for_every_paragraph() {
                 let budget = TextBudget::new();
                 let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
                 let mut walk = Walk::new(file, &resolver, &mut serials);
+                // kfxgen walked these inside its extraction, its blocks drawn inline named
+                // `span` (62ea586).
+                let _spans = inline_blocks_as_spans(&walk).unwrap();
                 for record in records {
                     let [path, segs, normalized] = record.as_list().unwrap() else {
                         panic!("{name} {nnn}: a record of other than three items");
@@ -180,8 +184,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files_compared, 189);
-    assert_eq!(calls + skipped, 1897);
+    assert_eq!(files_compared, 216);
+    assert_eq!(calls + skipped, 2025);
 }
 
 /// The paragraph of a page, and the page.

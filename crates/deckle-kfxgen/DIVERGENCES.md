@@ -765,6 +765,13 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   margins nested deep round many parts with no words are refused where kfxgen makes the book.
   Smallest input: 253 nested `<span style="margin-left: 1em">` in a `<p>` round 1,977
   `<br/>`s and no text (1,976 convert, charged 499,928 of the 500,000 units).
+- A `<div>`, `<p>` or heading drawn `inline` or `inline-block` looks through everything below
+  it for a block, and then again for a spacer (`_inline_blocks_as_spans`, `_is_spacer`), once
+  for each such element round them, as kfxgen does. Each element looked at is charged a unit of
+  the file's style text budget each time, and the spacer look its text too, so such elements
+  nested deep round many elements are refused where kfxgen makes the book. Smallest input: 253
+  nested `<div class="w">` with `.w { display: inline }`, round the word "x" and 862 empty
+  `<span>`s (861 convert, charged 499,928 of the 500,000 units).
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies

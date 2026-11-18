@@ -34,8 +34,8 @@ pub use args::book_args;
 pub use assemble::assemble;
 pub use block_style::{StyleError, compute_block_style};
 pub use blocks::{
-    BeforeSpacing, Block, BlockId, ExtractOptions, Field, FileBlocks, blocks_before_spacing,
-    extract_blocks,
+    BeforeSpacing, Block, BlockId, ExtractOptions, Field, FileBlocks, InlineSpans,
+    blocks_before_spacing, extract_blocks, inline_blocks_as_spans,
 };
 pub use chapters::{Chapter, SpineItem, spine_items, split_by_writing_mode};
 pub use contents_page::{listing_without_contents, replace_title_page};
