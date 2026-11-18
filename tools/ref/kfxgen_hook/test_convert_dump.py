@@ -6,7 +6,7 @@ Run with kfxgen's Python (lxml, Pillow), from anywhere:
     KFXGEN=<kfxgen repo> <kfxgen>/.venv/bin/python tools/ref/kfxgen_hook/test_convert_dump.py
 
 The test exports kfxgen (``KFXGEN``, default ``../kfxgen-public`` beside this repository;
-commit ``KFXGEN_REF``, default 3641f3d; only read, with ``git archive``), puts the hooks in with
+commit ``KFXGEN_REF``, default d43b54f; only read, with ``git archive``), puts the hooks in with
 ``inject.py``, and converts every ``fixtures/kfxgen/sources/*.epub`` through kfxgen's
 Calibre-free ``EpubAsOeb``, given the unpacked book as its container folder: once with
 converter's own functions, once with each wrapper alone, and once with all of them. Each run's
@@ -35,7 +35,7 @@ SOURCES = ROOT / "fixtures" / "kfxgen" / "sources"
 
 def export_kfxgen(tmp):
     repo = Path(os.environ.get("KFXGEN", ROOT.parent / "kfxgen-public"))
-    ref = os.environ.get("KFXGEN_REF", "3641f3d6d67414bedca4258191f19b01f9132ef9")
+    ref = os.environ.get("KFXGEN_REF", "d43b54f286d88c63f32bea16c9a4f497e9b2c82a")
     tree = Path(tmp) / "kfxgen"
     tree.mkdir()
     archive = subprocess.run(
