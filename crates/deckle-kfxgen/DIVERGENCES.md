@@ -1063,10 +1063,11 @@ page's count above each have their own, so together they hold at most three time
 - **Pages that keep a dropped contents listing.** Each contents entry that makes a page of no
   blocks keeping a listing gets the listing's keys (`_listing_keys`, `"<file>#<id>"` for each
   id). Since kfxgen `fc578fd` the pages keeping one listing share one list of its keys; the
-  port makes them for each page. Each key counts its bytes and 48 more, so many short keys
-  count too. Smallest input: a page with a `<div class="toc">` of 5,000 `<a id>` and 222
-  entries titled "Copyright", naming its first id and the page by turns (111 such pages); with
-  220 entries the book converts.
+  port makes them for each page and counts them, so it refuses this book where kfxgen makes
+  it. Each key counts its bytes and 48 more, so many short keys count too. Smallest input: a
+  page with a `<div class="toc">` of 5,000 `<a id>` and 222 entries titled "Copyright", naming
+  its first id and the page by turns (111 such pages, 303,890 bytes counted each); with 220
+  entries (110 pages) the book converts.
 - **A chapter cut where the writing mode changes.** Each part after the first gets the
   chapter's title (`_split_by_writing_mode`); kfxgen's parts share it. Smallest input: 36
   files alternately horizontal and vertical and two entries, the first titled with 1,000,000
