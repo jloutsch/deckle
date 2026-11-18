@@ -1,9 +1,11 @@
 # kfxgen fixtures
 
 Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference for the native
-converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The generator
-code is kfxgen commit `ad38ec8` (5.24.0 plus #753 to #778). `models/` were dumped from that
-commit with Deckle's own hook (`tools/ref/kfxgen_hook/`); nothing in the kfxgen repo is changed.
+converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
+kfxgen commit `ad38ec8` (5.24.0 plus #753 to #778) and is being moved to `3641f3d` (#780 to
+#798). `models/`, `cascade/` and `convert/` were dumped from `3641f3d` with Deckle's own hook
+(`tools/ref/kfxgen_hook/`); `golden/` is the same at both commits. Nothing in the kfxgen repo is
+changed.
 
 ## golden/
 

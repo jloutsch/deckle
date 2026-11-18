@@ -216,7 +216,9 @@ def _wrap_walk_inline(original):
 
 
 def _wrap_extract_blocks(original):
-    signature = inspect.signature(original)
+    # From kfxgen 62ea586 (#780), extract_blocks_from_html takes (element, *args, **kwargs)
+    # and hands them to _extract_blocks, whose signature names them.
+    signature = inspect.signature(getattr(_converter(), "_extract_blocks", original))
 
     def extract_blocks_from_html(element, *args, **kwargs):
         if _state is None:
