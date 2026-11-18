@@ -6,11 +6,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 use deckle_kfx::fixtures;
-use deckle_kfxgen::book::read_book;
+use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{
     BeforeSpacing, Block, CalibreOpf, ConvertOptions, Error, ExtractOptions, FileBlocks,
     HORIZONTAL_PT, ItemError, Resolver, Serials, TextBudget, VERTICAL_PT, Walk,
-    blocks_before_spacing, book_args, extract_blocks, inline_blocks_as_spans, page_width,
+    blocks_before_spacing, book_args, extract_blocks, flatten_deep_nesting, inline_blocks_as_spans,
+    page_width,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::pyvalue::PyValue;
@@ -174,136 +175,146 @@ fn string_set(v: Option<&PyValue>) -> HashSet<String> {
 fn blocks_match_the_dump() {
     let mut failures = Vec::new();
     for name in FIXTURES {
-        let book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
+        let mut book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        // kfxgen extracts a vertical book's chapters with percentages measured against a
-        // 480pt page, any other's against 384pt.
-        let opf = CalibreOpf::new(&book).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        let vertical = book_args(&book, &opf, &ConvertOptions::default())
-            .iter()
-            .any(|(k, v)| k == "writing_mode" && v.as_str() == Some("vertical-rl"));
-        let _page = page_width(if vertical { VERTICAL_PT } else { HORIZONTAL_PT });
-        let listed: BTreeMap<String, String> = serde_json::from_slice(
-            &std::fs::read(fixtures::kfxgen(&format!("convert/{name}/files.json"))).unwrap(),
-        )
-        .unwrap();
-        let toc = dump(name, "toc.json.gz");
-        let link_targets = string_set(toc.get("link_targets"));
-        let (mut walked_serials, mut serials) = (Serials::default(), Serials::default());
-        let want_passes: &[i64] = if TWO_PASSES.contains(name) {
-            &[0, 1]
-        } else {
-            &[0]
-        };
-        let mut blocks = 0;
-        // Files compared on each pass.
-        let mut compared = vec![0usize; want_passes.len()];
-        for (p, &pass) in want_passes.iter().enumerate() {
-            for file in &book.files {
-                let Some(nnn) = listed.get(&file.href) else {
-                    failures.push(format!("{name} {}: not in files.json", file.href));
-                    continue;
-                };
-                let at = format!("blocks/{nnn}.json.gz");
-                if !fixtures::kfxgen(&format!("convert/{name}/{at}")).exists() {
-                    failures.push(format!("{name} {nnn}: no block dump"));
-                    continue;
-                }
-                let PyValue::List(records) = dump(name, &at) else {
-                    panic!("{name} {nnn}: no list");
-                };
-                if p == 0 {
-                    let mut recorded: Vec<i64> = records
-                        .iter()
-                        .filter_map(|r| r.get("pass").and_then(PyValue::as_int))
-                        .collect();
-                    recorded.sort_unstable();
-                    if recorded != want_passes {
-                        failures.push(format!(
-                            "{name} {nnn}: passes recorded {recorded:?}, want {want_passes:?}"
-                        ));
-                    }
-                }
-                let Some(record) = records
-                    .iter()
-                    .find(|r| r.get("pass").and_then(PyValue::as_int) == Some(pass))
-                else {
-                    failures.push(format!("{name} {nnn}: no record for pass {pass}"));
-                    continue;
-                };
-                compared[p] += 1;
-                let where_ = format!("{name} {nnn} pass {pass}");
-                let args = record.get("args").unwrap();
-                let toc_targets = string_set(args.get("toc_targets"));
-                let opts = ExtractOptions {
-                    native_tables: args.get("native_tables") == Some(&PyValue::Bool(true)),
-                    toc_targets: &toc_targets,
-                    note_ids: &HashSet::new(),
-                    link_targets: &link_targets,
-                    keep_nav_listings: args.get("keep_nav_listings") == Some(&PyValue::Bool(true)),
-                };
-                let budget = TextBudget::new();
-                let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
-
-                // D2a: the input of the file's own `_space_between`.
-                let spacing = record.get("spacing").and_then(PyValue::as_list).unwrap();
-                let file_call = spacing
-                    .iter()
-                    .rfind(|c| c.get("depth").and_then(PyValue::as_int) == Some(0))
-                    .unwrap_or_else(|| panic!("{where_}: no spacing call"));
-                let expected = file_call.get("blocks").unwrap();
-                let mut walk = Walk::new(file, &resolver, &mut walked_serials);
-                match blocks_before_spacing(&mut walk, &opts) {
-                    Ok(got) => {
-                        for d in model_diff(&before_spacing_py(&got), expected) {
-                            failures.push(format!("{where_} D2a{d}"));
-                        }
-                    }
-                    Err(e) => failures.push(format!("{where_} D2a: {e:?}")),
-                }
-
-                // D2: the blocks returned and the out-lists.
-                let budget = TextBudget::new();
-                let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
-                let mut walk = Walk::new(file, &resolver, &mut serials);
-                match extract_blocks(&mut walk, &opts) {
-                    Ok(got) => {
-                        let want = record.get("blocks").unwrap();
-                        for d in model_diff(&blocks_py(&got.blocks), want) {
-                            failures.push(format!("{where_} D2 blocks{d}"));
-                        }
-                        for (key, ours) in out_lists(&got) {
-                            for d in model_diff(&ours, record.get(key).unwrap()) {
-                                failures.push(format!("{where_} D2 {key}{d}"));
-                            }
-                        }
-                        blocks += got.blocks.len();
-                    }
-                    Err(e) => failures.push(format!("{where_} D2: {e:?}")),
-                }
-            }
-        }
-        eprintln!(
-            "{name}: {} spine files, compared on passes {want_passes:?}: {compared:?}, {blocks} blocks",
-            book.files.len()
-        );
-        if book.files.is_empty() {
-            failures.push(format!("{name}: no spine file"));
-        }
-        for (p, n) in compared.iter().enumerate() {
-            if *n != book.files.len() {
-                failures.push(format!(
-                    "{name}: {n} of {} files compared on pass {}",
-                    book.files.len(),
-                    want_passes[p]
-                ));
-            }
-        }
+        compare_blocks(name, &mut book, &mut failures);
     }
     for f in failures.iter().take(60) {
         eprintln!("{f}");
     }
     assert!(failures.is_empty(), "{} differences", failures.len());
+}
+
+/// Each spine file of `book`, source `name`, on each pass recorded: its blocks before spacing
+/// (D2a) and its blocks and out-lists (D2) against the dump, the file unwrapped first where it
+/// is nested deep, as kfxgen's per-file loop does before each pass's walk.
+pub(crate) fn compare_blocks(name: &str, book: &mut Book, failures: &mut Vec<String>) {
+    // kfxgen extracts a vertical book's chapters with percentages measured against a
+    // 480pt page, any other's against 384pt.
+    let opf = CalibreOpf::new(book).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let vertical = book_args(book, &opf, &ConvertOptions::default())
+        .iter()
+        .any(|(k, v)| k == "writing_mode" && v.as_str() == Some("vertical-rl"));
+    let _page = page_width(if vertical { VERTICAL_PT } else { HORIZONTAL_PT });
+    let listed: BTreeMap<String, String> = serde_json::from_slice(
+        &std::fs::read(fixtures::kfxgen(&format!("convert/{name}/files.json"))).unwrap(),
+    )
+    .unwrap();
+    let toc = dump(name, "toc.json.gz");
+    let link_targets = string_set(toc.get("link_targets"));
+    let (mut walked_serials, mut serials) = (Serials::default(), Serials::default());
+    let want_passes: &[i64] = if TWO_PASSES.contains(&name) {
+        &[0, 1]
+    } else {
+        &[0]
+    };
+    let mut blocks = 0;
+    // Files compared on each pass.
+    let mut compared = vec![0usize; want_passes.len()];
+    for (p, &pass) in want_passes.iter().enumerate() {
+        for file in &mut book.files {
+            // kfxgen unwraps a deep file before each pass's walk.
+            flatten_deep_nesting(file, &TextBudget::new()).unwrap();
+            let file = &*file;
+            let Some(nnn) = listed.get(&file.href) else {
+                failures.push(format!("{name} {}: not in files.json", file.href));
+                continue;
+            };
+            let at = format!("blocks/{nnn}.json.gz");
+            if !fixtures::kfxgen(&format!("convert/{name}/{at}")).exists() {
+                failures.push(format!("{name} {nnn}: no block dump"));
+                continue;
+            }
+            let PyValue::List(records) = dump(name, &at) else {
+                panic!("{name} {nnn}: no list");
+            };
+            if p == 0 {
+                let mut recorded: Vec<i64> = records
+                    .iter()
+                    .filter_map(|r| r.get("pass").and_then(PyValue::as_int))
+                    .collect();
+                recorded.sort_unstable();
+                if recorded != want_passes {
+                    failures.push(format!(
+                        "{name} {nnn}: passes recorded {recorded:?}, want {want_passes:?}"
+                    ));
+                }
+            }
+            let Some(record) = records
+                .iter()
+                .find(|r| r.get("pass").and_then(PyValue::as_int) == Some(pass))
+            else {
+                failures.push(format!("{name} {nnn}: no record for pass {pass}"));
+                continue;
+            };
+            compared[p] += 1;
+            let where_ = format!("{name} {nnn} pass {pass}");
+            let args = record.get("args").unwrap();
+            let toc_targets = string_set(args.get("toc_targets"));
+            let opts = ExtractOptions {
+                native_tables: args.get("native_tables") == Some(&PyValue::Bool(true)),
+                toc_targets: &toc_targets,
+                note_ids: &HashSet::new(),
+                link_targets: &link_targets,
+                keep_nav_listings: args.get("keep_nav_listings") == Some(&PyValue::Bool(true)),
+            };
+            let budget = TextBudget::new();
+            let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+
+            // D2a: the input of the file's own `_space_between`.
+            let spacing = record.get("spacing").and_then(PyValue::as_list).unwrap();
+            let file_call = spacing
+                .iter()
+                .rfind(|c| c.get("depth").and_then(PyValue::as_int) == Some(0))
+                .unwrap_or_else(|| panic!("{where_}: no spacing call"));
+            let expected = file_call.get("blocks").unwrap();
+            let mut walk = Walk::new(file, &resolver, &mut walked_serials);
+            match blocks_before_spacing(&mut walk, &opts) {
+                Ok(got) => {
+                    for d in model_diff(&before_spacing_py(&got), expected) {
+                        failures.push(format!("{where_} D2a{d}"));
+                    }
+                }
+                Err(e) => failures.push(format!("{where_} D2a: {e:?}")),
+            }
+
+            // D2: the blocks returned and the out-lists.
+            let budget = TextBudget::new();
+            let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+            let mut walk = Walk::new(file, &resolver, &mut serials);
+            match extract_blocks(&mut walk, &opts) {
+                Ok(got) => {
+                    let want = record.get("blocks").unwrap();
+                    for d in model_diff(&blocks_py(&got.blocks), want) {
+                        failures.push(format!("{where_} D2 blocks{d}"));
+                    }
+                    for (key, ours) in out_lists(&got) {
+                        for d in model_diff(&ours, record.get(key).unwrap()) {
+                            failures.push(format!("{where_} D2 {key}{d}"));
+                        }
+                    }
+                    blocks += got.blocks.len();
+                }
+                Err(e) => failures.push(format!("{where_} D2: {e:?}")),
+            }
+        }
+    }
+    eprintln!(
+        "{name}: {} spine files, compared on passes {want_passes:?}: {compared:?}, {blocks} blocks",
+        book.files.len()
+    );
+    if book.files.is_empty() {
+        failures.push(format!("{name}: no spine file"));
+    }
+    for (p, n) in compared.iter().enumerate() {
+        if *n != book.files.len() {
+            failures.push(format!(
+                "{name}: {n} of {} files compared on pass {}",
+                book.files.len(),
+                want_passes[p]
+            ));
+        }
+    }
 }
 
 /// A `<div>` nested `deep` levels in the body, a paragraph at the bottom.

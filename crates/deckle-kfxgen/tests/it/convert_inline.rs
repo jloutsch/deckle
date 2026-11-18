@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use deckle_kfx::fixtures;
-use deckle_kfxgen::book::read_book;
+use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{
-    Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, css_background_image, initial,
-    inline_blocks_as_spans, normalize_runs_with_anchors,
+    Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, css_background_image,
+    flatten_deep_nesting, initial, inline_blocks_as_spans, normalize_runs_with_anchors,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::dom::NodeId;
@@ -97,82 +97,20 @@ fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
     assert_eq!(names.len(), 61, "the source fixtures");
     let mut failures = Vec::new();
-    let (mut files_compared, mut calls, mut skipped) = (0, 0, 0);
-    let mut jumps = Vec::new();
+    let mut counts = InlineCounts::default();
     for name in &names {
-        let book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
+        let mut book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let listed: BTreeMap<String, String> = serde_json::from_slice(
-            &std::fs::read(fixtures::kfxgen(&format!("convert/{name}/files.json"))).unwrap(),
-        )
-        .unwrap();
-        let mut serials = Serials::default();
-        for pass in ["", ".pass1"] {
-            for file in &book.files {
-                let nnn = &listed[&file.href];
-                let at = fixtures::kfxgen(&format!("convert/{name}/inline/{nnn}{pass}.json.gz"));
-                if !at.exists() {
-                    continue;
-                }
-                let PyValue::List(records) = dump(name, &format!("inline/{nnn}{pass}.json.gz"))
-                else {
-                    panic!("{name} {nnn}{pass}: no list");
-                };
-                let budget = TextBudget::new();
-                let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
-                let mut walk = Walk::new(file, &resolver, &mut serials);
-                // kfxgen walked these inside its extraction, its blocks drawn inline named
-                // `span` (62ea586).
-                let _spans = inline_blocks_as_spans(&walk).unwrap();
-                for record in records {
-                    let [path, segs, normalized] = record.as_list().unwrap() else {
-                        panic!("{name} {nnn}: a record of other than three items");
-                    };
-                    let path: Vec<u32> = path
-                        .as_list()
-                        .unwrap()
-                        .iter()
-                        .map(|i| i.as_int().unwrap() as u32)
-                        .collect();
-                    let where_ = format!("{name} {nnn}{pass} {path:?}");
-                    let Some(n) = find(&file.dom, &path) else {
-                        failures.push(format!("{where_}: no such element"));
-                        continue;
-                    };
-                    if SKIP.iter().any(|(s, f, _)| s == name && f == nnn) {
-                        skipped += 1;
-                        continue;
-                    }
-                    for (kind, first) in first_serials(segs).into_iter().enumerate() {
-                        let counter = counter(walk.serials(), kind);
-                        if let Some(first) = first
-                            && first > *counter
-                        {
-                            jumps.push(format!("{where_}: serial {kind} {} -> {first}", *counter));
-                            *counter = first;
-                        }
-                    }
-                    calls += 1;
-                    let ours = match walk.inline(n) {
-                        Ok(segs) => segs,
-                        Err(e) => {
-                            failures.push(format!("{where_}: {e:?}"));
-                            continue;
-                        }
-                    };
-                    for line in model_diff(&segments_py(&ours), segs) {
-                        failures.push(format!("{where_} segments{line}"));
-                    }
-                    for line in model_diff(&normalized_py(&ours), normalized) {
-                        failures.push(format!("{where_} normalized{line}"));
-                    }
-                }
-                files_compared += 1;
-            }
-        }
+        compare_inline(name, &mut book, &mut counts, &mut failures);
     }
+    let InlineCounts {
+        files,
+        calls,
+        skipped,
+        jumps,
+    } = counts;
     eprintln!(
-        "{files_compared} files, {calls} calls compared, {skipped} skipped; serial moves: {}",
+        "{files} files, {calls} calls compared, {skipped} skipped; serial moves: {}",
         jumps.len()
     );
     for j in &jumps {
@@ -184,8 +122,98 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files_compared, 223);
+    assert_eq!(files, 223);
     assert_eq!(calls + skipped, 2052);
+}
+
+/// What [`compare_inline`] compared, and the serial counters it moved.
+#[derive(Default)]
+pub(crate) struct InlineCounts {
+    pub files: usize,
+    pub calls: usize,
+    pub skipped: usize,
+    pub jumps: Vec<String>,
+}
+
+/// Each `_walk_inline` call recorded for `book`, source `name`, on each pass, against the
+/// walk of the file kfxgen walked: unwrapped first where it is nested deep, as kfxgen's
+/// per-file loop does before each pass's walk.
+pub(crate) fn compare_inline(
+    name: &str,
+    book: &mut Book,
+    counts: &mut InlineCounts,
+    failures: &mut Vec<String>,
+) {
+    let listed: BTreeMap<String, String> = serde_json::from_slice(
+        &std::fs::read(fixtures::kfxgen(&format!("convert/{name}/files.json"))).unwrap(),
+    )
+    .unwrap();
+    let mut serials = Serials::default();
+    for pass in ["", ".pass1"] {
+        for file in &mut book.files {
+            let budget = TextBudget::new();
+            flatten_deep_nesting(file, &budget).unwrap();
+            let file = &*file;
+            let nnn = &listed[&file.href];
+            let at = fixtures::kfxgen(&format!("convert/{name}/inline/{nnn}{pass}.json.gz"));
+            if !at.exists() {
+                continue;
+            }
+            let PyValue::List(records) = dump(name, &format!("inline/{nnn}{pass}.json.gz")) else {
+                panic!("{name} {nnn}{pass}: no list");
+            };
+            let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+            let mut walk = Walk::new(file, &resolver, &mut serials);
+            // kfxgen walked these inside its extraction, its blocks drawn inline named
+            // `span` (62ea586).
+            let _spans = inline_blocks_as_spans(&walk).unwrap();
+            for record in records {
+                let [path, segs, normalized] = record.as_list().unwrap() else {
+                    panic!("{name} {nnn}: a record of other than three items");
+                };
+                let path: Vec<u32> = path
+                    .as_list()
+                    .unwrap()
+                    .iter()
+                    .map(|i| i.as_int().unwrap() as u32)
+                    .collect();
+                let where_ = format!("{name} {nnn}{pass} {path:?}");
+                let Some(n) = find(&file.dom, &path) else {
+                    failures.push(format!("{where_}: no such element"));
+                    continue;
+                };
+                if SKIP.iter().any(|(s, f, _)| *s == name && f == nnn) {
+                    counts.skipped += 1;
+                    continue;
+                }
+                for (kind, first) in first_serials(segs).into_iter().enumerate() {
+                    let counter = counter(walk.serials(), kind);
+                    if let Some(first) = first
+                        && first > *counter
+                    {
+                        (counts.jumps)
+                            .push(format!("{where_}: serial {kind} {} -> {first}", *counter));
+                        *counter = first;
+                    }
+                }
+                counts.calls += 1;
+                let ours = match walk.inline(n) {
+                    Ok(segs) => segs,
+                    Err(e) => {
+                        failures.push(format!("{where_}: {e:?}"));
+                        continue;
+                    }
+                };
+                for line in model_diff(&segments_py(&ours), segs) {
+                    failures.push(format!("{where_} segments{line}"));
+                }
+                for line in model_diff(&normalized_py(&ours), normalized) {
+                    failures.push(format!("{where_} normalized{line}"));
+                }
+            }
+            counts.files += 1;
+        }
+    }
 }
 
 /// The paragraph of a page, and the page.

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use deckle_kfx::fixtures;
-use deckle_kfxgen::book::{File, read_book};
+use deckle_kfxgen::book::{Book, File, read_book};
 use deckle_kfxgen::convert::{Resolver, StyleError, TextBudget, compute_block_style};
 use deckle_kfxgen::css::{
     self, ClassNamer, DEFAULT_PROFILE, Origin, cascade, flatten, parse_sheet, prepare_body,
@@ -41,100 +41,11 @@ fn resolver_matches_the_dump_for_every_element() {
     let names = sources();
     assert_eq!(names.len(), 61, "the source fixtures");
     let mut failures = Vec::new();
-    let (mut files_compared, mut elements, mut link_rows) = (0, 0, 0);
-    // The most units any file's resolver charged, and where.
-    let mut most = (0, String::new());
+    let mut counts = ResolverCounts::default();
     for name in &names {
         let book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let listed: BTreeMap<String, String> = serde_json::from_slice(
-            &std::fs::read(fixtures::kfxgen(&format!("convert/{name}/files.json"))).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            listed.len(),
-            book.files.len(),
-            "{name}: files.json against read_book's spine"
-        );
-        for file in &book.files {
-            let nnn = listed
-                .get(&file.href)
-                .unwrap_or_else(|| panic!("{name}: {} not in files.json", file.href));
-            if SKIP.contains(&(name.as_str(), nnn.as_str())) {
-                continue;
-            }
-            let PyValue::List(rows) = dump(name, &format!("resolver/{nnn}.json.gz")) else {
-                panic!("{name} {nnn}: no list");
-            };
-            let budget = TextBudget::new();
-            let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
-            let head = find(&file.dom, &[0]).unwrap();
-            let head_kids = file
-                .dom
-                .children(head)
-                .iter()
-                .filter(|&&c| !file.dom.is_comment(c))
-                .count();
-            let (mut seen, mut links) = (0, 0);
-            for row in &rows {
-                let [path, css, block] = row.as_list().unwrap() else {
-                    panic!("{name} {nnn}: a row of other than three items");
-                };
-                let path: Vec<u32> = path
-                    .as_list()
-                    .unwrap()
-                    .iter()
-                    .map(|i| i.as_int().unwrap() as u32)
-                    .collect();
-                let n = match find(&file.dom, &path) {
-                    Some(n) => {
-                        seen += 1;
-                        n
-                    }
-                    // The `<link>`s to stylesheet.css and page_styles.css that Calibre's
-                    // flattener writes at the end of `<head>`: `read_book` leaves stylesheet
-                    // links out of `File::dom`. They have no style of their own, so each
-                    // resolves as `<head>` does.
-                    None if path.len() == 2 && path[0] == 0 && path[1] as usize >= head_kids => {
-                        links += 1;
-                        head
-                    }
-                    None => {
-                        failures.push(format!("{name} {nnn} {path:?}: no such element"));
-                        continue;
-                    }
-                };
-                let got = resolver.resolve(n).unwrap();
-                let ours = got.as_ref().map_or(PyValue::None, |r| r.to_py().unwrap());
-                for line in model_diff(&ours, css) {
-                    failures.push(format!("{name} {nnn} {path:?} resolve{line}"));
-                }
-                let ours = match &got {
-                    None => Ok(PyValue::None),
-                    Some(r) => compute_block_style(r),
-                };
-                match ours {
-                    Ok(ours) => {
-                        for line in model_diff(&ours, block) {
-                            failures.push(format!("{name} {nnn} {path:?} block style{line}"));
-                        }
-                    }
-                    Err(e) => failures.push(format!("{name} {nnn} {path:?}: raised {e:?}")),
-                }
-            }
-            assert_eq!(
-                seen,
-                file.dom.descendants().count(),
-                "{name} {nnn}: a row per element"
-            );
-            assert_eq!(links, 2, "{name} {nnn}: the flattener's two links");
-            if budget.charged() > most.0 {
-                most = (budget.charged(), format!("{name} {nnn}"));
-            }
-            files_compared += 1;
-            elements += seen;
-            link_rows += links;
-        }
+        compare_resolver(name, &book, &mut counts, &mut failures);
     }
     assert!(
         failures.is_empty(),
@@ -142,15 +53,130 @@ fn resolver_matches_the_dump_for_every_element() {
         failures.join("\n"),
         failures.len()
     );
+    let ResolverCounts {
+        files,
+        elements,
+        link_rows,
+        most,
+    } = counts;
     eprintln!(
-        "{files_compared} files, {elements} elements and {link_rows} stylesheet links compared; \
+        "{files} files, {elements} elements and {link_rows} stylesheet links compared; \
          most units charged: {} ({})",
         most.0, most.1
     );
     // Far below the budget: an ordinary book reads no value of TEXT_UNIT bytes many times.
     assert!(most.0 < MAX_CASCADE_DECLS / 1000, "{most:?}");
-    assert_eq!(files_compared, 219 - SKIP.len());
+    assert_eq!(files, 219 - SKIP.len());
     assert_eq!(elements + link_rows, 4552);
+}
+
+/// What [`compare_resolver`] compared.
+#[derive(Default)]
+pub(crate) struct ResolverCounts {
+    pub files: usize,
+    pub elements: usize,
+    pub link_rows: usize,
+    /// The most units any file's resolver charged, and where.
+    pub most: (usize, String),
+}
+
+/// Each element of each spine file of `book`, source `name`, resolved and its block style
+/// computed, against its row of the resolver dump (recorded before kfxgen's walk, on the tree
+/// as `read_book` gives it).
+pub(crate) fn compare_resolver(
+    name: &str,
+    book: &Book,
+    counts: &mut ResolverCounts,
+    failures: &mut Vec<String>,
+) {
+    let listed: BTreeMap<String, String> = serde_json::from_slice(
+        &std::fs::read(fixtures::kfxgen(&format!("convert/{name}/files.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        listed.len(),
+        book.files.len(),
+        "{name}: files.json against read_book's spine"
+    );
+    for file in &book.files {
+        let nnn = listed
+            .get(&file.href)
+            .unwrap_or_else(|| panic!("{name}: {} not in files.json", file.href));
+        if SKIP.contains(&(name, nnn.as_str())) {
+            continue;
+        }
+        let PyValue::List(rows) = dump(name, &format!("resolver/{nnn}.json.gz")) else {
+            panic!("{name} {nnn}: no list");
+        };
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+        let head = find(&file.dom, &[0]).unwrap();
+        let head_kids = file
+            .dom
+            .children(head)
+            .iter()
+            .filter(|&&c| !file.dom.is_comment(c))
+            .count();
+        let (mut seen, mut links) = (0, 0);
+        for row in &rows {
+            let [path, css, block] = row.as_list().unwrap() else {
+                panic!("{name} {nnn}: a row of other than three items");
+            };
+            let path: Vec<u32> = path
+                .as_list()
+                .unwrap()
+                .iter()
+                .map(|i| i.as_int().unwrap() as u32)
+                .collect();
+            let n = match find(&file.dom, &path) {
+                Some(n) => {
+                    seen += 1;
+                    n
+                }
+                // The `<link>`s to stylesheet.css and page_styles.css that Calibre's
+                // flattener writes at the end of `<head>`: `read_book` leaves stylesheet
+                // links out of `File::dom`. They have no style of their own, so each
+                // resolves as `<head>` does.
+                None if path.len() == 2 && path[0] == 0 && path[1] as usize >= head_kids => {
+                    links += 1;
+                    head
+                }
+                None => {
+                    failures.push(format!("{name} {nnn} {path:?}: no such element"));
+                    continue;
+                }
+            };
+            let got = resolver.resolve(n).unwrap();
+            let ours = got.as_ref().map_or(PyValue::None, |r| r.to_py().unwrap());
+            for line in model_diff(&ours, css) {
+                failures.push(format!("{name} {nnn} {path:?} resolve{line}"));
+            }
+            let ours = match &got {
+                None => Ok(PyValue::None),
+                Some(r) => compute_block_style(r),
+            };
+            match ours {
+                Ok(ours) => {
+                    for line in model_diff(&ours, block) {
+                        failures.push(format!("{name} {nnn} {path:?} block style{line}"));
+                    }
+                }
+                Err(e) => failures.push(format!("{name} {nnn} {path:?}: raised {e:?}")),
+            }
+        }
+        assert_eq!(
+            seen,
+            file.dom.descendants().count(),
+            "{name} {nnn}: a row per element"
+        );
+        assert_eq!(links, 2, "{name} {nnn}: the flattener's two links");
+        if budget.charged() > counts.most.0 {
+            counts.most = (budget.charged(), format!("{name} {nnn}"));
+        }
+        counts.files += 1;
+        counts.elements += seen;
+        counts.link_rows += links;
+    }
 }
 
 /// A spine file of `dom` styled with `css`, flattened as `read_book` would.

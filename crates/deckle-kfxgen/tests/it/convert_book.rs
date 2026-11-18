@@ -301,7 +301,7 @@ fn convert_says_what_kfxgen_warns_about() {
 
 /// An EPUB 2 book at `path` of the pages `files` (name, `<body>` content) in that spine
 /// order, with an NCX of `points` (label, src).
-fn book_of_pages(path: &Path, files: &[(&str, &str)], points: &[(&str, &str)]) {
+pub(crate) fn book_of_pages(path: &Path, files: &[(&str, &str)], points: &[(&str, &str)]) {
     book_with(path, files, points, "", None);
 }
 

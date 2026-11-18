@@ -112,6 +112,8 @@ struct Element {
     comment: bool,
     /// Named `span` for one extraction ([`Dom::walk_as_span`]).
     span: Cell<bool>,
+    /// Unwrapped, but still in the tree: [`Dom::parent`] passes over it ([`Dom::pass_over`]).
+    passed: Cell<bool>,
 }
 
 /// An element tree in an arena. Removed elements stay in the arena, detached.
@@ -182,6 +184,7 @@ impl Dom {
             epos: 0,
             comment: false,
             span: Cell::new(false),
+            passed: Cell::new(false),
         });
         id
     }
@@ -304,9 +307,68 @@ impl Dom {
         }
     }
 
-    /// The parent element; None for the root and for a removed node.
+    /// The parent element; None for the root and for a removed node. An element marked
+    /// [`Dom::pass_over`] is passed over: its parent is given in its place.
     pub fn parent(&self, n: NodeId) -> Option<NodeId> {
-        self.el(n).parent
+        let mut p = self.el(n).parent;
+        while let Some(q) = p.filter(|&q| self.el(q).passed.get()) {
+            p = self.el(q).parent;
+        }
+        p
+    }
+
+    /// Marks `n` as unwrapped while it is still in the tree, or clears the mark. kfxgen
+    /// unwraps a deep file's wrappers one by one, reading each next one's style through the
+    /// parents left (`_flatten_deep_nesting`); the port decides them all with one resolver,
+    /// which holds the tree, then takes them out ([`Dom::unwrap`]). Through a shared tree, as
+    /// [`Dom::walk_as_span`].
+    pub(crate) fn pass_over(&self, n: NodeId, passed: bool) {
+        self.el(n).passed.set(passed);
+    }
+
+    /// kfxgen's `_unwrap(elem)` (`converter.py`, 3641f3d): `n`'s text and child nodes put in
+    /// its place, its tail after them, `n` taken out. An id it has stays as an empty `<a id>`
+    /// in its namespace, first among them, holding its text as tail, so links to it still
+    /// land. The root and a removed node are left as they are. Clears [`Dom::pass_over`].
+    pub(crate) fn unwrap(&mut self, n: NodeId) {
+        self.el(n).passed.set(false);
+        let Some(p) = self.el(n).parent else {
+            return;
+        };
+        let mut kids = std::mem::take(&mut self.el_mut(n).children);
+        let mut text = std::mem::take(&mut self.el_mut(n).text);
+        if let Some(id) = self.attr(n, "id").filter(|id| !id.is_empty()) {
+            let id = id.to_owned();
+            let attr = self.new_attr("id", None, id);
+            let mark = self.alloc("a", None, vec![attr]);
+            let ns = self.el(n).ns;
+            let m = self.el_mut(mark);
+            m.ns = ns;
+            m.tail = std::mem::take(&mut text);
+            kids.insert(0, mark);
+        }
+        let pos = self.el(n).pos as usize;
+        // `prev`: the node before `n`, or none, where its text and (with no children) its
+        // tail go.
+        let prev = pos.checked_sub(1).map(|i| self.el(p).children[i]);
+        self.add_text(p, prev, &text);
+        let tail = std::mem::take(&mut self.el_mut(n).tail);
+        let last = kids.last().copied().or(prev);
+        for &k in &kids {
+            self.el_mut(k).parent = Some(p);
+        }
+        self.el_mut(p).children.splice(pos..=pos, kids);
+        self.el_mut(n).parent = None;
+        self.renumber(p, pos);
+        self.add_text(p, last, &tail);
+    }
+
+    /// `_unwrap`'s `add_text`: `s` after `after`'s tail, or after `parent`'s text when None.
+    fn add_text(&mut self, parent: NodeId, after: Option<NodeId>, s: &str) {
+        match after {
+            Some(a) => self.el_mut(a).tail.push_str(s),
+            None => self.el_mut(parent).text.push_str(s),
+        }
     }
 
     /// lxml's `iterancestors()`: the parent, its parent, and so on up to the root.

@@ -24,15 +24,18 @@ use deckle_limits::{
 };
 
 use super::args::is_vertical;
-use super::blocks::{Block, BlockId, DictIndex, Field, dedupe, dict_set, s, shift_ids, strs};
+use super::blocks::{
+    Block, BlockId, DictIndex, Field, NEST_LIMIT, dedupe, dict_set, flatten_deep_nesting, s,
+    shift_ids, strs,
+};
 use super::href::{key_doc, normalize, unquote};
 use super::inline::{Walk, keyword, own_anchor_ids};
 use super::notes::{book_link_targets, note_pair_ids, note_target_ids};
 use super::pictures::svg_text_paragraphs;
 use super::toc::{TocEntry, respell_toc_hrefs, spine_in_order, toc_entries};
 use super::{
-    CalibreOpf, ConvertOptions, Error, ExtractOptions, HORIZONTAL_PT, ItemError, Resolver, Serials,
-    TextBudget, VERTICAL_PT, extract_blocks, page_width,
+    CalibreOpf, ConvertOptions, Error, ExtractOptions, HORIZONTAL_PT, ItemError, Raised, Resolver,
+    Serials, TextBudget, VERTICAL_PT, extract_blocks, page_width,
 };
 use crate::book::{self, Book};
 use crate::css::{DEFAULT_PROFILE, TEXT_UNIT};
@@ -258,9 +261,11 @@ pub(super) fn joined_text<'b>(blocks: impl IntoIterator<Item = &'b Block>) -> St
 /// SVG pictures. What the port refuses stops the book: a feature refused by name
 /// ([`Error::Unsupported`]) and a limit passed ([`Error::TooLarge`], a file's budget named as
 /// such, as is the book's [`MAX_BOOK_TEXT_BUDGET`], and more than [`MAX_BOOK_BLOCKS`] blocks).
-/// [`Error::NoContent`] when no file shows anything. Block ids are unique in the book.
+/// [`Error::NoContent`] when no file shows anything. Block ids are unique in the book. A file
+/// nested more than 200 levels deep is unwrapped in `book` first ([`flatten_deep_nesting`]), as
+/// kfxgen changes its own tree, so later passes and readers see it so.
 pub fn spine_items(
-    book: &Book,
+    book: &mut Book,
     opf: &CalibreOpf,
     opts: &ConvertOptions,
     serials: &mut Serials,
@@ -282,7 +287,7 @@ pub fn spine_items(
 /// [`spine_items`], refusing a pass of more than `max_blocks` blocks (a test sets a small
 /// limit).
 fn items_within(
-    book: &Book,
+    book: &mut Book,
     opf: &CalibreOpf,
     opts: &ConvertOptions,
     serials: &mut Serials,
@@ -323,10 +328,39 @@ fn items_within(
     // The next file's first block id.
     let mut next_id = 0;
     for (i, &f) in spine.iter().enumerate() {
-        let (file, budget) = (&book.files[f], &budgets[f]);
-        if is_calibre_inline_toc(&file.dom) {
+        let budget = &budgets[f];
+        if is_calibre_inline_toc(&book.files[f].dom) {
             continue;
         }
+        // kfxgen's log name for the file, and its warning for a file it leaves out.
+        let logged = |href: &str| if href.is_empty() { "<unknown>" } else { href }.to_owned();
+        let failed = |href: &str, r: Raised| {
+            format!(
+                "  Spine item {} parse failed ({}): {}: {}",
+                i + 1,
+                logged(href),
+                r.exception,
+                r.note
+            )
+        };
+        // Before the walk. kfxgen builds its resolver first but reads it only from here on,
+        // each element through the parents it then has: one built after reads the same.
+        match flatten_deep_nesting(&mut book.files[f], budget) {
+            Ok(None) => {}
+            Ok(Some((deepest, unwrapped))) => warnings.push(format!(
+                "  {}: nested {deepest} levels deep; {unwrapped} plain wrappers past \
+                 {NEST_LIMIT} levels unwrapped, their own styles lost",
+                logged(&book.files[f].href)
+            )),
+            Err(ItemError::Raised(r)) => {
+                warnings.push(failed(&book.files[f].href, r));
+                continue;
+            }
+            Err(ItemError::Error(e)) => {
+                return Err(budget_refusal(e, &book.files[f].href, budget));
+            }
+        }
+        let file = &book.files[f];
         let resolver = Resolver::new(file, &DEFAULT_PROFILE, budget);
         let href = file.href.as_str();
         let mut note_ids = note_target_ids(&file.dom);
@@ -352,13 +386,7 @@ fn items_within(
             Ok(walked) => walked,
             // kfxgen logs the file as failed and goes on without it.
             Err(ItemError::Raised(r)) => {
-                let href = if href.is_empty() { "<unknown>" } else { href };
-                warnings.push(format!(
-                    "  Spine item {} parse failed ({href}): {}: {}",
-                    i + 1,
-                    r.exception,
-                    r.note
-                ));
+                warnings.push(failed(href, r));
                 continue;
             }
             Err(ItemError::Error(e)) => return Err(budget_refusal(e, href, budget)),
@@ -831,13 +859,13 @@ mod tests {
     #[test]
     fn a_pass_of_too_many_blocks_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let book = book_of_paragraphs(dir.path());
+        let mut book = book_of_paragraphs(dir.path());
         let opf = CalibreOpf::new(&book).unwrap();
         let opts = ConvertOptions::default();
-        let pass = |max_blocks: usize| {
+        let mut pass = |max_blocks: usize| {
             let mut serials = Serials::default();
             items_within(
-                &book,
+                &mut book,
                 &opf,
                 &opts,
                 &mut serials,

@@ -35,7 +35,7 @@ pub use assemble::assemble;
 pub use block_style::{StyleError, compute_block_style};
 pub use blocks::{
     BeforeSpacing, Block, BlockId, ExtractOptions, Field, FileBlocks, InlineSpans,
-    blocks_before_spacing, extract_blocks, inline_blocks_as_spans,
+    blocks_before_spacing, extract_blocks, flatten_deep_nesting, inline_blocks_as_spans,
 };
 pub use chapters::{Chapter, SpineItem, spine_items, split_by_writing_mode};
 pub use contents_page::{listing_without_contents, replace_title_page};
@@ -83,7 +83,7 @@ pub struct Converted {
 /// ([`Error::Unsupported`]), passes one of its limits ([`Error::TooLarge`]), or shows nothing
 /// ([`Error::NoContent`]).
 pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
-    let book = book::read_book(path).map_err(Error::Book)?;
+    let mut book = book::read_book(path).map_err(Error::Book)?;
     let opf = CalibreOpf::new(&book).map_err(Error::Book)?;
     let mut book_level = book_args(&book, &opf, opts);
     // Calibre's, which its reader logs before kfxgen starts. Not Calibre's own words.
@@ -97,7 +97,7 @@ pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
         _ => unreachable!("book_args gives a title"),
     };
     let cover_href = pictures.cover_href.as_deref();
-    let chapters = chapters(&book, &opf, opts, cover_href, &title, &mut warnings)?;
+    let chapters = chapters(&mut book, &opf, opts, cover_href, &title, &mut warnings)?;
     warnings.extend(media_warning(&book));
     let chapters = split_by_writing_mode(chapters)?;
     let font_table = font_table(&book, path, opts)?;
@@ -171,7 +171,7 @@ const KFXGEN_COMMIT: &str = "ad38ec8";
 /// The serial numbers run on across both passes, as kfxgen's do. The warnings are the last
 /// pass's: kfxgen logs the first pass's too, but drops what that pass made.
 fn chapters(
-    book: &book::Book,
+    book: &mut book::Book,
     opf: &CalibreOpf,
     opts: &ConvertOptions,
     cover_href: Option<&str>,

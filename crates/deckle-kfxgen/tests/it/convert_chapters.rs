@@ -113,42 +113,54 @@ fn the_per_file_loop_feeds_assembly_what_python_fed_it() {
     let mut failures = Vec::new();
     let mut second_passes = 0;
     for name in &sources() {
-        let book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
+        let mut book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let opf = CalibreOpf::new(&book).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        let mut serials = Serials::default();
-        let want_entries = entries_py(&entries_of(name));
-        for (p, record) in records(name).iter().enumerate() {
-            second_passes += p;
-            let got = spine_items(
-                &book,
-                &opf,
-                &ConvertOptions::default(),
-                &mut serials,
-                p == 1,
-                &mut Vec::new(),
-            );
-            let (items, entries) = match got {
-                Ok(got) => got,
-                Err(e) => {
-                    failures.push(format!("{name} pass {p}: {e}"));
-                    continue;
-                }
-            };
-            let want = record.get("spine_items_ordered").unwrap();
-            for d in model_diff(&items_py(&items), want) {
-                failures.push(format!("{name} pass {p} spine_items_ordered{d}"));
-            }
-            for d in model_diff(&entries_py(&entries), &want_entries) {
-                failures.push(format!("{name} pass {p} toc_entries{d}"));
-            }
-        }
+        second_passes += compare_per_file_loop(name, &mut book, &mut failures);
     }
     for f in failures.iter().take(60) {
         eprintln!("{f}");
     }
     assert!(failures.is_empty(), "{} differences", failures.len());
     assert_eq!(second_passes, 2, "listing_rerun and refused_selector");
+}
+
+/// The per-file loop over `book`, source `name`, on each pass recorded, against the files and
+/// contents entries kfxgen handed assembly; how many second passes it compared.
+pub(crate) fn compare_per_file_loop(
+    name: &str,
+    book: &mut Book,
+    failures: &mut Vec<String>,
+) -> usize {
+    let opf = CalibreOpf::new(book).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let mut serials = Serials::default();
+    let want_entries = entries_py(&entries_of(name));
+    let mut second_passes = 0;
+    for (p, record) in records(name).iter().enumerate() {
+        second_passes += p;
+        let got = spine_items(
+            book,
+            &opf,
+            &ConvertOptions::default(),
+            &mut serials,
+            p == 1,
+            &mut Vec::new(),
+        );
+        let (items, entries) = match got {
+            Ok(got) => got,
+            Err(e) => {
+                failures.push(format!("{name} pass {p}: {e}"));
+                continue;
+            }
+        };
+        let want = record.get("spine_items_ordered").unwrap();
+        for d in model_diff(&items_py(&items), want) {
+            failures.push(format!("{name} pass {p} spine_items_ordered{d}"));
+        }
+        for d in model_diff(&entries_py(&entries), &want_entries) {
+            failures.push(format!("{name} pass {p} toc_entries{d}"));
+        }
+    }
+    second_passes
 }
 
 const XHTML: &str = "application/xhtml+xml";
@@ -185,7 +197,7 @@ fn book_of_pages(files: &[(&str, &str)], css: &str) -> (Book, CalibreOpf) {
     book_of(&opf, &zipped)
 }
 
-fn run(book: &Book, opf: &CalibreOpf) -> Result<(Vec<SpineItem>, Vec<TocEntry>), Error> {
+fn run(book: &mut Book, opf: &CalibreOpf) -> Result<(Vec<SpineItem>, Vec<TocEntry>), Error> {
     spine_items(
         book,
         opf,
@@ -200,23 +212,24 @@ fn run(book: &Book, opf: &CalibreOpf) -> Result<(Vec<SpineItem>, Vec<TocEntry>),
 /// `ValueError` there; so is one whose only shown file kfxgen raises on.
 #[test]
 fn a_book_that_shows_nothing_is_an_error() {
-    let (book, opf) = book_of_pages(&[("a.xhtml", r#"<div id="e"></div>"#), ("b.xhtml", "")], "");
-    assert!(matches!(run(&book, &opf), Err(Error::NoContent)));
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) =
+        book_of_pages(&[("a.xhtml", r#"<div id="e"></div>"#), ("b.xhtml", "")], "");
+    assert!(matches!(run(&mut book, &opf), Err(Error::NoContent)));
+    let (mut book, opf) = book_of_pages(
         &[
             ("a.xhtml", "<p> </p>"),
             ("b.xhtml", r#"<p class="a">x</p>"#),
         ],
         ".a { text-align: 5px }",
     );
-    assert!(matches!(run(&book, &opf), Err(Error::NoContent)));
+    assert!(matches!(run(&mut book, &opf), Err(Error::NoContent)));
 }
 
 /// What stops a file goes where kfxgen's `try` round each file sends it: what kfxgen raises
 /// on leaves that file out and keeps the rest; a refusal by name stops the book.
 #[test]
 fn a_file_kfxgen_raises_on_is_left_out_and_a_refusal_stops_the_book() {
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[
             ("a.xhtml", "<p>One.</p>"),
             ("b.xhtml", r#"<p class="a">x</p>"#),
@@ -224,13 +237,13 @@ fn a_file_kfxgen_raises_on_is_left_out_and_a_refusal_stops_the_book() {
         ],
         ".a { text-align: 5px }",
     );
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     let hrefs: Vec<&str> = items.iter().map(|i| i.href.as_str()).collect();
     assert_eq!(hrefs, ["a.xhtml", "c.xhtml"]);
 
     let math = r#"<p>x</p><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>"#;
-    let (book, opf) = book_of_pages(&[("a.xhtml", "<p>One.</p>"), ("b.xhtml", math)], "");
-    match run(&book, &opf) {
+    let (mut book, opf) = book_of_pages(&[("a.xhtml", "<p>One.</p>"), ("b.xhtml", math)], "");
+    match run(&mut book, &opf) {
         Err(Error::Unsupported { file, .. }) => assert_eq!(file, "b.xhtml"),
         other => panic!("{:?}", other.map(|(i, _)| i.len())),
     }
@@ -250,7 +263,7 @@ fn strings(v: Option<&PyValue>) -> Vec<String> {
 /// contents page is left out.
 #[test]
 fn keys_of_what_shows_nothing_go_to_the_next_shown_block() {
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[
             ("a.xhtml", r#"<p>One.</p><p><a id="t"></a></p>"#),
             ("b.xhtml", r#"<div id="e"><a name="n"></a></div>"#),
@@ -259,7 +272,7 @@ fn keys_of_what_shows_nothing_go_to_the_next_shown_block() {
         ],
         "",
     );
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     let hrefs: Vec<&str> = items.iter().map(|i| i.href.as_str()).collect();
     assert_eq!(hrefs, ["a.xhtml", "c.xhtml"]);
     let a = items[0].blocks[0].to_py();
@@ -283,7 +296,7 @@ fn keys_of_what_shows_nothing_go_to_the_next_shown_block() {
     // "Three." is six characters long.
     assert_eq!(offsets.get("d.xhtml#z"), Some(&PyValue::Int(6)));
 
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[
             (
                 "toc.xhtml",
@@ -293,7 +306,7 @@ fn keys_of_what_shows_nothing_go_to_the_next_shown_block() {
         ],
         "",
     );
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     let hrefs: Vec<&str> = items.iter().map(|i| i.href.as_str()).collect();
     assert_eq!(hrefs, ["a.xhtml"]);
 }
@@ -307,9 +320,9 @@ fn a_file_past_its_budget_is_refused_by_name() {
         "<table>{}<tr><td>x</td></tr></table>",
         r#"<col span="1000"/>"#.repeat(2_000)
     );
-    let (book, opf) = book_of_pages(&[("a.xhtml", "<p>One.</p>"), ("b.xhtml", &body)], "");
+    let (mut book, opf) = book_of_pages(&[("a.xhtml", "<p>One.</p>"), ("b.xhtml", &body)], "");
     let start = std::time::Instant::now();
-    let r = run(&book, &opf);
+    let r = run(&mut book, &opf);
     match r {
         Err(Error::TooLarge { what }) => assert!(
             what.starts_with("b.xhtml: converting this file copies or reads more than"),
@@ -507,7 +520,7 @@ fn assembly_of_many_blocks_and_entries_costs_little() {
 }
 
 /// The per-file loop and assembly of `book`, timed, with the bytes they allocated.
-fn measure(what: &str, book: &Book, opf: &CalibreOpf) {
+fn measure(what: &str, book: &mut Book, opf: &CalibreOpf) {
     let start = std::time::Instant::now();
     let ((items, entries), bytes) = crate::support::allocated_by(|| run(book, opf).unwrap());
     let walked = start.elapsed();
@@ -535,8 +548,8 @@ fn chapters_cost_in_a_release_build() {
     let paragraphs: String = (0..20_000)
         .map(|i| format!("<p>Paragraph {i} of the keeper's long night at the lamp.</p>"))
         .collect();
-    let (book, opf) = book_of_pages(&[("a.xhtml", &paragraphs)], "");
-    measure("20,000 paragraphs", &book, &opf);
+    let (mut book, opf) = book_of_pages(&[("a.xhtml", &paragraphs)], "");
+    measure("20,000 paragraphs", &mut book, &opf);
 
     let names: Vec<String> = (0..2_000).map(|i| format!("f{i}.xhtml")).collect();
     let bodies: Vec<String> = (0..2_000)
@@ -552,19 +565,19 @@ fn chapters_cost_in_a_release_build() {
         .zip(&bodies)
         .map(|(n, b)| (n.as_str(), b.as_str()))
         .collect();
-    let (book, opf) = book_of_pages(&files, "");
-    measure("2,000 small files", &book, &opf);
+    let (mut book, opf) = book_of_pages(&files, "");
+    measure("2,000 small files", &mut book, &opf);
 
-    let book = read_book(&fixtures::kfxgen("sources/page_list.epub")).unwrap();
+    let mut book = read_book(&fixtures::kfxgen("sources/page_list.epub")).unwrap();
     let opf = CalibreOpf::new(&book).unwrap();
-    measure("page_list", &book, &opf);
+    measure("page_list", &mut book, &opf);
 }
 
 /// The key of an id ending a file whose last block is a native table leaves the table, its
 /// rows, cells and cell paragraphs too, and goes on to the next shown file.
 #[test]
 fn keys_of_ids_ending_a_file_leave_its_table() {
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[
             (
                 "a.xhtml",
@@ -574,7 +587,7 @@ fn keys_of_ids_ending_a_file_leave_its_table() {
         ],
         "",
     );
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     let a = PyValue::List(items[0].blocks.iter().map(|b| b.to_py()).collect());
     assert!(!format!("{a:?}").contains("a.xhtml#t"), "{a:?}");
     assert!(format!("{a:?}").contains("\"t\""), "the id stays: {a:?}");
@@ -590,12 +603,12 @@ fn many_keys_of_a_file_that_shows_nothing_cost_little() {
     const IDS: usize = 200_000;
     let ids: String = (0..IDS).map(|i| format!(r#"<a id="i{i}"></a>"#)).collect();
     let ids = format!(r#"<div class="h">{ids}</div>"#);
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[("a.xhtml", &ids), ("b.xhtml", "<p>x</p>")],
         ".h { display: none }",
     );
     let start = std::time::Instant::now();
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     let took = start.elapsed();
     eprintln!("{IDS} keys of a file showing nothing: {took:?}");
     let b = items[0].blocks[0].to_py();
@@ -638,8 +651,8 @@ fn files_sharing_a_base_name_do_not_each_copy_the_contents_targets() {
     for name in &names {
         zipped.push((name, page.as_bytes()));
     }
-    let (book, opf) = book_of(&opf, &zipped);
-    let ((items, entries), bytes) = crate::support::allocated_by(|| run(&book, &opf).unwrap());
+    let (mut book, opf) = book_of(&opf, &zipped);
+    let ((items, entries), bytes) = crate::support::allocated_by(|| run(&mut book, &opf).unwrap());
     eprintln!(
         "{FILES} files, {} entries: {} MB allocated",
         entries.len(),
@@ -660,11 +673,11 @@ fn the_second_pass_charges_a_fresh_budget() {
         "<table>{}<tr><td>x</td></tr></table>",
         r#"<col span="1000"/>"#.repeat(500)
     );
-    let (book, opf) = book_of_pages(&[("t.xhtml", listing), ("b.xhtml", &table)], "");
+    let (mut book, opf) = book_of_pages(&[("t.xhtml", listing), ("b.xhtml", &table)], "");
     let mut serials = Serials::default();
     for keep_nav_listings in [false, true] {
         let got = spine_items(
-            &book,
+            &mut book,
             &opf,
             &ConvertOptions::default(),
             &mut serials,
@@ -685,7 +698,7 @@ fn the_second_pass_charges_a_fresh_budget() {
 /// marks it.
 #[test]
 fn a_note_found_by_its_links_is_a_note_of_its_file() {
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[
             (
                 "a.xhtml",
@@ -696,7 +709,7 @@ fn a_note_found_by_its_links_is_a_note_of_its_file() {
         "",
     );
     assert!(book.oeb.auto_generated_toc);
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     assert!(items[0].note_ids.is_empty(), "{:?}", items[0].note_ids);
     assert_eq!(items[1].note_ids, ["n1".to_owned()].into());
 }
@@ -705,14 +718,14 @@ fn a_note_found_by_its_links_is_a_note_of_its_file() {
 /// on the table's own keys too (its first row takes them).
 #[test]
 fn keys_of_what_shows_nothing_go_on_a_native_table_too() {
-    let (book, opf) = book_of_pages(
+    let (mut book, opf) = book_of_pages(
         &[
             ("a.xhtml", r#"<div id="e"></div>"#),
             ("b.xhtml", "<table><tr><td>x</td><td>y</td></tr></table>"),
         ],
         "",
     );
-    let (items, _) = run(&book, &opf).unwrap();
+    let (items, _) = run(&mut book, &opf).unwrap();
     let b = items[0].blocks[0].to_py();
     let table = b.get("table").unwrap();
     let keys = strings(table.get("anchor_keys"));

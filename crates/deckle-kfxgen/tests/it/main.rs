@@ -22,6 +22,7 @@ mod css_normalize;
 mod css_select;
 mod css_sheet;
 mod css_style;
+mod deep_nesting;
 mod dom;
 mod epub;
 mod generate_boxes;

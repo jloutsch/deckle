@@ -25,6 +25,7 @@
 mod anchors;
 mod boxes;
 mod lists;
+mod nesting;
 mod rules;
 mod spacing;
 mod tables;
@@ -32,6 +33,8 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+pub(in crate::convert) use nesting::NEST_LIMIT;
+pub use nesting::flatten_deep_nesting;
 pub use walk::{InlineSpans, inline_blocks_as_spans};
 
 use super::inline::Walk;
