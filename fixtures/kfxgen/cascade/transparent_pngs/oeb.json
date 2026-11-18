@@ -8,13 +8,43 @@
  "page_progression_direction": null,
  "manifest": [
   {
+   "id": "i21",
+   "href": "OEBPS/apng.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i20",
+   "href": "OEBPS/bad_zlib.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i23",
+   "href": "OEBPS/cover_clear.png",
+   "media_type": "image/png"
+  },
+  {
    "id": "i4",
    "href": "OEBPS/grey_alpha.png",
    "media_type": "image/png"
   },
   {
+   "id": "i18",
+   "href": "OEBPS/grey_alpha16.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i14",
+   "href": "OEBPS/grey_ramp.png",
+   "media_type": "image/png"
+  },
+  {
    "id": "i5",
    "href": "OEBPS/grey_trns.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i19",
+   "href": "OEBPS/interlaced.png",
    "media_type": "image/png"
   },
   {
@@ -28,13 +58,68 @@
    "media_type": "image/png"
   },
   {
+   "id": "i10",
+   "href": "OEBPS/palette_bad_crc.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i11",
+   "href": "OEBPS/palette_cut.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i9",
+   "href": "OEBPS/palette_long.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i8",
+   "href": "OEBPS/palette_opaque.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i7",
+   "href": "OEBPS/palette_plain.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i12",
+   "href": "OEBPS/palette_tail.png",
+   "media_type": "image/png"
+  },
+  {
    "id": "i1",
    "href": "OEBPS/pictures.xhtml",
    "media_type": "application/xhtml+xml"
   },
   {
+   "id": "i15",
+   "href": "OEBPS/rgb_trns.png",
+   "media_type": "image/png"
+  },
+  {
    "id": "i3",
    "href": "OEBPS/rgba.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i16",
+   "href": "OEBPS/rgba16.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i17",
+   "href": "OEBPS/rgba16_near.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i22",
+   "href": "OEBPS/rgba_halves.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i13",
+   "href": "OEBPS/rgba_ramp.png",
    "media_type": "image/png"
   },
   {
@@ -74,6 +159,6 @@
  },
  "raw": {
   "opfname": "OEBPS/content.opf",
-  "sha256": "53c8474c6331927353d10e16a3e6fb8d61edfd672e5553ec718a3968709b05e8"
+  "sha256": "c93ff3f1f1d7e2ed5fc62aa42201610698f0697219e1a4b2cc1999183cbe6783"
  }
 }

@@ -2,16 +2,17 @@
 //! The book's pictures and its cover as kfxgen hands them to `generate_full_book`:
 //! `extract_cover_image`, `_get_cover_image_data`, `extract_images_from_oeb` and
 //! `_check_and_optimize` (`converter.py`), and `cmyk_to_rgb`, `optimize_images`,
-//! `optimize_image`, `gif_to_png`, `decodes` and their header readers (`image_optimize.py`), at
-//! kfxgen `ad38ec8`. calibre's `scale_image` and `fit_image` (`utils/img.py`,
-//! `calibre/__init__.py`) are ported where kfxgen calls them, with the size Qt's
-//! `QImage::scaled` then gives (`NOTICE`).
+//! `optimize_image`, `gif_to_png`, `flatten_transparent`, `decodes` and their header readers
+//! (`image_optimize.py`), at kfxgen `3641f3d`. calibre's `scale_image`, `fit_image` and
+//! `blend_image` (`utils/img.py`, `calibre/__init__.py`) are ported where kfxgen calls them, with
+//! the size Qt's `QImage::scaled` then gives and the arithmetic Qt blends with (`NOTICE`).
 //!
 //! A JPEG or PNG within 1,920 px and 1 MiB keeps its bytes. A GIF becomes a PNG, a CMYK JPEG an
-//! RGB one, and a picture over either cap is re-encoded, fitted into 1,920 px when its size is
-//! the problem. kfxgen's `KFXGEN_IMAGE_*` environment variables are not read: their defaults
-//! are the constants here. An SVG, as a file of the manifest or drawn with shapes in a page,
-//! is refused: kfxgen draws it with Qt, which this port does not.
+//! RGB one, a PNG with transparent pixels is drawn onto white, and a picture over either cap is
+//! re-encoded, fitted into 1,920 px when its size is the problem. kfxgen's `KFXGEN_IMAGE_*`
+//! environment variables are not read: their defaults are the constants here. An SVG, as a file
+//! of the manifest or drawn with shapes in a page, is refused: kfxgen draws it with Qt, which
+//! this port does not.
 //!
 //! So what only SVG drawing needs is left out: `display_dims` (only an SVG drawn larger than
 //! it shows fills it, so the caller writes `{}`), `_pictures_in_table_cells` (it picks the
@@ -23,10 +24,12 @@
 //! through [`Pictures::decode`], which reads the size the header states and refuses a picture
 //! over [`MAX_IMAGE_PIXELS`] before anything is decoded (a GIF's first frame counted too, as
 //! it is decoded at its own size), and charges its size to the book's [`MAX_BOOK_IMAGE_PIXELS`]
-//! (every decode: a CMYK JPEG is decoded twice). It keeps `image`'s allocation limit (512 MiB),
-//! less 8 bytes a pixel for a JPEG, whose decoder allocates coefficient planes outside it. A
-//! picture that does not decode is left out with a warning, as kfxgen leaves out one Qt can't
-//! read. Pictures are read, converted and dropped one at a time; only the results are kept.
+//! (every decode: a CMYK JPEG, and a PNG with an alpha channel or a tRNS, is decoded twice). It
+//! keeps `image`'s allocation limit (512 MiB), less 8 bytes a pixel for a JPEG, whose decoder
+//! allocates coefficient planes outside it. A PNG whose file is too short to hold the rows its
+//! header states is left out before it is decoded. A picture that does not decode is left out
+//! with a warning, as kfxgen leaves out one Qt can't read. Pictures are read, converted and
+//! dropped one at a time; only the results are kept.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -318,6 +321,9 @@ impl Pictures {
                 ),
             });
         }
+        if format == Some(ImageFormat::Png) && png_cannot_hold(data, pixels) {
+            return Ok(None);
+        }
         let mut limits = Limits::default();
         if format == Some(ImageFormat::Jpeg) {
             // zune-jpeg keeps a plane of 2-byte coefficients for each of up to 4 components
@@ -360,10 +366,11 @@ impl Pictures {
         }
     }
 
-    /// `cmyk_to_rgb`, then `_check_and_optimize`, for one picture: its bytes for the book, or
-    /// None when it doesn't decode.
+    /// `cmyk_to_rgb`, `flatten_transparent`, then `_check_and_optimize`, for one picture: its
+    /// bytes for the book, or None when it doesn't decode.
     fn finish(&mut self, data: Vec<u8>, href: &str) -> Result<Option<Vec<u8>>, Error> {
         let data = self.cmyk_to_rgb(data, href)?;
+        let data = self.flatten_transparent(data, href)?;
         if self.embed_original {
             // `_drop_undecodable`.
             return Ok(self.decode(&data, href)?.map(|_| data));
@@ -385,6 +392,43 @@ impl Pictures {
             Ok(out) => Ok(out),
             Err(e) => {
                 self.warn(format!("  CMYK picture kept as it is: {e}"));
+                Ok(data)
+            }
+        }
+    }
+
+    /// `flatten_transparent`'s `convert` (kfxgen 2c1e339): a PNG with transparent pixels drawn
+    /// onto white and kept a PNG. A palette PNG has its alphas mixed into its palette and its
+    /// tRNS dropped, byte for byte as kfxgen rebuilds the chunks. One with an alpha channel or a
+    /// tRNS is decoded and, when a pixel is not opaque, drawn onto white with Qt's arithmetic
+    /// ([`onto_white`]) and written again: kfxgen's pixels, colour type and bit depth, the
+    /// encoder's bytes. Anything else, or a picture that can't be drawn, is kept as it is.
+    fn flatten_transparent(&mut self, data: Vec<u8>, href: &str) -> Result<Vec<u8>, Error> {
+        if !data.starts_with(PNG_SIG) || data.len() < 26 {
+            return Ok(data);
+        }
+        let Some(chunks) = png_chunks(&data) else {
+            return Ok(data);
+        };
+        // The IHDR's colour type when IHDR comes first, as kfxgen reads it.
+        let kind = data[25];
+        if kind == 3 {
+            return Ok(flatten_palette(&chunks).unwrap_or(data));
+        }
+        if !matches!(kind, 4 | 6) && !chunks.iter().any(|&(k, _)| k == b"tRNS") {
+            return Ok(data);
+        }
+        let Some(img) = self.decode(&data, href)? else {
+            self.warn("  transparent picture kept as it is: it can't be decoded".to_owned());
+            return Ok(data);
+        };
+        let Some(flat) = onto_white(img) else {
+            return Ok(data);
+        };
+        match encode(&flat, true) {
+            Ok(out) => Ok(out),
+            Err(e) => {
+                self.warn(format!("  transparent picture kept as it is: {e}"));
                 Ok(data)
             }
         }
@@ -521,6 +565,158 @@ fn encode(img: &DynamicImage, as_png: bool) -> Result<Vec<u8>, ImageError> {
     Ok(out)
 }
 
+/// Whether a PNG states more pixels than its file could inflate to, so neither `image` nor Qt
+/// can read it: deflate makes at most 1,032 bytes of each byte (a 258-byte match in two bits),
+/// and the rows hold at least `pixels` × bits a pixel / 8 bytes. Such a file (a header saying
+/// 10,000 × 10,000 over a few bytes) is left out before its picture is allocated.
+fn png_cannot_hold(data: &[u8], pixels: u64) -> bool {
+    let samples = match data.get(25) {
+        Some(0 | 3) => 1,
+        Some(4) => 2,
+        Some(2) => 3,
+        Some(6) => 4,
+        _ => return false,
+    };
+    let bits = u64::from(data.get(24).copied().unwrap_or(0)) * samples;
+    pixels.saturating_mul(bits) / 8 > 1032 * (data.len() as u64 + 1)
+}
+
+/// `_png_chunks`: a PNG's chunks as (kind, body), to IEND, or None when one runs past the end or
+/// the file ends before IEND. CRCs are not read; IEND's may be missing. Each chunk is a slice of
+/// `data` and takes 8 bytes of it or more, so no length field sizes an allocation.
+fn png_chunks(data: &[u8]) -> Option<Vec<(&[u8], &[u8])>> {
+    let mut chunks = Vec::new();
+    let mut i = PNG_SIG.len();
+    while i + 8 <= data.len() {
+        let n = u32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as usize;
+        let kind = &data[i + 4..i + 8];
+        let body = data[i + 8..].get(..n)?;
+        chunks.push((kind, body));
+        // At most 4 past the end: `n` fits in what is left.
+        i += 12 + n;
+        if kind == b"IEND" {
+            return Some(chunks);
+        }
+    }
+    None
+}
+
+/// `_png_from_chunks`: the PNG of these chunks, each CRC computed again.
+fn png_from_chunks<'a>(chunks: impl Iterator<Item = (&'a [u8], &'a [u8])>) -> Vec<u8> {
+    let mut out = PNG_SIG.to_vec();
+    for (kind, body) in chunks {
+        let mut crc = flate2::Crc::new();
+        crc.update(kind);
+        crc.update(body);
+        // A body is a chunk's, whose length was a u32.
+        out.extend((body.len() as u32).to_be_bytes());
+        out.extend(kind);
+        out.extend(body);
+        out.extend(crc.sum().to_be_bytes());
+    }
+    out
+}
+
+/// `_flatten_palette`: the PNG with each palette colour mixed with white by its tRNS alpha
+/// (`(c·a + 255·(255 − a)) // 255`), every PLTE chunk the first one so mixed, every tRNS chunk
+/// dropped, and nothing after IEND; no pixel touched. None (kept as it is) with no PLTE, no
+/// tRNS, or a tRNS all 255. A tRNS longer than the palette has its extra alphas unused.
+fn flatten_palette(chunks: &[(&[u8], &[u8])]) -> Option<Vec<u8>> {
+    let first = |kind: &[u8]| chunks.iter().find(|c| c.0 == kind).map(|c| c.1);
+    let (plte, trns) = (first(b"PLTE")?, first(b"tRNS")?);
+    if trns.iter().all(|&a| a == 255) {
+        return None;
+    }
+    let mut rgb = plte.to_vec();
+    for (i, &a) in trns.iter().take(plte.len() / 3).enumerate() {
+        let a = u32::from(a);
+        for c in &mut rgb[3 * i..3 * i + 3] {
+            // At most 255: c·a + 255·(255 − a) ≤ 255·255.
+            *c = ((u32::from(*c) * a + 255 * (255 - a)) / 255) as u8;
+        }
+    }
+    let kept = (chunks.iter()).filter(|c| c.0 != b"tRNS");
+    Some(png_from_chunks(kept.map(|&(kind, body)| {
+        (kind, if kind == b"PLTE" { &rgb[..] } else { body })
+    })))
+}
+
+/// calibre's `blend_image` (white canvas, `imageops.overlay`) as Qt computes it, then
+/// `Format_Grayscale8` for a grey picture: None when no pixel is transparent at 8 bits
+/// (`image_has_transparent_pixels`; a 16-bit alpha of 65,407 or more is 255 there), or the
+/// picture has no alpha channel. Each sample is premultiplied by its alpha, rounded as Qt
+/// rounds (16-bit samples at 16 bits, then rounded to 8), and white times `255 − alpha` is
+/// added. A grey picture decodes as grey and stays grey: Qt's grey of an RGB grey is that grey
+/// (all 256 recorded). The result is 8-bit RGB or grey, as Qt writes it.
+fn onto_white(img: DynamicImage) -> Option<DynamicImage> {
+    let (w, h) = (img.width(), img.height());
+    let (samples, colours) = match img {
+        DynamicImage::ImageLumaA8(b) => (flatten_8(b.into_raw(), 1)?, 1),
+        DynamicImage::ImageRgba8(b) => (flatten_8(b.into_raw(), 3)?, 3),
+        DynamicImage::ImageLumaA16(b) => (flatten_16(&b.into_raw(), 1)?, 1),
+        DynamicImage::ImageRgba16(b) => (flatten_16(&b.into_raw(), 3)?, 3),
+        _ => return None,
+    };
+    if colours == 1 {
+        image::GrayImage::from_raw(w, h, samples).map(DynamicImage::ImageLuma8)
+    } else {
+        image::RgbImage::from_raw(w, h, samples).map(DynamicImage::ImageRgb8)
+    }
+}
+
+/// 8-bit pixels of `colours` samples and an alpha, drawn onto white in their own buffer (each
+/// pixel's colours are written at or before where they were read).
+fn flatten_8(mut s: Vec<u8>, colours: usize) -> Option<Vec<u8>> {
+    let px = colours + 1;
+    if s.chunks_exact(px).all(|p| p[colours] == 255) {
+        return None;
+    }
+    let n = s.len() / px;
+    for i in 0..n {
+        let a = s[i * px + colours];
+        for k in 0..colours {
+            s[i * colours + k] = qt_mul_255(s[i * px + k], a) + (255 - a);
+        }
+    }
+    s.truncate(n * colours);
+    Some(s)
+}
+
+/// 16-bit pixels of `colours` samples and an alpha, drawn onto white as 8-bit samples.
+fn flatten_16(s: &[u16], colours: usize) -> Option<Vec<u8>> {
+    let px = colours + 1;
+    if s.chunks_exact(px).all(|p| qt_div_257(p[colours]) == 255) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / px * colours);
+    for p in s.chunks_exact(px) {
+        let a = p[colours];
+        let white = 255 - qt_div_257(a);
+        out.extend((p[..colours].iter()).map(|&c| qt_div_257(qt_mul_65535(c, a)) + white));
+    }
+    Some(out)
+}
+
+/// Qt's `qPremultiply` of an 8-bit sample: `c·a / 255`, rounded as Qt rounds it (24 of the
+/// 65,536 pairs round down where `round()` would round up). At most `a`, so adding
+/// `255 − a` stays within a byte.
+fn qt_mul_255(c: u8, a: u8) -> u8 {
+    let t = u32::from(c) * u32::from(a);
+    ((t + (t >> 8) + 0x80) >> 8) as u8
+}
+
+/// Qt's `qPremultiply` of a 16-bit sample (`qt_div_65535`): `c·a / 65535`, at most `a`.
+fn qt_mul_65535(c: u16, a: u16) -> u16 {
+    let t = u64::from(c) * u64::from(a);
+    ((t + (t >> 16) + 0x8000) >> 16) as u16
+}
+
+/// Qt's `qt_div_257`: a 16-bit sample as 8 bits, rounded.
+fn qt_div_257(x: u16) -> u8 {
+    let x = u32::from(x);
+    ((x + 128 - ((x + 128) >> 8)) >> 8) as u8
+}
+
 /// `_read_image_size`: a GIF's, PNG's or JPEG's size from its header, as kfxgen reads it.
 fn read_image_size(data: &[u8]) -> Option<(u32, u32)> {
     let be16 = |i: usize| u32::from(u16::from_be_bytes([data[i], data[i + 1]]));
@@ -641,6 +837,167 @@ mod tests {
         }
         // The trailer where a frame should be.
         assert_eq!(gif_frame_size(&[&gif[..27], &[0x3B]].concat()), None);
+    }
+
+    fn png_of(chunks: &[(&[u8], &[u8])]) -> Vec<u8> {
+        png_from_chunks(chunks.iter().copied())
+    }
+
+    const IHDR: &[u8] = b"\0\0\0\x03\0\0\0\x01\x08\x03\0\0\0";
+
+    #[test]
+    fn png_chunks_reads_to_iend_as_kfxgen_does() {
+        let png = png_of(&[(b"IHDR", IHDR), (b"PLTE", &[1, 2, 3]), (b"IEND", b"")]);
+        let kinds = |d: &[u8]| {
+            png_chunks(d).map(|c| (c.iter()).map(|&(k, b)| (k.to_vec(), b.len())).collect())
+        };
+        let want: Vec<(Vec<u8>, usize)> = vec![
+            (b"IHDR".to_vec(), 13),
+            (b"PLTE".to_vec(), 3),
+            (b"IEND".to_vec(), 0),
+        ];
+        assert_eq!(kinds(&png), Some(want.clone()));
+        // Bytes after IEND are not read, and IEND's CRC may be missing.
+        assert_eq!(kinds(&[&png[..], b"junk"].concat()), Some(want.clone()));
+        assert_eq!(kinds(&png[..png.len() - 4]), Some(want));
+        // Every shorter cut ends before IEND.
+        for n in 0..png.len() - 4 {
+            assert!(png_chunks(&png[..n]).is_none(), "{n}");
+        }
+        // A length past the end, the largest one a chunk can state, a zero-length chunk, no
+        // IEND, and kinds matched by their bytes.
+        let mut long = png.clone();
+        long[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(png_chunks(&long).is_none());
+        let empty = png_of(&[(b"IHDR", b""), (b"IEND", b"")]);
+        assert_eq!(png_chunks(&empty).map(|c| c.len()), Some(2));
+        assert!(png_chunks(&png_of(&[(b"IHDR", IHDR)])).is_none());
+        assert!(png_chunks(&png_of(&[(b"IHDR", IHDR), (b"iend", b"")])).is_none());
+    }
+
+    #[test]
+    fn a_palette_is_drawn_onto_white_in_its_chunks() {
+        let plte: &[u8] = &[200, 0, 0, 0, 0, 200, 0, 160, 0];
+        let flat = |trns: &[u8]| {
+            flatten_palette(&[
+                (b"IHDR", IHDR),
+                (b"PLTE", plte),
+                (b"tRNS", trns),
+                (b"IDAT", b"anything"),
+                (b"IEND", b""),
+            ])
+        };
+        // kfxgen's recorded palette: clear red is white, half-clear blue (127, 127, 227), green
+        // with no alpha as it was; no tRNS, the CRCs computed again, the pixels untouched.
+        let mixed: &[u8] = &[255, 255, 255, 127, 127, 227, 0, 160, 0];
+        let want = png_of(&[
+            (b"IHDR", IHDR),
+            (b"PLTE", mixed),
+            (b"IDAT", b"anything"),
+            (b"IEND", b""),
+        ]);
+        assert_eq!(flat(&[0, 128]), Some(want));
+        // A tRNS longer than the palette: the extra alphas unused.
+        assert_eq!(flat(&[0, 128, 255, 7]), flat(&[0, 128]));
+        // All opaque, or empty: kept as it is.
+        assert_eq!(flat(&[255, 255]), None);
+        assert_eq!(flat(&[]), None);
+        // No PLTE, or no tRNS (`trns` is another chunk).
+        assert_eq!(flatten_palette(&[(b"tRNS", &[0])]), None);
+        assert_eq!(flatten_palette(&[(b"PLTE", plte), (b"trns", &[0])]), None);
+        // Every PLTE takes the first one's mixed colours; every tRNS goes.
+        let two: [(&[u8], &[u8]); 4] = [
+            (b"PLTE", &[10, 20, 30]),
+            (b"tRNS", &[0]),
+            (b"PLTE", &[1, 2, 3]),
+            (b"tRNS", &[255]),
+        ];
+        let white: &[u8] = &[255, 255, 255];
+        assert_eq!(
+            flatten_palette(&two),
+            Some(png_of(&[(b"PLTE", white), (b"PLTE", white)]))
+        );
+        // A PLTE of 4 bytes: only its whole colour mixed.
+        assert_eq!(
+            flatten_palette(&[(b"PLTE", &[10, 20, 30, 40]), (b"tRNS", &[0, 0])]),
+            Some(png_of(&[(b"PLTE", &[255, 255, 255, 40])]))
+        );
+    }
+
+    #[test]
+    fn transparent_pixels_are_drawn_onto_white_as_qt_draws_them() {
+        // kfxgen's recorded half-clear blue, a clear pixel and an opaque one.
+        let rgba = vec![0, 0, 200, 128, 9, 9, 9, 0, 200, 0, 0, 255];
+        let img = image::RgbaImage::from_raw(3, 1, rgba).unwrap();
+        let out = onto_white(DynamicImage::ImageRgba8(img)).unwrap();
+        assert_eq!(out.color(), image::ColorType::Rgb8);
+        assert_eq!(out.as_bytes(), [127, 127, 227, 255, 255, 255, 200, 0, 0]);
+        // Grey stays grey: kfxgen's recorded (60, alpha 128) is 157.
+        let la = image::GrayAlphaImage::from_raw(2, 1, vec![60, 128, 7, 0]).unwrap();
+        let out = onto_white(DynamicImage::ImageLumaA8(la)).unwrap();
+        assert_eq!(
+            (out.color(), out.as_bytes()),
+            (image::ColorType::L8, &[157, 255][..])
+        );
+        // Qt rounds 152 × 229 / 255 = 136.5 down, and never past the alpha.
+        assert_eq!(qt_mul_255(152, 229), 136);
+        for c in 0..=255 {
+            for a in 0..=255 {
+                assert!(qt_mul_255(c, a) <= a, "{c} {a}");
+            }
+        }
+        // 16 bits: premultiplied at 16, then rounded to 8; an alpha of 128 is 0 there.
+        let wide = vec![10952, 11268, 11585, 128, 1000, 2000, 3000, 65535];
+        let img = image::ImageBuffer::<image::Rgba<u16>, _>::from_raw(2, 1, wide).unwrap();
+        let out = onto_white(DynamicImage::ImageRgba16(img)).unwrap();
+        assert_eq!(out.as_bytes(), [255, 255, 255, 4, 8, 12]);
+        assert_eq!(qt_mul_65535(65535, 65535), 65535);
+        assert_eq!(qt_mul_65535(65535, 77), 77);
+        let rounded = [
+            (0, 0),
+            (128, 0),
+            (129, 1),
+            (65406, 254),
+            (65407, 255),
+            (65535, 255),
+        ];
+        for (x, want) in rounded {
+            assert_eq!(qt_div_257(x), want, "{x}");
+        }
+        // Alphas of 65,407 and up are 255 at 8 bits: no transparent pixel, kept as it is.
+        let near = vec![40000, 65407, 1, 65535];
+        let img = image::ImageBuffer::<image::LumaA<u16>, _>::from_raw(2, 1, near).unwrap();
+        assert!(onto_white(DynamicImage::ImageLumaA16(img)).is_none());
+        // No alpha channel, and an alpha all 255.
+        assert!(onto_white(DynamicImage::ImageRgb8(image::RgbImage::new(1, 1))).is_none());
+        let opaque = image::RgbaImage::from_pixel(2, 2, [1, 2, 3, 255].into());
+        assert!(onto_white(DynamicImage::ImageRgba8(opaque)).is_none());
+    }
+
+    #[test]
+    fn a_png_that_could_not_hold_its_pixels_is_seen_from_its_header() {
+        // 10,000 × 10,000 RGBA is 400 MB of rows: a file under 388 KB can't inflate to it.
+        let mut png = vec![0; 26];
+        png[24..26].copy_from_slice(&[8, 6]);
+        assert!(png_cannot_hold(&png, 100_000_000));
+        png.resize(400_000, 0);
+        assert!(!png_cannot_hold(&png, 100_000_000));
+        // One bit a pixel: 12.5 MB of rows, from about 12.1 KB up.
+        png.truncate(12_000);
+        png[24..26].copy_from_slice(&[1, 3]);
+        assert!(png_cannot_hold(&png, 100_000_000));
+        png.resize(12_200, 0);
+        assert!(!png_cannot_hold(&png, 100_000_000));
+        // Deflate's best on zeros stays within the bound, so a real picture is never taken for
+        // one that can't hold its pixels.
+        let rows = vec![0u8; 4_000_000];
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        std::io::Write::write_all(&mut z, &rows).unwrap();
+        let packed = z.finish().unwrap();
+        assert!(rows.len() <= 1032 * packed.len(), "{}", packed.len());
+        // A colour type that does not exist is left to the decoder.
+        png[25] = 5;
+        assert!(!png_cannot_hold(&png[..26], u64::MAX));
     }
 
     #[test]

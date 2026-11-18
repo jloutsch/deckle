@@ -67,7 +67,7 @@ fn resolver_matches_the_dump_for_every_element() {
     // Far below the budget: an ordinary book reads no value of TEXT_UNIT bytes many times.
     assert!(most.0 < MAX_CASCADE_DECLS / 1000, "{most:?}");
     assert_eq!(files, 219 - SKIP.len());
-    assert_eq!(elements + link_rows, 4552);
+    assert_eq!(elements + link_rows, 4586);
 }
 
 /// What [`compare_resolver`] compared.

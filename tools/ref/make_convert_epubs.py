@@ -46,7 +46,10 @@ One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
   over tables of links, in its own file.
 - transparent_pngs.epub (2c1e339): a palette PNG with a clear and a half-clear colour, an RGBA
   and a grey-and-alpha PNG with clear pixels, a grey PNG with a tRNS colour, an RGBA PNG whose
-  alpha is all 255.
+  alpha is all 255; palettes with no tRNS, an all-opaque one, one longer than the palette,
+  wrong CRCs, IEND cut short, bytes after IEND; every alpha over three colours and over grey,
+  the 24 where Qt's rounding parts from round(); RGB with a tRNS colour, 16-bit RGBA and grey
+  and alpha, Adam7, an IDAT that does not inflate, an APNG, and a clear cover picture.
 - cell_trailing_id.epub (6fe3d9e): an id after a rule at a table cell's end, rules and a
   space after the table, a cell holding only a rule and an id, links to both ids from another
   file.
@@ -86,20 +89,42 @@ def png(w, h, rgb=None, grey=None):
     return png_rows(w, h, 0 if grey is not None else 2, [pixel * w] * h)
 
 
-def png_rows(w, h, colour_type, rows, chunks=()):
-    """A PNG of 8-bit samples: `rows` the bytes of each row, `chunks` ((type, body), ...)
-    between IHDR and IDAT (PLTE, tRNS)."""
+def png_chunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
 
-    def chunk(t, d):
-        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
 
+def png_rows(w, h, colour_type, rows, chunks=(), depth=8, interlace=0, after=()):
+    """A PNG of `depth`-bit samples: `rows` the bytes of each row (each Adam7 pass's rows in
+    turn when `interlace`), `chunks` ((type, body), ...) between IHDR and IDAT (PLTE, tRNS),
+    `after` between IDAT and IEND."""
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, colour_type, 0, 0, 0))
-        + b"".join(chunk(t, d) for t, d in chunks)
-        + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9))
-        + chunk(b"IEND", b"")
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, colour_type, 0, 0, interlace))
+        + b"".join(png_chunk(t, d) for t, d in chunks)
+        + png_chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9))
+        + b"".join(png_chunk(t, d) for t, d in after)
+        + png_chunk(b"IEND", b"")
     )
+
+
+def adam7_rows(w, h, pixel):
+    """The rows of a `w` × `h` picture interlaced by Adam7, pass by pass; `pixel(x, y)` the
+    bytes of each pixel. A pass with no column or no row has no rows."""
+    passes = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2),
+              (0, 1, 1, 2))
+    rows = []
+    for x0, y0, dx, dy in passes:
+        xs = range(x0, w, dx)
+        if xs:
+            rows += [b"".join(pixel(x, y) for x in xs) for y in range(y0, h, dy)]
+    return rows
+
+
+def with_bad_crc(data, kind):
+    """`data` with the CRC of its first `kind` chunk wrong."""
+    at = data.index(kind)
+    end = at + 4 + struct.unpack(">I", data[at - 4 : at])[0]
+    return data[:end] + bytes(b ^ 0xFF for b in data[end : end + 4]) + data[end + 4 :]
 
 
 def page(title, body, css="style.css", lang=None, body_attrs=""):
@@ -680,6 +705,112 @@ def transparent_pngs(out):
         ),
         # An alpha channel that is all 255: no transparent pixel.
         "opaque_rgba.png": png_rows(w, h, 6, [bytes([0, 120, 60, 255]) * w] * h),
+    }
+
+    # Palettes of 4 x 2: red, blue, green.
+    plte = (b"PLTE", bytes([200, 0, 0, 0, 0, 200, 0, 160, 0]))
+    indexes = [bytes([0, 1, 2, 0]), bytes([2, 1, 0, 1])]
+    clear = png_rows(4, 2, 3, indexes, [plte, (b"tRNS", bytes([0, 64]))])
+
+    def u16(i, k):
+        """A 16-bit sample that looks random, so each rounding shows."""
+        return ((i * 2654435761 + k * 40503 + 977) >> 7) & 0xFFFF
+
+    # Alphas where 16-bit and 8-bit rounding part: 65407 is the least Qt reads as 255.
+    alphas16 = [0, 65535, 65407, 65406, 1, 128, 129, 255, 256, 257, 32767, 32768, 32896]
+
+    def a16(i):
+        return alphas16[i] if i < len(alphas16) else u16(i, 3)
+
+    pictures |= {
+        # A palette with no tRNS, one whose tRNS is all opaque: left as they are.
+        "palette_plain.png": png_rows(4, 2, 3, indexes, [plte]),
+        "palette_opaque.png": png_rows(4, 2, 3, indexes, [plte, (b"tRNS", bytes([255, 255]))]),
+        # A tRNS longer than its palette of two: the extra alphas are not used.
+        "palette_long.png": png_rows(
+            4, 2, 3, [bytes([0, 1, 1, 0])] * 2,
+            [(b"PLTE", bytes([200, 0, 0, 0, 0, 200])), (b"tRNS", bytes([0, 128, 7, 9]))],
+        ),
+        # Wrong CRCs on tRNS and IDAT; IEND cut short of its CRC; bytes after IEND: kfxgen
+        # rebuilds the chunks.
+        "palette_bad_crc.png": with_bad_crc(with_bad_crc(clear, b"tRNS"), b"IDAT"),
+        "palette_cut.png": clear[:-4],
+        "palette_tail.png": clear + b"after the end",
+        # Every alpha once, each with three colours.
+        "rgba_ramp.png": png_rows(16, 16, 6, [
+            b"".join(
+                bytes([(i * 37 + 11) % 256, (i * 101 + 7) % 256, 255 - i, i])
+                for i in range(16 * y, 16 * y + 16)
+            )
+            for y in range(16)
+        ]),
+        # Every grey opaque, then greys over every alpha.
+        "grey_ramp.png": png_rows(16, 32, 4, [
+            b"".join(bytes([i, 255]) for i in range(16 * y, 16 * y + 16)) for y in range(16)
+        ] + [
+            b"".join(bytes([(i * 53 + 5) % 256, i]) for i in range(16 * y, 16 * y + 16))
+            for y in range(16)
+        ]),
+        # RGB whose green is clear by tRNS.
+        "rgb_trns.png": png_rows(
+            4, 2, 2, [bytes([0, 160, 0, 0, 0, 200]) * 2] * 2,
+            [(b"tRNS", struct.pack(">HHH", 0, 160, 0))],
+        ),
+        "rgba16.png": png_rows(16, 16, 6, [
+            b"".join(
+                struct.pack(">HHHH", u16(i, 0), u16(i, 1), u16(i, 2), a16(i))
+                for i in range(16 * y, 16 * y + 16)
+            )
+            for y in range(16)
+        ], depth=16),
+        # 16-bit alphas that are all 255 at 8 bits, one under 65535.
+        "rgba16_near.png": png_rows(
+            2, 1, 6, [struct.pack(">8H", 1000, 2000, 3000, 65535, 40000, 50000, 60000, 65450)],
+            depth=16,
+        ),
+        "grey_alpha16.png": png_rows(8, 8, 4, [
+            b"".join(struct.pack(">HH", u16(i, 4), a16(i)) for i in range(8 * y, 8 * y + 8))
+            for y in range(8)
+        ], depth=16),
+        "interlaced.png": png_rows(
+            5, 5, 6,
+            adam7_rows(5, 5, lambda x, y: bytes([x * 50, y * 50, 100, (x + y) * 30])),
+            interlace=1,
+        ),
+        # Chunks that parse around data that does not inflate.
+        "bad_zlib.png": b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 6, 0, 0, 0))
+        + png_chunk(b"IDAT", b"not a zlib stream")
+        + png_chunk(b"IEND", b""),
+        # An APNG of two frames: the first is the default picture, half clear.
+        "apng.png": png_rows(
+            4, 2, 6, [bytes([0, 0, 200, 0, 0, 0, 200, 128]) * 2] * 2,
+            [
+                (b"acTL", struct.pack(">II", 2, 0)),
+                (b"fcTL", struct.pack(">IIIIIHHBB", 0, 4, 2, 0, 0, 1, 10, 0, 0)),
+            ],
+            after=[
+                (b"fcTL", struct.pack(">IIIIIHHBB", 1, 4, 2, 0, 0, 1, 10, 0, 0)),
+                (b"fdAT", struct.pack(">I", 2)
+                 + zlib.compress((b"\x00" + bytes([200, 0, 0, 255]) * 4) * 2, 9)),
+            ],
+        ),
+        # The 24 grey and alpha pairs where Qt's (c·a + (c·a >> 8) + 128) >> 8 and
+        # round(c·a / 255) part.
+        "rgba_halves.png": png_rows(8, 3, 6, [
+            b"".join(bytes([c, c, c, a]) for c, a in row)
+            for row in zip(*[iter([
+                (c, a) for c in range(256) for a in range(256)
+                if (c * a + (c * a >> 8) + 128) >> 8 != (2 * c * a + 255) // 510
+            ])] * 8)
+        ]),
+        # kfxgen takes the first manifest picture with "cover" in its href as the cover, of
+        # more than 100 bytes.
+        "cover_clear.png": png_rows(8, 8, 6, [
+            b"".join(bytes([(i * 67 + 3) % 256, (i * 29) % 256, 120, (i * 41) % 256])
+                     for i in range(8 * y, 8 * y + 8))
+            for y in range(8)
+        ]),
     }
     body = page(
         "Pictures",

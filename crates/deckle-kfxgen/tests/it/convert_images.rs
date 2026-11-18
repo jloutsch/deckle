@@ -153,9 +153,108 @@ fn picture_sets_match_every_model() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    // pictures_more's GIF, CMYK JPEG and oversize PNG, and the four transparent_pngs drew
-    // onto white, are the seven kfxgen made.
-    assert_eq!((as_in_the_book, made), (61, 7));
+    // pictures_more's GIF, CMYK JPEG and oversize PNG, and the 17 transparent_pngs drew onto
+    // white, are the 20 kfxgen made.
+    assert_eq!((as_in_the_book, made), (64, 20));
+}
+
+/// `transparent_pngs` (kfxgen 2c1e339): a palette PNG kfxgen drew onto white in its palette is
+/// kfxgen's byte for byte; one Qt drew onto white has kfxgen's colour type, bit depth, size and
+/// every pixel; the rest keep the book's bytes.
+#[test]
+fn transparent_pngs_are_drawn_onto_white_as_kfxgen_draws_them() {
+    let path = fixtures::kfxgen("sources/transparent_pngs.epub");
+    let book = read_book(&path).unwrap();
+    let model = load_model(&fixtures::kfxgen("models/transparent_pngs")).unwrap();
+    let args = dict(&model.args);
+    let ours = convert::images(&book, &path, &ConvertOptions::default()).unwrap();
+    let PyValue::Dict(want) = args["images"] else {
+        panic!("images is not a dict")
+    };
+    let mut pairs: Vec<(String, &[u8], &[u8])> = want
+        .iter()
+        .map(|(k, v)| {
+            let href = k.as_str().unwrap();
+            (
+                href.to_owned(),
+                &ours.images[href][..],
+                v.as_bytes().unwrap(),
+            )
+        })
+        .collect();
+    pairs.push((
+        "OEBPS/cover_clear.png".to_owned(),
+        ours.cover.as_deref().expect("a cover"),
+        args["cover_image"].as_bytes().unwrap(),
+    ));
+    let (mut kept, mut palettes, mut drawn) = (Vec::new(), Vec::new(), Vec::new());
+    let mut failures = Vec::new();
+    for (href, ours, want) in &pairs {
+        let raw = manifest_bytes(&path, href).unwrap();
+        let name = href.trim_start_matches("OEBPS/");
+        if *want == raw {
+            kept.push(name);
+            if ours != want {
+                failures.push(format!("{name}: not the book's bytes"));
+            }
+        } else if raw[25] == 3 {
+            palettes.push(name);
+            if ours != want {
+                failures.push(format!("{name}: not kfxgen's bytes"));
+            }
+        } else {
+            drawn.push(name);
+            let header = |b: &[u8]| (b[16..26].to_vec(), b.windows(4).any(|w| w == b"tRNS"));
+            if header(ours) != header(want) {
+                failures.push(format!(
+                    "{name}: size, depth, colour type, tRNS {:?} where kfxgen has {:?}",
+                    header(ours),
+                    header(want)
+                ));
+                continue;
+            }
+            let (o, w) = (
+                image::load_from_memory(ours).unwrap(),
+                image::load_from_memory(want).unwrap(),
+            );
+            if (o.color(), o.as_bytes()) != (w.color(), w.as_bytes()) {
+                let at = (o.as_bytes().iter().zip(w.as_bytes())).position(|(a, b)| a != b);
+                failures.push(format!("{name}: pixels differ, first at byte {at:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    kept.sort();
+    palettes.sort();
+    drawn.sort();
+    assert_eq!(
+        kept,
+        [
+            "opaque_rgba.png",
+            "palette_opaque.png",
+            "palette_plain.png",
+            "rgba16_near.png"
+        ]
+    );
+    assert_eq!(
+        palettes,
+        [
+            "palette.png",
+            "palette_bad_crc.png",
+            "palette_cut.png",
+            "palette_long.png",
+            "palette_tail.png"
+        ]
+    );
+    assert_eq!(drawn.len(), 13, "{drawn:?}");
+    // Its chunks parse but its data doesn't inflate: Qt fails, kfxgen warns and keeps it, then
+    // leaves it out as undecodable, as the port does.
+    assert!(!ours.images.contains_key("OEBPS/bad_zlib.png"));
+    assert!(
+        (ours.warnings.iter()).any(|w| w.contains("transparent picture kept as it is")),
+        "{:?}",
+        ours.warnings
+    );
 }
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
@@ -429,11 +528,8 @@ fn a_book_past_its_pixel_budget_is_refused_from_the_headers() {
         }
         other => panic!("{:?}", other.map(|i| i.images.len())),
     }
-    // Each of the 100 failed decodes reserves its 100 MB picture; the 101st is not decoded.
-    assert!(
-        allocated < 100 * 100_000_000 + (64 << 20),
-        "{allocated} bytes"
-    );
+    // Each is charged, then seen to hold too few bytes for its rows: none is allocated.
+    assert!(allocated < 64 << 20, "{allocated} bytes");
 }
 
 /// A GIF whose screen is `sw` × `sh` and whose one frame states `fw` × `fh`, after a global
@@ -547,6 +643,98 @@ fn a_picture_of_exactly_100_megapixels_is_not_refused() {
     assert!(got.images.is_empty());
 }
 
+#[test]
+fn a_transparent_png_claiming_100_megapixels_in_a_few_bytes_is_not_decoded() {
+    // Within the pixel limit, but its data could not hold a thousandth of the picture: Qt can't
+    // read it and leaves it out, and neither drawing onto white nor the check after it
+    // allocates the 400 MB it states.
+    let clear = [0, 0, 200, 0].into();
+    let rgba = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 8, clear));
+    let grey = DynamicImage::ImageLumaA8(image::GrayAlphaImage::from_pixel(8, 8, [9, 0].into()));
+    for (name, img) in [("rgba.png", rgba), ("grey.png", grey)] {
+        let mut png = encode(&img, ImageFormat::Png);
+        png[16..20].copy_from_slice(&10_000u32.to_be_bytes());
+        png[20..24].copy_from_slice(&10_000u32.to_be_bytes());
+        fix_png_crc(&mut png, 8);
+        assert!(png.len() < 200, "{}", png.len());
+        let dir = tempfile::tempdir().unwrap();
+        let path = book_of(dir.path(), None, &[(name, &png)]);
+        let book = read_book(&path).unwrap();
+        let (got, allocated) =
+            allocated_by(|| convert::images(&book, &path, &ConvertOptions::default()));
+        let got = got.unwrap();
+        assert!(got.images.is_empty(), "{name}");
+        assert!(got.warnings.iter().any(|w| w.contains(name)), "{name}");
+        assert!(allocated < 8 << 20, "{name}: {allocated} bytes");
+    }
+}
+
+#[test]
+fn a_transparent_png_cut_anywhere_is_never_a_panic() {
+    // A palette with a clear colour (drawn in its palette) and an RGBA picture (decoded): every
+    // cut, as one book, and every cut but the whole file left out or kept as it is.
+    let rgba = encode(
+        &DynamicImage::ImageRgba8(image::RgbaImage::from_fn(3, 2, |x, _| {
+            [200, 0, 0, (x * 100) as u8].into()
+        })),
+        ImageFormat::Png,
+    );
+    let mut palette = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, body) in [
+        (
+            &b"IHDR"[..],
+            &b"\x00\x00\x00\x02\x00\x00\x00\x01\x08\x03\x00\x00\x00"[..],
+        ),
+        (b"PLTE", &[200, 0, 0, 0, 0, 200]),
+        (b"tRNS", &[0]),
+        (
+            b"IDAT",
+            &[
+                0x78, 0xDA, 0x63, 0x60, 0x60, 0x04, 0x00, 0x00, 0x04, 0x00, 0x02,
+            ],
+        ),
+        (b"IEND", &[]),
+    ] {
+        palette.extend((body.len() as u32).to_be_bytes());
+        palette.extend(kind);
+        palette.extend(body);
+        let mut crc = flate2::Crc::new();
+        crc.update(kind);
+        crc.update(body);
+        palette.extend(crc.sum().to_be_bytes());
+    }
+    assert!(image::load_from_memory(&palette).is_ok());
+    let names: Vec<String> = (0..palette.len().max(rgba.len()))
+        .flat_map(|n| [format!("p{n:03}.png"), format!("r{n:03}.png")])
+        .collect();
+    let mut files: Vec<(&str, &[u8])> = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let (whole, n) = if i % 2 == 0 {
+            (&palette, i / 2)
+        } else {
+            (&rgba, i / 2)
+        };
+        if n < whole.len() {
+            files.push((name, &whole[..n]));
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = book_of(dir.path(), None, &files);
+    let got = images_of(&path, &ConvertOptions::default()).unwrap();
+    // A cut in IEND's CRC still reads, in `image` (Qt refuses it: `DIVERGENCES.md`).
+    for (name, cut) in files {
+        if let Some(out) = got.images.get(name) {
+            let whole = if name.starts_with('p') {
+                &palette
+            } else {
+                &rgba
+            };
+            assert!(cut.len() + 4 >= whole.len(), "{name}");
+            assert!(image::load_from_memory(out).is_ok(), "{name}");
+        }
+    }
+}
+
 /// The quantisation tables (`DQT` segments) of a JPEG, in order.
 fn jpeg_tables(b: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
@@ -585,6 +773,8 @@ fn a_picture_needing_more_than_512_mib_is_refused_before_decoding() {
     png[20..24].copy_from_slice(&9_000u32.to_be_bytes());
     png[24..26].copy_from_slice(&[16, 6]);
     fix_png_crc(&mut png, 8);
+    // Bytes enough to inflate to its rows, so its size alone refuses it.
+    png.resize(700_000, 0);
     let dir = tempfile::tempdir().unwrap();
     let path = book_of(dir.path(), None, &[("p.png", &png)]);
     let book = read_book(&path).unwrap();
@@ -637,6 +827,13 @@ fn embedded_originals_are_only_checked() {
     let got = images_of(&path, &opts).unwrap();
     assert_eq!(got.images.get("big.png"), Some(&big));
     assert!(!got.images.contains_key("cut.png"));
+    // Transparent PNGs are drawn onto white all the same (kfxgen 2c1e339); these are within
+    // both caps, so the pictures are those of an optimised book.
+    let path = fixtures::kfxgen("sources/transparent_pngs.epub");
+    let embedded = images_of(&path, &opts).unwrap();
+    let optimised = images_of(&path, &ConvertOptions::default()).unwrap();
+    assert_eq!(embedded.images, optimised.images);
+    assert_eq!(embedded.cover, optimised.cover);
 }
 
 #[test]
@@ -656,4 +853,152 @@ fn a_heavy_picture_is_re_encoded_at_its_size() {
     let out = &got.images["heavy.png"];
     assert_eq!(dims(out), (640, 640));
     assert!(out.len() < raw.len());
+}
+
+/// A PNG of `chunks`, each with its CRC.
+fn png_of(chunks: &[(&[u8], &[u8])]) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, body) in chunks {
+        png.extend((body.len() as u32).to_be_bytes());
+        png.extend(*kind);
+        png.extend(*body);
+        let mut crc = flate2::Crc::new();
+        crc.update(kind);
+        crc.update(body);
+        png.extend(crc.sum().to_be_bytes());
+    }
+    png
+}
+
+/// The zlib stream of `rows`, each after a filter byte of 0.
+fn idat(rows: &[&[u8]]) -> Vec<u8> {
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    for row in rows {
+        std::io::Write::write_all(&mut z, &[0]).unwrap();
+        std::io::Write::write_all(&mut z, row).unwrap();
+    }
+    z.finish().unwrap()
+}
+
+#[test]
+fn damaged_transparent_pngs_are_kept_drawn_or_left_out() {
+    let ihdr = |w: u32, depth: u8, kind: u8| {
+        let mut b = w.to_be_bytes().to_vec();
+        b.extend(1u32.to_be_bytes());
+        b.extend([depth, kind, 0, 0, 0]);
+        b
+    };
+    let (palette, rgba, rgb) = (ihdr(2, 8, 3), ihdr(2, 8, 6), ihdr(2, 8, 2));
+    let plte: &[u8] = &[200, 0, 0, 0, 0, 200];
+    let p_rows = idat(&[&[0, 1]]);
+    let a_rows = idat(&[&[0, 0, 200, 0, 9, 9, 9, 128]]);
+    let c_rows = idat(&[&[0, 160, 0, 0, 0, 200]]);
+    let mut bad_crc = png_of(&[(b"IHDR", &rgba), (b"IDAT", &a_rows), (b"IEND", b"")]);
+    let at = 8 + 25 + 8 + a_rows.len();
+    bad_crc[at] ^= 0xFF;
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        // An unknown critical chunk: libpng refuses it, `image` reads past it.
+        (
+            "critical_palette.png",
+            png_of(&[
+                (b"IHDR", &palette),
+                (b"PLTE", plte),
+                (b"tRNS", &[0]),
+                (b"ABCD", b"x"),
+                (b"IDAT", &p_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        (
+            "critical_rgba.png",
+            png_of(&[
+                (b"IHDR", &rgba),
+                (b"ABCD", b"x"),
+                (b"IDAT", &a_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        ("bad_crc_rgba.png", bad_crc),
+        // An empty IDAT before the real one.
+        (
+            "empty_idat_rgba.png",
+            png_of(&[
+                (b"IHDR", &rgba),
+                (b"IDAT", b""),
+                (b"IDAT", &a_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        // A tRNS of the wrong length on RGB, and one on RGBA, where none may stand.
+        (
+            "short_trns_rgb.png",
+            png_of(&[
+                (b"IHDR", &rgb),
+                (b"tRNS", &[0, 0, 0, 160]),
+                (b"IDAT", &c_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        (
+            "trns_rgba.png",
+            png_of(&[
+                (b"IHDR", &rgba),
+                (b"tRNS", &[0, 0]),
+                (b"IDAT", &a_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        // A palette picture with a tRNS and no PLTE.
+        (
+            "no_plte.png",
+            png_of(&[
+                (b"IHDR", &palette),
+                (b"tRNS", &[0]),
+                (b"IDAT", &p_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+        // IHDR not first: byte 25 is another chunk's.
+        (
+            "ihdr_second.png",
+            png_of(&[
+                (b"tEXt", b"k\0vvvvvvvvvvvv"),
+                (b"IHDR", &rgba),
+                (b"IDAT", &a_rows),
+                (b"IEND", b""),
+            ]),
+        ),
+    ];
+    let files: Vec<(&str, &[u8])> = cases.iter().map(|(n, b)| (*n, &b[..])).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = book_of(dir.path(), None, &files);
+    let got = images_of(&path, &ConvertOptions::default()).unwrap();
+    let outcome: Vec<(&str, &str)> = (files.iter())
+        .map(|&(name, raw)| {
+            let what = match got.images.get(name) {
+                None => "left out",
+                Some(out) if out == raw => "kept",
+                Some(_) => "drawn",
+            };
+            (name, what)
+        })
+        .collect();
+    // What libpng does with each, in Qt (worked out from its code, not run): it refuses an
+    // unknown critical chunk, a wrong CRC on a critical chunk, a palette with no PLTE and IHDR
+    // not first, so kfxgen leaves those out; it ignores a tRNS of the wrong length or on RGBA
+    // with a warning, so the RGB one has no transparent pixel and the RGBA one is drawn by its
+    // alpha.
+    assert_eq!(
+        outcome,
+        [
+            ("critical_palette.png", "left out"),
+            ("critical_rgba.png", "left out"),
+            ("bad_crc_rgba.png", "left out"),
+            ("empty_idat_rgba.png", "drawn"),
+            ("short_trns_rgb.png", "kept"),
+            ("trns_rgba.png", "drawn"),
+            ("no_plte.png", "left out"),
+            ("ihdr_second.png", "left out"),
+        ]
+    );
 }

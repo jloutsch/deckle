@@ -14,6 +14,23 @@
 <item id="i4" href="OEBPS/grey_alpha.png" media-type="image/png"/>
 <item id="i5" href="OEBPS/grey_trns.png" media-type="image/png"/>
 <item id="i6" href="OEBPS/opaque_rgba.png" media-type="image/png"/>
+<item id="i7" href="OEBPS/palette_plain.png" media-type="image/png"/>
+<item id="i8" href="OEBPS/palette_opaque.png" media-type="image/png"/>
+<item id="i9" href="OEBPS/palette_long.png" media-type="image/png"/>
+<item id="i10" href="OEBPS/palette_bad_crc.png" media-type="image/png"/>
+<item id="i11" href="OEBPS/palette_cut.png" media-type="image/png"/>
+<item id="i12" href="OEBPS/palette_tail.png" media-type="image/png"/>
+<item id="i13" href="OEBPS/rgba_ramp.png" media-type="image/png"/>
+<item id="i14" href="OEBPS/grey_ramp.png" media-type="image/png"/>
+<item id="i15" href="OEBPS/rgb_trns.png" media-type="image/png"/>
+<item id="i16" href="OEBPS/rgba16.png" media-type="image/png"/>
+<item id="i17" href="OEBPS/rgba16_near.png" media-type="image/png"/>
+<item id="i18" href="OEBPS/grey_alpha16.png" media-type="image/png"/>
+<item id="i19" href="OEBPS/interlaced.png" media-type="image/png"/>
+<item id="i20" href="OEBPS/bad_zlib.png" media-type="image/png"/>
+<item id="i21" href="OEBPS/apng.png" media-type="image/png"/>
+<item id="i22" href="OEBPS/rgba_halves.png" media-type="image/png"/>
+<item id="i23" href="OEBPS/cover_clear.png" media-type="image/png"/>
 </manifest>
 <spine toc="ncx"><itemref idref="i1"/></spine>
 

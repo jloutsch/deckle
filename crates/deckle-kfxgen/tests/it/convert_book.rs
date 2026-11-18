@@ -205,8 +205,9 @@ fn convert_matches_every_model() {
 
 /// For every source fixture, the generator makes kfxgen's KFX from `convert`'s model, byte
 /// for byte: as it is where every picture passes through, with kfxgen's pictures where kfxgen
-/// made some (`pictures_more`'s GIF, CMYK JPEG and oversize PNG). The three books the
-/// generator does not port yet are refused by name.
+/// made some (`pictures_more`'s GIF, CMYK JPEG and oversize PNG; `transparent_pngs`'s PNGs Qt
+/// drew onto white, whose pixels the port matches but not libpng's bytes, checked in
+/// `convert_images`). The three books the generator does not port yet are refused by name.
 #[test]
 fn convert_then_generate_matches_expected_kfx() {
     let mut failures = Vec::new();
@@ -225,8 +226,8 @@ fn convert_then_generate_matches_expected_kfx() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(swapped, ["pictures_more"]);
-    assert_eq!(identical, 61 - 1 - NOT_PORTED.len());
+    assert_eq!(swapped, ["pictures_more", "transparent_pngs"]);
+    assert_eq!(identical, 61 - 2 - NOT_PORTED.len());
 }
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
