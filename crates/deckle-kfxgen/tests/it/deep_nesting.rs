@@ -542,3 +542,37 @@ fn unwrapping_among_many_comments_is_charged() {
         "{got:?}"
     );
 }
+
+/// kfxgen's `own_look` reads a wrapper's border and fill outside its `try`, so a colour its
+/// `css_rgb` raises on would leave the file out. No book reaches it through Calibre: only a
+/// channel of more than 4,300 digits, nearly all leading zeros, raises there, and Calibre fails
+/// the whole conversion on such a channel (this one, 4,302 digits) and writes the zeros of a
+/// shorter one away (`rgb(0001, 0, 0)` reaches kfxgen as `rgb(1, 0, 0)`). The port reads it as
+/// `rgb(1, 0, 0)`: a fill, so the `<span>` is kept.
+#[test]
+fn a_fill_kfxgen_would_raise_on_is_read_as_calibre_passes_it() {
+    let (got, tree) = on_big_stack(|| {
+        let body = format!(
+            r#"<p>{}<span class="z">{}W{}</p>"#,
+            "<span>".repeat(149),
+            "<span>".repeat(80),
+            "</span>".repeat(230)
+        );
+        let css = format!(
+            ".z {{ background-color: rgb({}1, 0, 0) }}",
+            "0".repeat(4301)
+        );
+        let mut file = page(&body, &css);
+        let got = flatten_deep_nesting(&mut file, &TextBudget::new());
+        (got.map_err(|e| format!("{e:?}")), written(&file.dom))
+    });
+    assert_eq!(got, Ok(Some((232, 130))));
+    assert_eq!(
+        tree,
+        format!(
+            "<body><p>{}<span>W{}</p></body>",
+            "<span>".repeat(99),
+            "</span>".repeat(100)
+        )
+    );
+}
