@@ -53,8 +53,9 @@ One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
 - unreadable_values.epub (b6d1fa5): one file per value kfxgen ad38ec8 raised on or read as
   infinite, each in a place it is read (see unreadable_values()).
 - deep_nesting.epub (3641f3d): a file of 201 nested <div>s (one at 150 set centred and italic,
-  with an id a later file links to; one at 160 bordered) and one of 300 (calibre keeps about
-  256 levels).
+  with an id a later file links to; one at 160 bordered; at 100, beside the chain, wrappers
+  with a margin, a fill, display: none, words of their own, and a list) and one of 300
+  (calibre keeps about 256 levels).
 
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
@@ -847,7 +848,16 @@ def deep_nesting(out):
 
     def d201(n):
         # At 150 a wrapper set centred and italic, with an id (unwrapped: its look is lost,
-        # its id kept as an <a id>); at 160 one with a border (kept).
+        # its id kept as an <a id>); at 160 one with a border (kept). At 100, beside the
+        # chain, wrappers kept for a margin, a fill and display: none, for words of their
+        # own or their parent's, and a list's tags, which are not wrappers.
+        if n == 100:
+            return (
+                '<div><div class="mg"><div class="fill"><div class="gone">'
+                "<p>GONEWORD here.</p></div></div></div></div>"
+                "<div>LOOSEWORD<div><p>INWORD here.</p></div></div>"
+                "<ul><li><p>LISTWORD here.</p></li></ul><div>"
+            )
         if n == 150:
             return '<div id="d150" class="look">'
         if n == 160:
@@ -868,7 +878,8 @@ def deep_nesting(out):
         "Deep Nesting",
         [("d201", "Two oh one", deep), ("d300", "Three hundred", deeper), ("end", "End", end)],
         css=CSS + ".look { text-align: center; font-style: italic }\n"
-        ".boxed { border: 1px solid black }\n",
+        ".boxed { border: 1px solid black }\n"
+        ".mg { margin-left: 2em } .fill { background-color: #eeeeee } .gone { display: none }\n",
     )
 
 

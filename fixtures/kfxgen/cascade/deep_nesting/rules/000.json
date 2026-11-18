@@ -4,7 +4,10 @@
   [1, "p", {"margin-top": "0", "margin-right": "0", "margin-bottom": "0", "margin-left": "0", "text-indent": "1em"}, [], [1, 0, 0, 0, 1, 83]],
   [1, "h1", {"text-align": "center"}, [], [1, 0, 0, 0, 1, 84]],
   [1, ".look", {"text-align": "center", "font-style": "italic"}, [], [1, 0, 0, 1, 0, 85]],
-  [1, ".boxed", {"border-top-color": "black", "border-top-style": "solid", "border-top-width": "1px", "border-right-color": "black", "border-right-style": "solid", "border-right-width": "1px", "border-bottom-color": "black", "border-bottom-style": "solid", "border-bottom-width": "1px", "border-left-color": "black", "border-left-style": "solid", "border-left-width": "1px"}, [], [1, 0, 0, 1, 0, 86]]
+  [1, ".boxed", {"border-top-color": "black", "border-top-style": "solid", "border-top-width": "1px", "border-right-color": "black", "border-right-style": "solid", "border-right-width": "1px", "border-bottom-color": "black", "border-bottom-style": "solid", "border-bottom-width": "1px", "border-left-color": "black", "border-left-style": "solid", "border-left-width": "1px"}, [], [1, 0, 0, 1, 0, 86]],
+  [1, ".mg", {"margin-left": "2em"}, [], [1, 0, 0, 1, 0, 87]],
+  [1, ".fill", {"background-color": "#eee"}, [], [1, 0, 0, 1, 0, 88]],
+  [1, ".gone", {"display": "none"}, [], [1, 0, 0, 1, 0, 89]]
  ],
  "ua_rules": 180
 }
