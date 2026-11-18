@@ -363,16 +363,16 @@ fn divs_as_deep_as_a_book_may_nest_are_walked() {
     assert_eq!(got.blocks[0].get("text"), Some(&PyValue::Str("x".into())));
 }
 
-/// `levels` `<div>`s drawn inline, each in the one before, under the body, round the word "x"
-/// and `many` empty `<span>`s.
-fn nested_inline_divs(levels: usize, many: usize) -> deckle_kfxgen::book::File {
+/// `levels` `<div>`s drawn inline, each in the one before, under the body, round `word` and
+/// `many` empty `<span>`s.
+fn nested_inline_divs(levels: usize, word: &str, many: usize) -> deckle_kfxgen::book::File {
     let (mut dom, body) = empty_page();
     let mut n = body;
     for _ in 0..levels {
         n = dom.append_child(n, "div");
         dom.set_attr(n, "class", Some("w"));
     }
-    dom.set_text(n, "x");
+    dom.set_text(n, word);
     for _ in 0..many {
         dom.append_child(n, "span");
     }
@@ -403,7 +403,7 @@ fn spans_charge(file: &deckle_kfxgen::book::File) -> Result<usize, ItemError> {
 /// without recursion.
 #[test]
 fn divs_drawn_inline_as_deep_as_a_book_may_nest_join() {
-    let file = nested_inline_divs(deckle_limits::MAX_DEPTH - 3, 10);
+    let file = nested_inline_divs(deckle_limits::MAX_DEPTH - 3, "x", 10);
     let got = extract(&file).unwrap();
     assert_eq!(got.blocks.len(), 1);
     assert_eq!(got.blocks[0].get("text"), Some(&PyValue::Str("x".into())));
@@ -441,14 +441,59 @@ fn blocks_drawn_inline_are_spans_only_while_walked() {
 }
 
 /// Each `<div>` drawn inline looks through all that is below it for a block, as kfxgen does
-/// (nested ones look through the same elements once each), and again for `_is_spacer`: the
-/// port charges a unit for each element each time, before it looks.
+/// (nested ones look through the same elements once each), then for words (`_is_spacer`): the
+/// port charges a unit for each element each time, before it looks. With the word "x" at the
+/// start the spacer look stops at once; with no words it reads every element twice more.
 #[test]
 fn the_search_below_a_block_drawn_inline_is_charged() {
     let levels = deckle_limits::MAX_DEPTH - 3;
-    let more = spans_charge(&nested_inline_divs(levels, 400)).unwrap();
-    let fewer = spans_charge(&nested_inline_divs(levels, 200)).unwrap();
-    assert_eq!(more - fewer, levels * 400);
+    let more = |word| spans_charge(&nested_inline_divs(levels, word, 400)).unwrap();
+    let fewer = |word| spans_charge(&nested_inline_divs(levels, word, 200)).unwrap();
+    assert_eq!(more("x") - fewer("x"), levels * 200);
+    assert_eq!(more("") - fewer(""), levels * 600);
+}
+
+/// The spacer look reads no word: ten `<div>`s drawn inline round a 3.3 MB word charge what
+/// they charge round "x", and the page converts.
+#[test]
+fn a_long_word_in_blocks_drawn_inline_is_not_charged() {
+    let word = "w".repeat(3_300_000);
+    let long = nested_inline_divs(10, &word, 0);
+    assert_eq!(
+        spans_charge(&long).unwrap(),
+        spans_charge(&nested_inline_divs(10, "x", 0)).unwrap()
+    );
+    let got = extract(&long).unwrap();
+    assert_eq!(got.blocks.len(), 1);
+    assert_eq!(got.blocks[0].get("text"), Some(&PyValue::Str(word)));
+}
+
+/// kfxgen's `test_nested_inline_divs_join`: the inner `<div>` is a span before the outer one is
+/// looked through, so the outer one holds no block and all three join.
+#[test]
+fn nested_divs_drawn_inline_join() {
+    let blocks = before_spacing(
+        "<div class=\"w\"><div class=\"w\">a</div> b</div><div class=\"w\"> c</div>",
+        ".w { display: inline }",
+    );
+    let texts: Vec<_> = blocks.iter().map(|b| b.get("text").cloned()).collect();
+    assert_eq!(texts, [Some(PyValue::Str("a b c".into()))]);
+}
+
+/// Only a block drawn inline straight under the body walks the body's words as one run: one in
+/// a `<div>` leaves the spans after it to the walk of each child.
+#[test]
+fn a_block_drawn_inline_below_the_body_leaves_the_body_walk() {
+    let blocks = before_spacing(
+        "<div><div class=\"i\">a</div></div><span>b</span><span>c</span>",
+        ".i { display: inline }",
+    );
+    let texts: Vec<_> = blocks.iter().map(|b| b.get("text").cloned()).collect();
+    let want: Vec<_> = ["a", "b", "c"]
+        .iter()
+        .map(|t| Some(PyValue::Str((*t).into())))
+        .collect();
+    assert_eq!(texts, want);
 }
 
 /// Past the file's budget the search stops the file; 20,000 levels built by hand are refused
@@ -456,8 +501,8 @@ fn the_search_below_a_block_drawn_inline_is_charged() {
 #[test]
 fn the_search_below_blocks_drawn_inline_past_the_budget_is_refused() {
     for file in [
-        nested_inline_divs(deckle_limits::MAX_DEPTH - 3, 5_000),
-        nested_inline_divs(20_000, 0),
+        nested_inline_divs(deckle_limits::MAX_DEPTH - 3, "x", 5_000),
+        nested_inline_divs(20_000, "x", 0),
     ] {
         let got = spans_charge(&file);
         assert!(

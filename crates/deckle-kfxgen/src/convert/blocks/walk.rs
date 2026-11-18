@@ -436,8 +436,8 @@ fn styles_its_own_box(css: &Resolved, display: &str) -> Result<bool, ItemError> 
 ///
 /// Innermost first, as kfxgen (`reversed(list(body.iterdescendants()))`), so an inline `<div>`
 /// in another is a span by the time the outer one is looked through. Each element looked at
-/// below a candidate, and again for `_is_spacer` with its text, is charged to the file's text
-/// budget before it is looked at: nested candidates look through the same elements once each.
+/// below a candidate, and what `_is_spacer` then reads, is charged to the file's text budget
+/// before it is looked at: nested candidates look through the same elements once each.
 /// Whether an element below is drawn as a block is worked out once: its tag is settled before
 /// any candidate above it looks, so kfxgen's answer is the same each time it asks.
 pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, ItemError> {
@@ -464,10 +464,8 @@ pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, I
         {
             continue;
         }
-        let mut looked = TEXT_UNIT + dom.text(elem).len();
         for d in dom.subtree(elem).skip(1) {
             resolver.charge(TEXT_UNIT)?;
-            looked += TEXT_UNIT + dom.text(d).len() + dom.tail(d).len();
             // A `<br>` is a line break in the words whatever display it has.
             if dom.is_comment(d) || dom.tag(d) == "br" {
                 continue;
@@ -488,8 +486,7 @@ pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, I
                 continue 'candidates;
             }
         }
-        resolver.charge(looked)?;
-        if is_spacer(dom, elem) {
+        if is_spacer(dom, elem, |bytes| Ok(resolver.charge(bytes)?))? {
             continue;
         }
         dom.walk_as_span(elem, true);
@@ -788,7 +785,7 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
         // Only non-breaking spaces is a spacer, not a paragraph (#230, #244).
         if !has_words(&text) {
             self.pending_ids.extend(own);
-            if is_spacer(dom, elem) {
+            if is_spacer(dom, elem, |_| Ok(()))? {
                 self.spacer(elem)?;
             }
             return Ok(());
@@ -1657,32 +1654,50 @@ fn has_text(dom: &Dom, n: NodeId) -> bool {
     })
 }
 
-/// `_is_spacer(elem)`: only no-break spaces or a `<br>`, no picture.
-fn is_spacer(dom: &Dom, elem: NodeId) -> bool {
-    if has_text(dom, elem) {
-        // A no-break space is Python white space, so `replace` then `strip` is `strip`.
-        return false;
-    }
-    let mut nbsp = false;
-    let mut br = false;
-    for d in dom.subtree(elem) {
-        let texts: [&str; 2] = if d == elem {
+/// `_is_spacer(elem)`: only no-break spaces or a `<br>`, no picture. `charge` is handed what
+/// each look reads before it reads it: a [`TEXT_UNIT`] for each node, and the white space read
+/// before a word ends the first look (a node's words are not read).
+fn is_spacer(
+    dom: &Dom,
+    elem: NodeId,
+    mut charge: impl FnMut(usize) -> Result<(), ItemError>,
+) -> Result<bool, ItemError> {
+    // `"".join(elem.itertext())`: `elem`'s text, then each node's below (a comment's tail only).
+    let texts = |d: NodeId| -> [&str; 2] {
+        if d == elem {
             [dom.text(d), ""]
         } else if dom.is_comment(d) {
             [dom.tail(d), ""]
         } else {
             [dom.text(d), dom.tail(d)]
-        };
-        nbsp = nbsp || texts.iter().any(|t| t.contains('\u{a0}'));
+        }
+    };
+    // Any words: a no-break space is Python white space, so `replace` then `strip` is `strip`.
+    for d in dom.subtree(elem) {
+        charge(TEXT_UNIT)?;
+        for t in texts(d) {
+            let space = t.len() - t.trim_start_matches(py::is_space).len();
+            charge(space)?;
+            if space < t.len() {
+                return Ok(false);
+            }
+        }
+    }
+    let mut nbsp = false;
+    let mut br = false;
+    for d in dom.subtree(elem) {
+        let [text, tail] = texts(d);
+        charge(TEXT_UNIT + text.len() + tail.len())?;
+        nbsp = nbsp || text.contains('\u{a0}') || tail.contains('\u{a0}');
         if !dom.is_comment(d) {
             match dom.tag(d) {
-                "img" | "svg" => return false,
+                "img" | "svg" => return Ok(false),
                 "br" => br = true,
                 _ => {}
             }
         }
     }
-    nbsp || br
+    Ok(nbsp || br)
 }
 
 /// `_is_empty_anchor(elem)`: an `<a>` that only names a place.
