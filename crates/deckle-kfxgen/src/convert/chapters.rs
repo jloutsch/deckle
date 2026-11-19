@@ -333,6 +333,8 @@ fn items_within(
     (max_blocks, max_runs): (usize, usize),
 ) -> Result<(Vec<SpineItem>, Vec<TocEntry>), Error> {
     let mut runs = 0usize;
+    // Native table cells, each counted as a block.
+    let mut cells = 0usize;
     let budgets = TextBudget::for_book(book.files.len());
     // Percentages are measured against a 480pt page in a vertical book, 384pt otherwise.
     let _page = page_width(if is_vertical(book) {
@@ -364,7 +366,7 @@ fn items_within(
     // Files whose SVG pictures draw words, said once.
     let mut svg_text_files = 0;
     // The next file's first block id.
-    let mut next_id = 0;
+    let mut next_id = 0usize;
     for (i, &f) in spine.iter().enumerate() {
         crate::cancel::check_now()?;
         let budget = &budgets[f];
@@ -427,7 +429,7 @@ fn items_within(
             note_ids: &note_ids,
             link_targets: &link_targets,
             keep_nav_listings,
-            blocks_left: max_blocks.saturating_sub(next_id),
+            blocks_left: max_blocks.saturating_sub(next_id.saturating_add(cells)),
             max_blocks,
         };
         let walked = extract_blocks(&mut Walk::new(file, &resolver, serials), &extract)
@@ -451,7 +453,8 @@ fn items_within(
         );
         let first_id = next_id;
         next_id = shift_ids(&mut got.blocks, first_id);
-        if next_id > max_blocks {
+        cells = cells.saturating_add(got.blocks.iter().map(Block::cells).sum());
+        if next_id.saturating_add(cells) > max_blocks {
             return Err(too_many_blocks(max_blocks));
         }
         runs = runs.saturating_add(got.blocks.iter().map(Block::run_units).sum());
@@ -947,6 +950,42 @@ mod tests {
                 }
                 got => panic!("{got:?}"),
             }
+        }
+    }
+
+    /// A native table's cells count as blocks: 30 paragraphs, a table block and its 1,000
+    /// cells convert under a limit of 1,031 and are refused under 1,030.
+    #[test]
+    fn a_native_tables_cells_count_as_blocks() {
+        let table = format!(
+            "<table>{}</table>",
+            format!("<tr>{}</tr>", "<td>w</td>".repeat(20)).repeat(50)
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let mut book = book_of_paragraphs(dir.path(), &table);
+        let opf = CalibreOpf::new(&book).unwrap();
+        let opts = ConvertOptions::default();
+        let mut pass = |max_blocks: usize| {
+            items_within(
+                &mut book,
+                &opf,
+                &opts,
+                &mut Serials::default(),
+                false,
+                &mut Vec::new(),
+                (max_blocks, MAX_BOOK_RUNS),
+            )
+        };
+        let (items, _) = pass(1_031).unwrap();
+        let blocks = items.iter().flat_map(|i| &i.blocks);
+        assert_eq!(blocks.clone().count(), 31);
+        assert_eq!(blocks.map(Block::cells).sum::<usize>(), 1_000);
+        match pass(1_030) {
+            Err(Error::TooLarge { what }) => assert_eq!(
+                what,
+                "this book has more than 1030 paragraphs and other blocks"
+            ),
+            got => panic!("{got:?}"),
         }
     }
 

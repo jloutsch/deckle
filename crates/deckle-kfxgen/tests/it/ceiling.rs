@@ -332,6 +332,51 @@ fn italics_and_note_markers_at_the_run_limit() {
     converts_under_the_ceiling("italics and note markers at the run limit", &path);
 }
 
+/// Pages of tables of `columns` one-word cells a row, `cells` cells in all, 100,000 to a page.
+fn table_pages(cells: usize, columns: usize) -> Vec<Part> {
+    let row = format!("<tr>{}</tr>", "<td>w</td>".repeat(columns));
+    let per_file = 100_000;
+    (0..cells.div_ceil(per_file))
+        .map(|f| {
+            let k = per_file.min(cells - f * per_file);
+            let rows = row.repeat(k / columns);
+            Part::page(format!("f{f}.xhtml"), "", &format!("<table>{rows}</table>"))
+        })
+        .collect()
+}
+
+/// Native tables (20 columns) of one-word cells, each cell counted as a block, to the block
+/// limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn table_cells_at_the_block_limit() {
+    let cells = (MAX_BOOK_BLOCKS - SPARE_BLOCKS) / 20 * 20;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &table_pages(cells, 20));
+    converts_under_the_ceiling("table cells at the block limit", &path);
+}
+
+/// Native tables of 400,000 one-word cells, past the block limit, are refused.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn table_cells_past_the_block_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &table_pages(400_000, 20));
+    is_refused_under_the_ceiling("table cells past the block limit", &path);
+}
+
+/// Tables too wide to be native (100 columns), whose rows are blocks: 600,000 cells.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn wide_table_cells() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &table_pages(600_000, 100));
+    converts_under_the_ceiling("wide table cells", &path);
+}
+
 /// Anchors (empty elements with an id), each a key its block keeps, to the node limit: an
 /// anchor is 2 nodes (the element and its id), 100 to a paragraph.
 #[test]

@@ -829,7 +829,9 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   strings the port copies, makes the book. Smallest input: 20 files, each a link to an id of
   32,000 letters round 240 words in `<i>` (each word's run copies the target); 5 such files
   convert. The nine Gutenberg books charge at most 5,409 units in a pass.
-- A pass that makes more than 150,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`) is refused
+- A pass that makes more than 150,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`), each cell of
+  a native table counted as a block (the generator makes each like one; kfxgen's table is one
+  block), is refused
   inside the file that passes it, at the first element its walk enters past the limit, or at
   the next picture or line of text of an `<svg>` (`Error::TooLarge`, "this book has more than
   150000 paragraphs and other blocks"); kfxgen makes the book, however long it takes. The walk
@@ -837,7 +839,8 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   later is refused too, and so is one whose file past the limit kfxgen fails on further in:
   kfxgen leaves that file out ("Spine item N parse failed") and makes the book. Each block
   costs about 6 KB while the KFX is made. Input: an `<svg>` of 499,900 `<image>`s (refused at
-  698 MB in 9.5 s, release build); 149,900 `<p>x</p>` in 4 files convert. The nine Gutenberg
+  698 MB in 9.5 s, release build); 149,900 `<p>x</p>` in 4 files convert; 400,000 one-word
+  cells in tables of 20 columns are refused at 700 MB (149,900 convert). The nine Gutenberg
   books make at most 3,450 blocks.
 - A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
   entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when

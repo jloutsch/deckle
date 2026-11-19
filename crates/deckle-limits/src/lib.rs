@@ -183,7 +183,10 @@ pub const MAX_DOM_NODES: usize = 500_000;
 pub const MAX_BOOK_DOM_NODES: usize = 2_000_000;
 
 /// EPUB to KFX: the blocks (paragraphs, headings, pictures, tables and the like) the converter
-/// makes of all a book's files in one pass, refused inside the file that passes it. Each block
+/// makes of all a book's files in one pass, each cell of a native table counted as a block too
+/// (the generator makes each like one: 149,900 one-word cells peaked at 840 MB in 6.7 s, and
+/// 400,000 converted at 2.2 GB before they were counted), refused inside the file that passes
+/// it. Each block
 /// costs about 6 KB at the peak, most of it while the KFX is made: through `epub_to_kfx`,
 /// 149,900 one-word paragraphs in 4 files peaked at 872 MB in 9.6 s (814 MB of the process's
 /// footprint), the same with a span of their own margin each 874 MB in 11.7 s, and an SVG of

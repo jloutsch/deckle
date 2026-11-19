@@ -154,6 +154,31 @@ impl Block {
             .sum()
     }
 
+    /// The cells of the native tables the block holds, each made like a block by the
+    /// generator: the entries of every `cells` below it.
+    pub(in crate::convert) fn cells(&self) -> usize {
+        fn cells_in(v: &PyValue) -> usize {
+            match v {
+                PyValue::Dict(pairs) => (pairs.iter())
+                    .map(|(k, v)| match (k.as_str(), v) {
+                        (Some("cells"), PyValue::List(cells)) => {
+                            cells.len() + cells.iter().map(cells_in).sum::<usize>()
+                        }
+                        _ => cells_in(v),
+                    })
+                    .sum(),
+                PyValue::List(items) | PyValue::Tuple(items) => items.iter().map(cells_in).sum(),
+                _ => 0,
+            }
+        }
+        (self.fields.iter())
+            .map(|(_, v)| match v {
+                Field::Py(v) => cells_in(v),
+                Field::Blocks(blocks) => blocks.iter().map(Block::cells).sum(),
+            })
+            .sum()
+    }
+
     pub(in crate::convert) fn blocks(&self) -> Option<&[Block]> {
         self.fields.iter().find_map(|(k, v)| match v {
             Field::Blocks(b) if *k == "blocks" => Some(b.as_slice()),

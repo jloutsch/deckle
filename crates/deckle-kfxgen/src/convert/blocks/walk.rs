@@ -262,6 +262,8 @@ pub(super) struct Walker<'o, 'w, 'a, 's> {
     pub(super) has_targets: bool,
     pub(super) blocks: Vec<Block>,
     next_id: usize,
+    /// The native table cells made: each counts as a block against `blocks_left`.
+    pub(super) cells: usize,
     pub(super) pending_ids: Vec<String>,
     /// `rule_ids`: an `<hr>`'s own ids, which name the rule.
     pub(super) rule_ids: HashSet<String>,
@@ -490,6 +492,7 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
             has_targets: opts.has_targets(),
             blocks: Vec::new(),
             next_id: 0,
+            cells: 0,
             pending_ids: Vec::new(),
             rule_ids: HashSet::new(),
             listing_ids: HashSet::new(),
@@ -530,10 +533,11 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
         Block { id, fields }
     }
 
-    /// [`too_many_blocks`] once this file has made more blocks than its pass has left: checked
-    /// at each element the walk enters, and before each block one element makes many of.
+    /// [`too_many_blocks`] once this file has made more blocks, a native table's cells counted
+    /// as blocks, than its pass has left: checked at each element the walk enters, and before
+    /// each block one element makes many of.
     fn check_blocks_left(&self) -> Result<(), ItemError> {
-        if self.next_id > self.opts.blocks_left {
+        if self.next_id.saturating_add(self.cells) > self.opts.blocks_left {
             return Err(ItemError::Error(too_many_blocks(self.opts.max_blocks)));
         }
         Ok(())

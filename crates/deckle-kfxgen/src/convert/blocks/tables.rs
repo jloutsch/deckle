@@ -1510,6 +1510,7 @@ impl Walker<'_, '_, '_, '_> {
         built.push((s("width_set"), PyValue::Bool(width.is_some())));
         if let Some(row) = &mut job.row {
             row.row.cells.push(built);
+            self.cells += 1;
         }
         Ok(())
     }
