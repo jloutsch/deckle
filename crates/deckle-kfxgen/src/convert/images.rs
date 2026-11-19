@@ -228,7 +228,7 @@ impl Pictures {
         if self.kept > MAX_BOOK_IMAGE_BYTES {
             return Err(Error::TooLarge {
                 what: format!(
-                    "{href}: this book's pictures come to more than {} MB together",
+                    "{href}: this book's pictures come to more than {} MiB together",
                     MAX_BOOK_IMAGE_BYTES / (1024 * 1024)
                 ),
             });

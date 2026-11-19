@@ -102,7 +102,9 @@ pub fn peak_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
 }
 
 /// `f()`, and the most bytes all the process's threads held at once while it ran, above what
-/// they held before: live heap bytes (allocated less freed), not resident memory. Other tests
+/// they held before: live heap bytes (allocated less freed), not resident memory. A `realloc`
+/// counts as its change of size, so a vector that moves as it grows or shrinks, holding the
+/// old and the new at once for an instant, can briefly hold more than this says. Other tests
 /// running at the same time are counted too, so a test that bounds this runs alone
 /// (`--test-threads=1`).
 pub fn process_peak_by<T>(f: impl FnOnce() -> T) -> (T, u64) {

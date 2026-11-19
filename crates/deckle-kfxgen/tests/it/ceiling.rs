@@ -580,6 +580,30 @@ fn anchors_at_the_node_limit() {
     converts_under_the_ceiling("anchors at the node limit", &path);
 }
 
+/// Plain paragraphs read as HTML to the node limit, 240,000 to a page: refused by the block
+/// limit in the walk, after the book is read and styled.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn html_paragraphs_at_the_node_limit() {
+    let total = nodes_to_fill();
+    let per_file = 240_000;
+    let parts: Vec<Part> = (0..total.div_ceil(per_file))
+        .map(|f| {
+            let body = "<p>w</p>".repeat(per_file.min(total - f * per_file));
+            Part::spine_doc(
+                format!("f{f}.xhtml"),
+                format!(
+                    "<html><head><title>T</title></head><body><p class=a>x</p>{body}</body></html>"
+                ),
+            )
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    is_refused_under_the_ceiling("HTML paragraphs at the node limit", &path);
+}
+
 /// Vertical pages of hidden paragraphs to the node limit: each element gets the marks a
 /// vertical page's elements are given (gate 7), and none is a block.
 #[test]
@@ -804,8 +828,8 @@ fn a_picture_at_the_decode_limit() {
     converts_under_the_ceiling("a picture at the decode limit", &path);
 }
 
-/// The book's font limit, 256 MiB (`src/convert/font_table.rs`).
-const MAX_BOOK_FONT_BYTES: usize = 256 << 20;
+/// The book's font limit.
+const MAX_BOOK_FONT_BYTES: usize = deckle_kfxgen::convert::MAX_BOOK_FONT_BYTES as usize;
 
 /// Five TrueType fonts of 50 MiB, the most a font may be, within the book's font limit.
 #[test]
@@ -834,8 +858,8 @@ fn fonts_at_the_book_font_limit() {
 }
 
 /// The most a book built to sit at every limit at once may hold: it is not held under
-/// [`CEILING`], as a book at one limit is. 2,870 MB measured (26.1 s; 4.2 GB of the process's
-/// footprint).
+/// [`CEILING`], as a book at one limit is. 2,814 MB measured (31.7 s; 4.1 GB of the process's
+/// footprint, 3.8 GB resident).
 const AT_ONCE: u64 = 3_100_000_000;
 
 /// The share of `total` the `f`th of `files` takes.

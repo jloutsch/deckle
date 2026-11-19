@@ -1400,7 +1400,7 @@ fn a_book_whose_pictures_pass_the_byte_limit_together_is_refused() {
         Err(Error::TooLarge { what }) => assert_eq!(
             what,
             format!(
-                "{}: this book's pictures come to more than {} MB together",
+                "{}: this book's pictures come to more than {} MiB together",
                 names[n],
                 deckle_limits::MAX_BOOK_IMAGE_BYTES >> 20
             )

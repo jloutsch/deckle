@@ -1081,7 +1081,7 @@ crate.
   10,000 × 10,000) took 29 s in a release build for RGB JPEGs and 9.5 s for grey PNGs.
 - The pictures a book keeps, as they go into the KFX (its cover too), may come to 256 MiB
   together (`deckle_limits::MAX_BOOK_IMAGE_BYTES`); the picture that passes it refuses the
-  book (`Error::TooLarge`, "<href>: this book's pictures come to more than 256 MB together").
+  book (`Error::TooLarge`, "<href>: this book's pictures come to more than 256 MiB together").
   kfxgen has no such limit. Smallest input: 257 JPEGs of 1 MiB (one pixel each, padded with
   comments, so kept as they are; the 257th is refused). The nine Gutenberg books keep at most
   26 MB (pg86).

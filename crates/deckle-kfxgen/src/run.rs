@@ -102,8 +102,6 @@ pub fn epub_to_kfx(epub: &Path, opts: &ConvertOptions) -> Result<Native, Failure
         ..*opts
     };
     let limit = limit();
-    #[cfg(test)]
-    let limit = tests::DEADLINE.with(std::cell::Cell::get).unwrap_or(limit);
     let thread = std::thread::Builder::new()
         .name("deckle-kfxgen".to_owned())
         .stack_size(STACK)
@@ -117,8 +115,13 @@ pub fn epub_to_kfx(epub: &Path, opts: &ConvertOptions) -> Result<Native, Failure
     }
 }
 
-/// The time one conversion may take.
+/// The time one conversion may take: in tests, the deadline the calling thread set
+/// (`tests::DEADLINE`), if any.
 pub(crate) fn limit() -> Duration {
+    #[cfg(test)]
+    if let Some(deadline) = tests::DEADLINE.with(std::cell::Cell::get) {
+        return deadline;
+    }
     Duration::from_secs(MAX_CONVERT_SECONDS)
 }
 
@@ -194,13 +197,24 @@ fn bound(s: String) -> String {
     clean(&format!("{}…{}", &s[..at(half)], &s[at(n - half)..])).into_owned()
 }
 
-/// `s` on one line, as it reads: a line break or tab a space, any other control character
-/// (ESC among them, which a terminal runs) and each bidi control (which turns the text round
-/// it) U+FFFD.
-fn clean(s: &str) -> Cow<'_, str> {
+/// `s` on one line, as it reads: a line break or tab a space, and the line and paragraph
+/// separators; any other control character (ESC among them, which a terminal runs), each bidi
+/// control (which turns the text round it) and each invisible format character (zero-width
+/// characters, the soft hyphen, the byte-order mark, word joiners, tag characters) U+FFFD.
+pub(crate) fn clean(s: &str) -> Cow<'_, str> {
     let harmful = |c: char| {
         c.is_control()
-            || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{2028}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2064}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+                    | '\u{E0000}'..='\u{E007F}'
+            )
     };
     if !s.chars().any(harmful) {
         return Cow::Borrowed(s);
@@ -208,7 +222,7 @@ fn clean(s: &str) -> Cow<'_, str> {
     Cow::Owned(
         s.chars()
             .map(|c| match c {
-                '\n' | '\r' | '\t' => ' ',
+                '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => ' ',
                 c if harmful(c) => '\u{FFFD}',
                 c => c,
             })
@@ -423,7 +437,8 @@ mod tests {
         assert_eq!(got[got.len() - 1], "  and 5 more warnings");
     }
 
-    /// Line breaks and tabs become spaces; other control characters and bidi controls U+FFFD.
+    /// Line breaks, tabs and line and paragraph separators become spaces; other control
+    /// characters, bidi controls and invisible format characters U+FFFD.
     #[test]
     fn control_and_bidi_characters_are_made_harmless() {
         assert_eq!(clean("a\nb\r\tc"), "a b  c");
@@ -433,5 +448,18 @@ mod tests {
             "a\u{FFFD}b\u{FFFD}\u{FFFD}"
         );
         assert!(matches!(clean("plain «é»"), Cow::Borrowed(_)));
+        assert_eq!(clean("a\u{2028}b\u{2029}c"), "a b c");
+        for c in [
+            '\u{00AD}',
+            '\u{200B}',
+            '\u{200D}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{FEFF}',
+            '\u{E0001}',
+            '\u{E007F}',
+        ] {
+            assert_eq!(clean(&format!("a{c}b")), "a\u{FFFD}b", "{:?}", c);
+        }
     }
 }

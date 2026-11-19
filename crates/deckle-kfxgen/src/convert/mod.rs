@@ -41,7 +41,7 @@ pub use blocks::{
 };
 pub use chapters::{Chapter, SpineItem, spine_items, split_by_writing_mode};
 pub use contents_page::{listing_without_contents, replace_title_page};
-pub use font_table::{font_table, parse_style, parse_weight};
+pub use font_table::{MAX_BOOK_FONT_BYTES, font_table, parse_style, parse_weight};
 pub use href::{
     external_target, is_unsafe, key_doc, normalize, resolve_doc_path, resolve_link_target, unquote,
 };
@@ -197,10 +197,15 @@ const KEPT: usize = MAX_WARNINGS - 1;
 
 /// Puts kfxgen's warning `w` in `warnings` while it holds fewer than [`KEPT`]; past that only
 /// counts it, in a last line ("and N more warnings"), so `warnings` holds at most
-/// [`MAX_WARNINGS`] lines. A title or name the book gives goes in `w` through [`cut`].
+/// [`MAX_WARNINGS`] lines. A title or name the book gives goes in `w` through [`cut`]; each
+/// warning is kept on one line, with no control, bidi or invisible format character
+/// (`run::clean`).
 pub(crate) fn warn(warnings: &mut Vec<String>, w: String) {
     if warnings.len() < KEPT {
-        warnings.push(w);
+        warnings.push(match crate::run::clean(&w) {
+            std::borrow::Cow::Borrowed(_) => w,
+            std::borrow::Cow::Owned(cleaned) => cleaned,
+        });
     } else {
         count_more(warnings, 1);
     }

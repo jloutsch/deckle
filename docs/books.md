@@ -76,27 +76,29 @@ styles.
 A file past one of these limits is refused, with an error that names the limit, before it
 takes more memory than the limit allows. Real books are far inside them. EPUB to KFX also stops
 a book that takes longer than its time limit: a book built to come near the other limits can
-take a minute or more. In EPUB to KFX a book at any one limit peaks under 1 GB of memory; a
-book built to sit at every limit at once can reach about 2.9 GB.
+take a minute or more. In EPUB to KFX a book at any one limit peaks under 1 GB of the
+converter's working memory (its live heap); the app's own use, which the system reports, can be
+about twice that (up to 2.1 GB measured). A book built to sit at every limit at once can reach
+about 2.8 GB of working memory (about 4.1 GB of the app's).
 
 | What | Limit |
 |---|---|
 | EPUB, KPF, CBZ: one file inside the archive, unpacked | 256 MB |
 | EPUB, KPF: the whole archive, unpacked | 1 GB |
 | Text produced by a file's own entities | 16 MB |
-| EPUB to KFX: one document or XML file in the book (a chapter, the contents, the OPF, an XML item), before it is read | 16 MB |
-| EPUB to KFX: all the documents and XML files a book reads, together, as their text comes to once read (at the limit: about 900 MB and 4 seconds) | 64 MB per book |
+| EPUB to KFX: one document or XML file in the book (a chapter, the contents, the OPF, an XML item), before it is read | 16 MiB |
+| EPUB to KFX: all the documents and XML files a book reads, together, as their text comes to once read (at the limit: about 900 MB and 4 seconds) | 64 MiB per book |
 | EPUB to KFX: attributes in one tag, read as XML | 256 |
 | EPUB to KFX: elements and runs of text in one book file (read as HTML, attributes count too) | 500,000 |
-| EPUB to KFX: elements and attributes in all of a book's files together (every file is held until the book is styled; about 1.1 GB at the limit) | 2 million per book |
+| EPUB to KFX: elements and attributes in all of a book's files together (every file is held until the book is styled; at the limit about 970 MB of working memory, up to 2.1 GB of the app's) | 2 million per book |
 | EPUB to KFX: text and styles copied or read while converting one book file (a table of about 125,000 one-word cells or 166,000 cells of any size, a paragraph of about a million characters inside 32 nested boxes, many note links in a file with a very long name), and in all of a book's files together | 32,000,000 bytes per file, 128,000,000 per book |
 | EPUB to KFX: styled parts and notes in all of a book's paragraphs together: a word in italics or a link counts once, a note marker (whose note becomes a pop-up) three times, and each place the links lead to once more (at the limit: about 910 MB and 7 seconds) | 250,000 per book |
 | EPUB to KFX: different styles of text and paragraphs in a book (each different mix of font, size, colour, margins and the like counts once; at the limit: about 950 MB and 8 seconds) | 10,000 per book |
 | EPUB to KFX: paragraphs and other blocks in all of a book's files, each cell of a table laid out as a Kindle table counting as one (at the limit: about 870 MB and 10 seconds) | 150,000 per book |
 | EPUB to KFX: a picture (a JPEG needs more memory to decode: about 48.8 megapixels, 59.7 if grey; a 16-bit colour PNG about 48.8, 59.7 with no alpha), and all of a book's pictures together | 100 megapixels each, 10 gigapixels per book |
-| EPUB to KFX: the pictures a book keeps, together, as they go into the KFX (after any resizing) | 256 MB per book |
+| EPUB to KFX: the pictures a book keeps, together, as they go into the KFX (after any resizing) | 256 MiB per book |
 | EPUB to KFX: an embedded font (a larger one is left out of the book) and all of a book's fonts together | 50 MiB each, 256 MiB per book |
-| EPUB to KFX: titles and links copied again: by a rebuilt contents page beside its headings, for contents entries on one spot, for pages that keep a contents listing, for a chapter cut where the writing mode changes | 16 MB each |
+| EPUB to KFX: titles and links copied again: by a rebuilt contents page beside its headings, for contents entries on one spot, for pages that keep a contents listing, for a chapter cut where the writing mode changes | 16 MiB each |
 | EPUB to KFX: contents entries, and boxes (bordered or filled blocks), nested inside one another | 32 levels |
 | EPUB to KFX: a numbered list's numbers | below 2^63 (9,223,372,036,854,775,808) |
 | EPUB to KFX: warnings kept for one book (past this, the last line says how many more), and the characters of a title, file name or link copied into a warning (a longer one is cut, ending "…") | 1,000 per book, 200 characters |

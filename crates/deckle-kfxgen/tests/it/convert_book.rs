@@ -1022,6 +1022,31 @@ fn runs_past_the_book_limit_are_refused() {
     assert_eq!(refusal(&path), TOO_MANY_RUNS);
 }
 
+/// A warning made from what the book names is kept on one line, without bidi controls: an NCX
+/// entry naming a missing anchor of a line separator and two bidi controls.
+#[test]
+fn a_warning_holds_no_bidi_control_or_line_separator() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let files = [("a.xhtml".to_owned(), "<p>Text.</p>".to_owned())];
+    let points = [
+        ("A".to_owned(), "a.xhtml".to_owned()),
+        (
+            "B".to_owned(),
+            "a.xhtml#m\u{202e}\u{2067}\u{2028}x".to_owned(),
+        ),
+    ];
+    book_of(&path, &files, &points);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    let anchor = (got.warnings.iter())
+        .find(|w| w.contains("TOC anchor"))
+        .unwrap_or_else(|| panic!("{:?}", got.warnings));
+    assert!(
+        !anchor.contains(['\u{202e}', '\u{2067}', '\u{2028}', '\n']),
+        "{anchor:?}"
+    );
+}
+
 /// The refusal of a book past `MAX_BOOK_RUNS`.
 const TOO_MANY_RUNS: &str =
     "this book has more styled parts and notes than the built-in converter takes";

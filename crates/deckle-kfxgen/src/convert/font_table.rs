@@ -43,7 +43,7 @@ const KFXGEN_MAX_FONT_BYTES: usize = 50 * 1024 * 1024;
 /// The most bytes the book's fonts may come to together (a WOFF's declared tables, a
 /// TTF/OTF's file), against a book of many fonts each just under [`KFXGEN_MAX_FONT_BYTES`];
 /// past it the book is refused. kfxgen has no such bound.
-const MAX_BOOK_FONT_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_BOOK_FONT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// `parse_weight`: a CSS font-weight as a number, 400 for none or one `int()` can't read.
 /// Past an i64 it is `i64::MAX` or `i64::MIN` (`py::py_int`); Python's int has no bound.

@@ -175,10 +175,12 @@ pub const MAX_DOM_NODES: usize = 500_000;
 
 /// EPUB to KFX: the elements and attributes of all a book's files together, counted for every
 /// document read for its links and again for the trees held until the book is styled. The
-/// nine Gutenberg books hold at most 7,718 (pg76). A book of 2 million paragraphs, under the
-/// limit, peaked at 1.11 GB styled (2.2 s, release build). Through `epub_to_kfx`, 1,960,000
-/// hidden paragraphs on vertical pages, each given the marks of a vertical page, peaked at 970 MB in 16.7 s, and 980,000 anchors at 600 MB in 9.6 s (live heap, release
-/// build); [`MAX_BOOK_BLOCKS`] and [`MAX_BOOK_RUNS`] bound the nodes that become blocks and
+/// nine Gutenberg books hold at most 7,718 (pg76). Through `epub_to_kfx` (live heap, release
+/// build): 1,960,000 hidden paragraphs on vertical pages, each given the marks of a vertical
+/// page, peaked at 970 MB in 18.1 s (1.17 GB of the process's footprint); 1,960,000 plain
+/// paragraphs read as HTML are refused by [`MAX_BOOK_BLOCKS`] at 962 MB in 14.3 s, the
+/// largest footprint of any book at one limit (2.14 GB); 980,000 anchors peaked at 600 MB in
+/// 10.2 s. [`MAX_BOOK_BLOCKS`] and [`MAX_BOOK_RUNS`] bound the nodes that become blocks and
 /// runs.
 pub const MAX_BOOK_DOM_NODES: usize = 2_000_000;
 
