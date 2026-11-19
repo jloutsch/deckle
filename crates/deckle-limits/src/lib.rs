@@ -53,6 +53,13 @@ pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
 /// about 1.5 minutes. Real books stay far under: 500 comic pages at 4 megapixels are 2
 /// gigapixels, 300 camera photos at 24 megapixels 7.2.
 pub const MAX_BOOK_IMAGE_PIXELS: u64 = 10_000_000_000;
+/// EPUB → KFX (deckle-kfxgen): the bytes of the pictures one book keeps, together, as they go
+/// into the KFX (after any resizing or re-encoding), its cover's too. They are held to the end
+/// and copied once into the KFX, about twice their size at the peak: 258 pictures of 1 MB
+/// kept as they are peaked at 540 MB in 0.6 s (live heap, release build). Without it only the
+/// archive bounded them: 1 GiB of pictures took 2.2 GB. Real books stay far under: the nine
+/// Gutenberg books keep at most 26 MB (pg86), a long illustrated omnibus perhaps 50 MB.
+pub const MAX_BOOK_IMAGE_BYTES: u64 = 256 * MB;
 /// PDF: a rendered page, width × height in pixels. A page over it renders at a scale that fits.
 pub const MAX_PDF_RENDER_PIXELS: u64 = 100_000_000;
 /// PDF: page width or height in points, the PDF specification's own maximum.

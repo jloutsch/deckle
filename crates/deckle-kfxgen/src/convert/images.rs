@@ -30,7 +30,8 @@
 //! header states is left out before it is decoded; its compressed iCCP, zTXt and iTXt chunks are
 //! taken out of the copy that is decoded ([`png_for_decoding`]). A picture that does not decode
 //! is left out with a warning, as kfxgen leaves out one Qt can't read. Pictures are read,
-//! converted and dropped one at a time; only the results are kept.
+//! converted and dropped one at a time; only the results are kept, and they are counted against
+//! [`MAX_BOOK_IMAGE_BYTES`] together.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -38,7 +39,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use deckle_kfx::epub_zip::{EpubReader, InspectError};
-use deckle_limits::{MAX_BOOK_IMAGE_PIXELS, MAX_IMAGE_PIXELS};
+use deckle_limits::{MAX_BOOK_IMAGE_BYTES, MAX_BOOK_IMAGE_PIXELS, MAX_IMAGE_PIXELS};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, ImageError, ImageFormat, ImageReader, Limits};
@@ -87,12 +88,14 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
         zip,
         embed_original: opts.embed_original_images,
         pixels: 0,
+        kept: 0,
         warnings: Vec::new(),
     };
     let cover = p.cover_image(&book.oeb)?;
     let cover_result = match &cover {
         Some((data, href)) => {
             let out = p.finish(data.clone(), href)?;
+            p.keep(&out, href)?;
             if out.is_none() {
                 p.warn(format!(
                     "  Skipping the cover {:?}: it can't be decoded",
@@ -137,6 +140,7 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
             Some((raw, _)) if *raw == data => cover_result.clone(),
             _ => p.finish(data, href)?,
         };
+        p.keep(&out, href)?;
         match out {
             Some(out) => {
                 images.insert(href.clone(), out);
@@ -206,12 +210,30 @@ struct Pictures {
     embed_original: bool,
     /// The pixels decoded so far, against [`MAX_BOOK_IMAGE_PIXELS`].
     pixels: u64,
+    /// The bytes of the pictures kept so far, against [`MAX_BOOK_IMAGE_BYTES`].
+    kept: u64,
     warnings: Vec<String>,
 }
 
 impl Pictures {
     fn warn(&mut self, w: String) {
         warn(&mut self.warnings, w);
+    }
+
+    /// Counts the picture `out` kept for `href` against [`MAX_BOOK_IMAGE_BYTES`]: the model
+    /// holds it, and the KFX a copy.
+    fn keep(&mut self, out: &Option<Vec<u8>>, href: &str) -> Result<(), Error> {
+        let len = out.as_ref().map_or(0, Vec::len) as u64;
+        self.kept = self.kept.saturating_add(len);
+        if self.kept > MAX_BOOK_IMAGE_BYTES {
+            return Err(Error::TooLarge {
+                what: format!(
+                    "{href}: this book's pictures come to more than {} MB together",
+                    MAX_BOOK_IMAGE_BYTES / (1024 * 1024)
+                ),
+            });
+        }
+        Ok(())
     }
 
     /// `item.data` when Calibre gives it as bytes and it has some: the archive file the

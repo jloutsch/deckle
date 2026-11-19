@@ -1349,3 +1349,62 @@ fn a_gif_becomes_an_rgb_png_drawn_onto_white() {
     assert_eq!(out.as_bytes(), [255, 255, 255, 200, 0, 0]);
     assert_eq!(got.images["opaque.gif"][25], 2);
 }
+
+/// A JPEG of one white pixel padded with comments to exactly `len` bytes.
+fn padded_jpeg(len: usize) -> Vec<u8> {
+    let mut one = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::jpeg::JpegEncoder::new(&mut one),
+        &[255, 255, 255],
+        1,
+        1,
+        image::ExtendedColorType::Rgb8,
+    )
+    .unwrap();
+    let mut out = one[..2].to_vec();
+    let mut left = len - one.len();
+    while left > 0 {
+        // A comment segment is 4 bytes and at most 65,533 of text; never leave 1 to 3 over.
+        let n = (left - 4).min(65_533);
+        let n = if left - 4 - n > 0 && left - 4 - n < 4 {
+            n - 4
+        } else {
+            n
+        };
+        out.extend([0xFF, 0xFE]);
+        out.extend(u16::try_from(n + 2).unwrap().to_be_bytes());
+        out.resize(out.len() + n, b'x');
+        left -= n + 4;
+    }
+    out.extend(&one[2..]);
+    assert_eq!(out.len(), len);
+    out
+}
+
+/// The pictures a book keeps count together against `MAX_BOOK_IMAGE_BYTES`: pictures of 1 MiB
+/// (kept as they are) to the limit are kept, one more is refused, named.
+#[test]
+fn a_book_whose_pictures_pass_the_byte_limit_together_is_refused() {
+    let jpeg = padded_jpeg(1 << 20);
+    let n = usize::try_from(deckle_limits::MAX_BOOK_IMAGE_BYTES).unwrap() >> 20;
+    let names: Vec<String> = (0..=n).map(|i| format!("p{i:03}.jpg")).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<(&str, &[u8])> = names[..n].iter().map(|h| (h.as_str(), &jpeg[..])).collect();
+    let path = book_of(dir.path(), None, &files);
+    let got = images_of(&path, &ConvertOptions::default()).unwrap();
+    assert_eq!(got.images.len(), n);
+    drop(got);
+    let files: Vec<(&str, &[u8])> = names.iter().map(|h| (h.as_str(), &jpeg[..])).collect();
+    let path = book_of(dir.path(), None, &files);
+    match images_of(&path, &ConvertOptions::default()) {
+        Err(Error::TooLarge { what }) => assert_eq!(
+            what,
+            format!(
+                "{}: this book's pictures come to more than {} MB together",
+                names[n],
+                deckle_limits::MAX_BOOK_IMAGE_BYTES >> 20
+            )
+        ),
+        other => panic!("{:?}", other.map(|i| i.images.len())),
+    }
+}

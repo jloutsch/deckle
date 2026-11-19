@@ -1053,6 +1053,12 @@ crate.
   (`Error::TooLarge`). kfxgen has no such limit. Smallest input: 101 pictures whose headers
   each say 10,000 × 10,000 (the 101st is refused). A book just under it (100 pictures of
   10,000 × 10,000) took 29 s in a release build for RGB JPEGs and 9.5 s for grey PNGs.
+- The pictures a book keeps, as they go into the KFX (its cover too), may come to 256 MiB
+  together (`deckle_limits::MAX_BOOK_IMAGE_BYTES`); the picture that passes it refuses the
+  book (`Error::TooLarge`, "<href>: this book's pictures come to more than 256 MB together").
+  kfxgen has no such limit. Smallest input: 257 JPEGs of 1 MiB (one pixel each, padded with
+  comments, so kept as they are; the 257th is refused). The nine Gutenberg books keep at most
+  26 MB (pg86).
 - An SVG file of the manifest, and an `<svg>` drawn only with shapes in a spine page (not in
   another `<svg>`, in a page that is not itself an SVG), refuse the book (`Error::Unsupported`,
   "SVG pictures"), even where no text shows it. kfxgen draws them with Qt.
