@@ -174,19 +174,30 @@ fn read(body: &str, css: &str, deadline: Option<Duration>) -> Outcome {
     run(deadline, || read_book(&path), book_timed_out)
 }
 
-/// 30 MB of paragraphs read as HTML (a bare `&` makes it not XML).
-fn html_of_30_mb(deadline: Option<Duration>) -> Outcome {
+/// Bytes of a page just under [`deckle_limits::MAX_CONTENT_FILE_BYTES`].
+fn just_under_the_file_limit() -> usize {
+    usize::try_from(deckle_limits::MAX_CONTENT_FILE_BYTES).unwrap() - (1 << 20)
+}
+
+/// Paragraphs read as HTML (a bare `&` makes it not XML), just under the file limit.
+fn html_at_the_file_limit(deadline: Option<Duration>) -> Outcome {
     let p = format!("<p>{}</p>", "word ".repeat(200));
-    let body = format!("<p>a & b</p>{}", p.repeat(30_000_000 / p.len()));
+    let body = format!(
+        "<p>a & b</p>{}",
+        p.repeat(just_under_the_file_limit() / p.len())
+    );
     read(&body, "", deadline)
 }
 
-/// 31 MiB of tags of 256 attributes each, read as HTML (a bare `&`) or as XML.
+/// Tags of 256 attributes each, just under the file limit, read as HTML (a bare `&`) or as XML.
 fn tags_of_256_attributes(xml: bool, deadline: Option<Duration>) -> Outcome {
     let attrs: String = (0..256).map(|i| format!(r#" a{i}="v""#)).collect();
     let tag = format!("<b{attrs}>x</b>");
     let lead = if xml { "<p>a</p>" } else { "<p>a & b</p>" };
-    let body = format!("{lead}{}", tag.repeat((31 << 20) / tag.len()));
+    let body = format!(
+        "{lead}{}",
+        tag.repeat(just_under_the_file_limit() / tag.len())
+    );
     read(&body, "", deadline)
 }
 
@@ -212,8 +223,8 @@ fn rules_50000(deadline: Option<Duration>) -> Outcome {
 }
 
 #[test]
-fn a_30_mb_html_file_stops_while_it_is_parsed() {
-    stops(html_of_30_mb);
+fn an_html_file_at_the_file_limit_stops_while_it_is_parsed() {
+    stops(html_at_the_file_limit);
 }
 
 #[test]
@@ -665,7 +676,7 @@ fn a_box_of_many_paragraphs_stops_in_the_generator_loop_over_entries() {
 #[ignore = "a measurement, for a release build"]
 fn slow_shapes_without_a_deadline() {
     let shapes: [(&str, Shape); 18] = [
-        ("30 MB of HTML", html_of_30_mb),
+        ("HTML at the file limit", html_at_the_file_limit),
         ("256-attribute tags as HTML", |d| {
             tags_of_256_attributes(false, d)
         }),

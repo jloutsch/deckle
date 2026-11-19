@@ -607,7 +607,7 @@ fn opf_nested_past_256_levels_is_refused() {
 }
 
 /// An OPF larger than `MAX_CONTENT_FILE_BYTES` is refused before it is parsed: this one, a
-/// 33 MiB description after elements nested 300 deep, would be refused by the parser
+/// description 1 MiB past the limit after elements nested 300 deep, would be refused by the parser
 /// (`opf_nested_past_256_levels_is_refused`).
 #[test]
 fn an_opf_past_the_file_limit_is_refused_before_it_is_parsed() {
@@ -615,7 +615,7 @@ fn an_opf_past_the_file_limit_is_refused_before_it_is_parsed() {
         "{}{}<dc:description>{}</dc:description>",
         "<x>".repeat(300),
         "</x>".repeat(300),
-        "d".repeat(33 << 20)
+        "d".repeat(usize::try_from(deckle_limits::MAX_CONTENT_FILE_BYTES).unwrap() + (1 << 20))
     );
     let opf = opf2(
         r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
@@ -626,7 +626,13 @@ fn an_opf_past_the_file_limit_is_refused_before_it_is_parsed() {
     let mut zip = EpubReader::open(f.path()).unwrap();
     match read_package(&mut zip) {
         Err(Error::TooLarge(what)) => {
-            assert_eq!(what, "content.opf: this file is larger than 32 MiB")
+            assert_eq!(
+                what,
+                format!(
+                    "content.opf: this file is larger than {} MiB",
+                    deckle_limits::MAX_CONTENT_FILE_BYTES >> 20
+                )
+            )
         }
         other => panic!(
             "expected Error::TooLarge, got {:?}",
@@ -926,18 +932,18 @@ fn entity_text_in_a_style_or_a_contents_link_is_read() {
 }
 
 /// Text that grows as it is read counts against the book's content limit with the bytes:
-/// documents of 16 KB, each a DTD entity of 4,000 letters named 3,990 times in one `<style>`
-/// (16 MB as read), three more than the limit holds, are refused once their text passes it,
-/// before the last is read. Each document holds its `<style>` copy: 40 of them, all read,
+/// documents of 7 KB, each a DTD entity of 4,000 letters named 998 times in one `<style>`
+/// (4 MB as read), three more than the limit holds, are refused once their text passes it,
+/// before the last is read. Each document holds its `<style>` copy: 40 of 16 MB, all read,
 /// peaked at 1,162 MB.
 #[test]
 fn text_grown_by_entities_counts_against_the_book_content_limit() {
     let page = format!(
         r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title><style>/* {} */</style></head><body><p>Hi.</p></body></html>"#,
         "a".repeat(4_000),
-        "&e;".repeat(3_990)
+        "&e;".repeat(998)
     );
-    let docs = usize::try_from(deckle_limits::MAX_BOOK_CONTENT_BYTES).unwrap() / 15_960_000 + 3;
+    let docs = usize::try_from(deckle_limits::MAX_BOOK_CONTENT_BYTES).unwrap() / 3_992_000 + 3;
     let names: Vec<String> = (0..docs).map(|i| format!("c{i}.xhtml")).collect();
     let manifest: String = (names.iter().enumerate())
         .map(|(i, n)| format!(r#"<item id="c{i}" href="{n}" media-type="application/xhtml+xml"/>"#))

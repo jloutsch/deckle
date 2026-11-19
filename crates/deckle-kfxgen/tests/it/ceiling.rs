@@ -14,13 +14,21 @@ use std::path::Path;
 use std::time::Instant;
 
 use deckle_kfxgen::convert::ConvertOptions;
-use deckle_kfxgen::{Failure, Native, epub_to_kfx};
+use deckle_kfxgen::{Failure, Native, Refusal, epub_to_kfx};
+use deckle_limits::{
+    MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES, MAX_BOOK_DOM_NODES, MAX_BOOK_IMAGE_BYTES,
+    MAX_BOOK_RUNS, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES,
+};
 use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use crate::support::process_peak_by;
+
+/// The most live heap bytes one conversion may hold at once.
+const CEILING: u64 = 1 << 30;
 
 const XHTML: &str = "application/xhtml+xml";
 
@@ -130,6 +138,29 @@ fn convert_measured(what: &str, path: &Path) -> (Result<Native, Failure>, u64) {
     (got, peak)
 }
 
+/// The book at `path` converts, under [`CEILING`].
+fn converts_under_the_ceiling(what: &str, path: &Path) {
+    let (got, peak) = convert_measured(what, path);
+    if let Err(f) = &got {
+        panic!("{what}: refused: {}", f.refusal);
+    }
+    assert!(peak < CEILING, "{what}: {} MB", peak / 1_000_000);
+}
+
+/// The book at `path` is refused as too large, under [`CEILING`].
+fn is_refused_under_the_ceiling(what: &str, path: &Path) {
+    let (got, peak) = convert_measured(what, path);
+    match got {
+        Err(Failure {
+            refusal: Refusal::TooLarge { .. },
+            ..
+        }) => {}
+        Err(f) => panic!("{what}: refused: {}", f.refusal),
+        Ok(_) => panic!("{what}: converted"),
+    }
+    assert!(peak < CEILING, "{what}: {} MB", peak / 1_000_000);
+}
+
 /// Spine pages `f0.xhtml`… holding `total` copies of `unit`, `per_file` to a page at most.
 fn pages_of(total: usize, per_file: usize, head: &str, unit: &str) -> Vec<Part> {
     let files = total.div_ceil(per_file);
@@ -139,6 +170,15 @@ fn pages_of(total: usize, per_file: usize, head: &str, unit: &str) -> Vec<Part> 
             Part::page(format!("f{f}.xhtml"), head, &unit.repeat(n))
         })
         .collect()
+}
+
+/// A tiny PNG, for pictures a page names.
+fn small_png() -> Vec<u8> {
+    let mut out = Vec::new();
+    PngEncoder::new(&mut out)
+        .write_image(&[0, 0, 0], 1, 1, ExtendedColorType::Rgb8)
+        .unwrap();
+    out
 }
 
 /// A JPEG of one white pixel padded with comments to about `len` bytes: kept as it is
@@ -159,8 +199,457 @@ fn padded_jpeg(len: usize) -> Vec<u8> {
     out
 }
 
+/// Blocks to leave under a limit for the pages and headings the converter adds.
+const SPARE_BLOCKS: usize = 100;
+
+/// One-word paragraphs, a block each, to the block limit, in 4 files.
+fn one_word_paragraphs() -> Vec<Part> {
+    let total = MAX_BOOK_BLOCKS - SPARE_BLOCKS;
+    pages_of(total, total.div_ceil(4), "", "<p>w</p>")
+}
+
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn one_word_paragraphs_at_the_block_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &one_word_paragraphs());
+    converts_under_the_ceiling("one-word paragraphs at the block limit", &path);
+}
+
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn paragraphs_with_a_margin_span_at_the_block_limit() {
+    let total = MAX_BOOK_BLOCKS - SPARE_BLOCKS;
+    let unit = r#"<p><span style="margin-left: 1em">w</span></p>"#;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &pages_of(total, total.div_ceil(4), "", unit));
+    converts_under_the_ceiling("paragraphs with a margin span at the block limit", &path);
+}
+
+/// The block limit's book, then a fifth file of one `<svg>` of pictures, each a block, to the
+/// file's node limit: it is refused at the picture past the limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn an_svg_of_pictures_past_the_block_limit() {
+    let mut parts = one_word_paragraphs();
+    let images = r#"<image xlink:href="a.png"/>"#.repeat(MAX_DOM_NODES - 100);
+    parts.push(Part::page(
+        "svg.xhtml".to_owned(),
+        "",
+        &format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">{images}</svg>"#
+        ),
+    ));
+    parts.push(Part::item("a.png", "image/png", small_png()));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    is_refused_under_the_ceiling("an svg of pictures past the block limit", &path);
+}
+
+/// Book nodes to fill: all but 2% of the limit, for the pages' own elements.
+fn nodes_to_fill() -> usize {
+    MAX_BOOK_DOM_NODES * 98 / 100
+}
+
+/// Words in italics, each a run of its own, to the run limit: 1,000 to a paragraph.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn runs_at_the_run_limit() {
+    let paragraph = format!("<p>{}</p>", "<i>w</i> ".repeat(1_000));
+    let paragraphs = MAX_BOOK_RUNS / 1_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &pages_of(paragraphs, 50, "", &paragraph));
+    converts_under_the_ceiling("runs at the run limit", &path);
+}
+
+/// Anchors (empty elements with an id), each a key its block keeps, to the node limit: an
+/// anchor is 2 nodes (the element and its id), 100 to a paragraph.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn anchors_at_the_node_limit() {
+    let anchors = nodes_to_fill() / 2;
+    let per_file = 100_000;
+    let parts: Vec<Part> = (0..anchors.div_ceil(per_file))
+        .map(|f| {
+            let n = per_file.min(anchors - f * per_file);
+            let body: String = (0..n)
+                .map(|i| {
+                    let open = if i % 100 == 0 { "<p>w" } else { "" };
+                    let close = if i % 100 == 99 || i == n - 1 {
+                        "</p>"
+                    } else {
+                        ""
+                    };
+                    format!(r#"{open}<a id="a{i}"/>{close}"#)
+                })
+                .collect();
+            Part::page(format!("f{f}.xhtml"), "", &body)
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("anchors at the node limit", &path);
+}
+
+/// Note markers, each a run, keys under 64 bytes (gate 2), to the run limit: each marker's
+/// note a pop-up of its own. A marker costs more than a run in italics (about 8 KB), and more
+/// than a marker and its note's link back, which are 2 runs (49,000 of those: 783 MB).
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn note_markers_at_the_run_limit() {
+    let notes = MAX_BOOK_RUNS * 98 / 100;
+    let files = notes.div_ceil(60_000);
+    let per = notes / files;
+    let parts: Vec<Part> = (0..files)
+        .map(|f| {
+            let markers: String = (0..per)
+                .map(|i| format!(r##" w <a id="r{i}" epub:type="noteref" href="#n{i}">{i}</a>"##))
+                .collect();
+            let notes: String = (0..per)
+                .map(|i| format!(r#"<span id="n{i}">N b</span>"#))
+                .collect();
+            Part::page(
+                format!("f{f}.xhtml"),
+                "",
+                &format!(r#"<p>{markers}</p><aside epub:type="footnote"><p>{notes}</p></aside>"#),
+            )
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("note markers at the run limit", &path);
+}
+
+/// Vertical pages of hidden paragraphs to the node limit: each element gets the marks a
+/// vertical page's elements are given (gate 7), and none is a block.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn hidden_vertical_paragraphs_at_the_node_limit() {
+    let total = nodes_to_fill();
+    let files = total.div_ceil(200_000);
+    let per = total / files;
+    let body = format!(
+        r#"<p>Down.</p><div style="display: none">{}</div>"#,
+        "<p>x</p>".repeat(per)
+    );
+    let parts: Vec<Part> = (0..files)
+        .map(|f| {
+            Part::spine_doc(
+                format!("f{f}.xhtml"),
+                format!(
+                    r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body style="writing-mode: vertical-rl">{body}</body></html>"#
+                ),
+            )
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("hidden vertical paragraphs at the node limit", &path);
+}
+
+/// Pages that are not XML (read as HTML), each just under the file limit, to the book's
+/// content limit: paragraphs of about 2,000 bytes of words.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn html_text_at_the_content_limit() {
+    let per_file = usize::try_from(MAX_CONTENT_FILE_BYTES).unwrap() - (64 << 10);
+    let files = usize::try_from(MAX_BOOK_CONTENT_BYTES).unwrap() / per_file;
+    let paragraph = format!("<p>{}</p>", "words of a long night ".repeat(90));
+    let page = {
+        // An unquoted attribute: not XML from the first tag.
+        let mut p = String::from("<html><head><title>T</title></head><body><p class=a>x</p>");
+        while p.len() + paragraph.len() + 16 < per_file {
+            p += &paragraph;
+        }
+        p + "</body></html>"
+    };
+    let parts: Vec<Part> = (0..files)
+        .map(|f| Part::spine_doc(format!("f{f}.xhtml"), page.clone()))
+        .collect();
+    drop(page);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("HTML text at the content limit", &path);
+}
+
+/// Pages in windows-1252 whose text is euro signs, each a byte of the file and 3 of its text, to
+/// the book's content limit as decoded: 2 files.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn legacy_encoded_text_at_the_content_limit() {
+    let decoded = usize::try_from(MAX_BOOK_CONTENT_BYTES).unwrap() / 2 - (1 << 20);
+    // "\x80\x80\x80\x80 " is 5 bytes of the file and 13 of its text.
+    let words = decoded / 13;
+    let mut page = br#"<?xml version="1.0" encoding="windows-1252"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>"#.to_vec();
+    for _ in 0..words / 400 {
+        page.extend_from_slice(b"<p>");
+        for _ in 0..400 {
+            page.extend_from_slice(b"\x80\x80\x80\x80 ");
+        }
+        page.extend_from_slice(b"</p>");
+    }
+    page.extend_from_slice(b"</body></html>");
+    let parts: Vec<Part> = (0..2)
+        .map(|f| Part {
+            href: format!("f{f}.xhtml"),
+            media: XHTML,
+            data: page.clone(),
+            spine: true,
+        })
+        .collect();
+    drop(page);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("windows-1252 text at the content limit", &path);
+}
+
+/// Pages whose paragraphs each name a DTD entity of 4,000 bytes of words, about 16 MB of text
+/// a page as read from 16 KB, to the book's content limit as read.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn entity_text_at_the_content_limit() {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{}</body></html>"#,
+        "word ".repeat(800),
+        "<p>&e;</p>".repeat(3_990)
+    );
+    let docs = usize::try_from(MAX_BOOK_CONTENT_BYTES).unwrap() / 15_960_000;
+    let parts: Vec<Part> = (0..docs)
+        .map(|f| Part::spine_doc(format!("f{f}.xhtml"), page.clone()))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("entity text at the content limit", &path);
+}
+
+/// The style units of the book `parts` make, as `read_book` counts them.
+fn style_units(parts: &[Part]) -> usize {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, parts);
+    deckle_kfxgen::book::read_book(&path).unwrap().style_units
+}
+
+/// Pages each linking one stylesheet of 45,000 rules that match nothing, each page keeping
+/// them, to the book's cascade limit: as many pages as its units allow.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn kept_rules_at_the_book_cascade_limit() {
+    let sheet: String = (0..45_000)
+        .map(|i| format!(".k{i} {{ color: red }}\n"))
+        .collect();
+    let link = r#"<link rel="stylesheet" type="text/css" href="s.css"/>"#;
+    let book = |files: usize| {
+        let mut parts = pages_of(files, 1, link, "<p>x</p>");
+        parts.push(Part::item("s.css", "text/css", sheet.clone().into_bytes()));
+        parts
+    };
+    let (one, two) = (style_units(&book(1)), style_units(&book(2)));
+    let files = (deckle_limits::MAX_BOOK_CASCADE_DECLS - one) / (two - one) + 1;
+    eprintln!(
+        "{one} units for a page, {} more a page: {files} pages",
+        two - one
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &book(files));
+    converts_under_the_ceiling("kept rules at the book cascade limit", &path);
+}
+
+/// One page just under the file limit of tags of 256 attributes, read as XML: refused by the
+/// book's node limit once it is parsed.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn attributes_of_one_file_at_the_file_limit() {
+    let tag: String = (0..deckle_limits::MAX_TAG_ATTRIBUTES)
+        .map(|i| format!(r#" b{i}="""#))
+        .collect();
+    let tag = format!("<a{tag}/>");
+    let room = usize::try_from(MAX_CONTENT_FILE_BYTES).unwrap() - 1024;
+    let parts = [Part::page(
+        "f0.xhtml".to_owned(),
+        "",
+        &tag.repeat(room / tag.len()),
+    )];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    is_refused_under_the_ceiling("attributes of one file at the file limit", &path);
+}
+
+/// Pictures the converter keeps as they are, each just under 1 MiB and a pixel, a page showing
+/// each, to the limit on the bytes of pictures a book keeps.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn kept_pictures_at_the_picture_limit() {
+    let jpeg = padded_jpeg(1_040_000);
+    let n = usize::try_from(MAX_BOOK_IMAGE_BYTES).unwrap() / jpeg.len();
+    let imgs: String = (0..n)
+        .map(|i| format!(r#"<p><img src="p{i}.jpg"/></p>"#))
+        .collect();
+    let mut parts = vec![Part::page("f0.xhtml".to_owned(), "", &imgs)];
+    parts.extend((0..n).map(|i| Part::item(format!("p{i}.jpg"), "image/jpeg", jpeg.clone())));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    drop(parts);
+    converts_under_the_ceiling("kept pictures at the picture limit", &path);
+}
+
+/// The largest picture the decoder allows: 16-bit RGBA of 6,986 × 6,986 (8 bytes a pixel and
+/// 3 more for its 8-bit copy), within `image`'s 512 MiB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_picture_at_the_decode_limit() {
+    const SIDE: u32 = 6_986;
+    let mut png = Vec::new();
+    PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::NoFilter)
+        .write_image(
+            &vec![0u8; SIDE as usize * SIDE as usize * 8],
+            SIDE,
+            SIDE,
+            ExtendedColorType::Rgba16,
+        )
+        .unwrap();
+    let parts = [
+        Part::page("f0.xhtml".to_owned(), "", r#"<p><img src="p.png"/></p>"#),
+        Part::item("p.png", "image/png", png),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("a picture at the decode limit", &path);
+}
+
+/// The book's font limit, 256 MiB (`src/convert/font_table.rs`).
+const MAX_BOOK_FONT_BYTES: usize = 256 << 20;
+
+/// Five TrueType fonts of 50 MiB, the most a font may be, within the book's font limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn fonts_at_the_book_font_limit() {
+    let ttf = crate::convert_fonts::ttf_of(50 << 20);
+    let n = MAX_BOOK_FONT_BYTES / ttf.len();
+    let css: String = (0..n)
+        .map(|i| format!("@font-face {{ font-family: \"F{i}\"; src: url(f{i}.ttf) }}\n"))
+        .collect();
+    let mut parts = vec![
+        Part::page(
+            "f0.xhtml".to_owned(),
+            r#"<link rel="stylesheet" type="text/css" href="s.css"/>"#,
+            "<p>x</p>",
+        ),
+        Part::item("s.css", "text/css", css.into_bytes()),
+    ];
+    parts.extend((0..n).map(|i| Part::item(format!("f{i}.ttf"), "font/ttf", ttf.clone())));
+    drop(ttf);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    drop(parts);
+    converts_under_the_ceiling("fonts at the book font limit", &path);
+}
+
+/// The most a book built to sit at every limit at once may hold: it is not held under
+/// [`CEILING`], as a book at one limit is. 2,695 MB measured (24.8 s; 3.9 GB of the process's
+/// footprint).
+const AT_ONCE: u64 = 2_900_000_000;
+
+/// A book at every limit at once: the block, run, node and content limits in 5 pages of
+/// one-word-sized paragraphs (note markers, anchors and words), the book's cascade limit in
+/// pages keeping a sheet of rules, its pictures and its fonts at their limits.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_book_at_every_limit_at_once() {
+    const FILES: usize = 5;
+    let link = r#"<link rel="stylesheet" type="text/css" href="s.css"/>"#;
+    let sheet: String = (0..45_000)
+        .map(|i| format!(".k{i} {{ color: red }}\n"))
+        .collect();
+    let sheet_book = |files: usize| {
+        let mut parts = pages_of(files, 1, link, "<p>x</p>");
+        parts.push(Part::item("s.css", "text/css", sheet.clone().into_bytes()));
+        parts
+    };
+    let (one, two) = (style_units(&sheet_book(1)), style_units(&sheet_book(2)));
+    let sheet_pages = (deckle_limits::MAX_BOOK_CASCADE_DECLS - one) / (two - one);
+
+    let jpeg = padded_jpeg(1_040_000);
+    let pictures = usize::try_from(MAX_BOOK_IMAGE_BYTES).unwrap() / jpeg.len();
+    let ttf = crate::convert_fonts::ttf_of(50 << 20);
+    let fonts = MAX_BOOK_FONT_BYTES / ttf.len();
+
+    let paragraphs = (MAX_BOOK_BLOCKS - SPARE_BLOCKS - pictures - sheet_pages) / FILES - 1;
+    let markers = MAX_BOOK_RUNS * 98 / 100 / FILES;
+    // A paragraph is 1 node, a marker 3, its note 2, an anchor 2.
+    let used = FILES * (paragraphs + 5 * markers) + 3 * pictures + 10 * sheet_pages;
+    let anchors = (nodes_to_fill() - used) / 2 / FILES;
+    let room = (usize::try_from(MAX_BOOK_CONTENT_BYTES).unwrap() - (2 << 20)) / FILES;
+    let page = |f: usize| {
+        let mut body = String::new();
+        for j in 0..paragraphs {
+            body += "<p>";
+            if j < markers {
+                body += &format!(r##"<a epub:type="noteref" href="#n{j}">{j}</a>"##);
+            }
+            for a in (j * anchors / paragraphs)..((j + 1) * anchors / paragraphs) {
+                body += &format!(r#"<a id="a{a}"/>"#);
+            }
+            body += "</p>";
+        }
+        body += r#"<aside epub:type="footnote"><p>"#;
+        for j in 0..markers {
+            body += &format!(r#"<span id="n{j}">N</span>"#);
+        }
+        body += "</p></aside>";
+        let words = room.saturating_sub(body.len()) / paragraphs / 5;
+        let filled = body.replace("<p>", &format!("<p>{}", "word ".repeat(words)));
+        let head = if f == 0 {
+            r#"<link rel="stylesheet" type="text/css" href="fonts.css"/>"#
+        } else {
+            ""
+        };
+        Part::page(format!("t{f}.xhtml"), head, &filled)
+    };
+    let mut parts: Vec<Part> = (0..FILES).map(page).collect();
+    let fonts_css: String = (0..fonts)
+        .map(|i| format!("@font-face {{ font-family: \"F{i}\"; src: url(f{i}.ttf) }}\n"))
+        .collect();
+    parts.push(Part::item("fonts.css", "text/css", fonts_css.into_bytes()));
+    parts.extend((0..fonts).map(|i| Part::item(format!("f{i}.ttf"), "font/ttf", ttf.clone())));
+    drop(ttf);
+    let imgs: String = (0..pictures)
+        .map(|i| format!(r#"<p><img src="p{i}.jpg"/></p>"#))
+        .collect();
+    parts.push(Part::page("pictures.xhtml".to_owned(), "", &imgs));
+    parts
+        .extend((0..pictures).map(|i| Part::item(format!("p{i}.jpg"), "image/jpeg", jpeg.clone())));
+    drop(jpeg);
+    parts.extend(sheet_book(sheet_pages));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    drop(parts);
+    let (got, peak) = convert_measured("a book at every limit at once", &path);
+    if let Err(f) = &got {
+        panic!("refused: {}", f.refusal);
+    }
+    assert!(peak < AT_ONCE, "{} MB", peak / 1_000_000);
+}
+
 /// The generator is handed the model and lets its chapters go once it has read them: 100,000
-/// one-word paragraphs peak under 650 MB (774 MB when the model was held to the end: 595 MB measured).
+/// one-word paragraphs peak under 650 MB (774 MB when the model was held to the end: 554 MB
+/// measured).
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn the_generator_lets_the_chapters_go() {

@@ -891,7 +891,8 @@ fn page_repeating(title: usize, key: usize, headings: usize) -> Vec<Chapter> {
 /// just under it, it converts.
 #[test]
 fn a_contents_page_repeating_long_titles_or_keys_is_refused_before_it_copies_them() {
-    const LONG: usize = 4_000_001;
+    // 8 copies are under the limit, 9 over.
+    const LONG: usize = 2_000_001;
     // (title bytes, key bytes, the page's lines with 8 repeats)
     for (title, key, lines) in [(LONG, 0, 9), (1, LONG, 10)] {
         let mut over = page_repeating(title, key, 9);
@@ -900,15 +901,18 @@ fn a_contents_page_repeating_long_titles_or_keys_is_refused_before_it_copies_the
         match got {
             Err(Error::TooLarge { what }) => assert_eq!(
                 what,
-                "the contents page repeats more than 33554432 bytes of contents entry titles \
-                 and keys"
+                format!(
+                    "the contents page repeats more than {} bytes of contents entry titles \
+                     and keys",
+                    deckle_limits::MAX_CONTENT_FILE_BYTES
+                )
             ),
             other => panic!("{title}, {key}: {other:?}"),
         }
-        // 9 copies would be 36 MB; the page's own lines, its text and the title's words are
+        // 9 copies would be 18 MB; the page's own lines, its text and the title's words are
         // about three titles.
         assert!(
-            bytes < 20 << 20,
+            bytes < 10 << 20,
             "{title}, {key}: {} MB allocated",
             bytes >> 20
         );

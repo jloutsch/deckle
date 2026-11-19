@@ -10,7 +10,7 @@ use deckle_kfxgen::convert::{ConvertOptions, Converted, Error, convert, convert_
 use deckle_kfxgen::generate::{GenerateError, generate};
 use deckle_kfxgen::load::{Model, load_model};
 use deckle_kfxgen::pyvalue::PyValue;
-use deckle_limits::{MAX_WARNING_CHARS, MAX_WARNINGS};
+use deckle_limits::{MAX_CONTENT_FILE_BYTES, MAX_WARNING_CHARS, MAX_WARNINGS};
 
 use crate::convert_args::sources;
 use crate::convert_images::compare;
@@ -322,7 +322,7 @@ fn the_warnings_said_before_an_error_come_back_with_it() {
     );
 }
 
-/// A 20 MB NCX of entries naming a file kfxgen raises on, so shown nowhere, each with a title
+/// A 15 MB NCX of entries naming a file kfxgen raises on, so shown nowhere, each with a title
 /// of 1,000 two-byte characters: each title in a warning is cut at `MAX_WARNING_CHARS`
 /// characters, and past `MAX_WARNINGS` lines only a count of the rest is kept, in the last.
 #[test]
@@ -330,7 +330,7 @@ fn warnings_are_bounded_in_number_and_length() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
     let title = "é".repeat(1_000);
-    let n = 20_000_000 / title.len() + 1;
+    let n = 15_000_000 / title.len() + 1;
     let points: Vec<(String, String)> = (0..n)
         .map(|i| (title.clone(), format!("b.xhtml#p{i}")))
         .collect();
@@ -343,7 +343,7 @@ fn warnings_are_bounded_in_number_and_length() {
         &[("a.xhtml", "<p>Text.</p>"), ("b.xhtml", failing)],
         &points,
     );
-    assert!(std::fs::metadata(&path).unwrap().len() > 20_000_000);
+    assert!(std::fs::metadata(&path).unwrap().len() > 15_000_000);
     let got = convert(&path, &ConvertOptions::default()).unwrap();
     assert_eq!(got.warnings.len(), MAX_WARNINGS);
     let cut = format!("{}…", "é".repeat(MAX_WARNING_CHARS));
@@ -841,20 +841,24 @@ fn book_of_twins(path: &Path, len: usize, twins: usize) {
     book_of(path, &files, &points);
 }
 
-/// Contents entries on one block copy the first one's key, which kfxgen shares: 335 copies of
-/// a key of 100,008 bytes are under 33,554,432 bytes and convert, 336 are refused.
+/// The refusal of a book whose contents repeat more than `MAX_CONTENT_FILE_BYTES`.
+fn contents_repeat_too_much() -> String {
+    format!("the contents repeat more than {MAX_CONTENT_FILE_BYTES} bytes of titles and keys")
+}
+
+/// Contents entries on one block copy the first one's key, which kfxgen shares: as many copies
+/// of a key of 100,008 bytes as are under `MAX_CONTENT_FILE_BYTES` convert (167), one more is
+/// refused.
 #[test]
 fn entries_on_one_block_repeat_its_key_up_to_a_limit() {
+    let copies = usize::try_from(MAX_CONTENT_FILE_BYTES / 100_008).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("under.epub");
-    book_of_twins(&path, 100_000, 335);
+    book_of_twins(&path, 100_000, copies);
     convert(&path, &ConvertOptions::default()).unwrap();
     let path = dir.path().join("over.epub");
-    book_of_twins(&path, 100_000, 336);
-    assert_eq!(
-        refusal(&path),
-        "the contents repeat more than 33554432 bytes of titles and keys"
-    );
+    book_of_twins(&path, 100_000, copies + 1);
+    assert_eq!(refusal(&path), contents_repeat_too_much());
 }
 
 /// `files` pages, alternately horizontal and vertical, and an NCX naming the first, titled with
@@ -880,19 +884,18 @@ fn book_of_turns(path: &Path, title: usize, files: usize) {
 }
 
 /// A chapter cut at every change of writing mode copies its title into each part, which
-/// kfxgen's parts share: 33 copies of a title of 1,000,000 bytes convert, 34 are refused.
+/// kfxgen's parts share: as many copies of a title of 1,000,000 bytes as are under
+/// `MAX_CONTENT_FILE_BYTES` convert (16, in 18 pages), one more is refused.
 #[test]
 fn a_chapter_cut_many_times_repeats_its_title_up_to_a_limit() {
+    let copies = usize::try_from(MAX_CONTENT_FILE_BYTES / 1_000_000).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("under.epub");
-    book_of_turns(&path, 1_000_000, 35);
+    book_of_turns(&path, 1_000_000, copies + 2);
     convert(&path, &ConvertOptions::default()).unwrap();
     let path = dir.path().join("over.epub");
-    book_of_turns(&path, 1_000_000, 36);
-    assert_eq!(
-        refusal(&path),
-        "the contents repeat more than 33554432 bytes of titles and keys"
-    );
+    book_of_turns(&path, 1_000_000, copies + 3);
+    assert_eq!(refusal(&path), contents_repeat_too_much());
 }
 
 /// A page with a contents listing of 5,000 ids and `entries` contents entries titled
@@ -914,25 +917,24 @@ fn book_of_kept_listings(path: &Path, entries: usize) {
 }
 
 /// Each page of no blocks that keeps a dropped listing makes its keys anew (kfxgen's share one
-/// list); they are counted, each key its bytes and 48 more, and refused past 33,554,432 bytes.
-/// A page here counts 303,890 bytes (5,000 keys of `a.xhtml#`, 56 bytes each, and the ids'
-/// 23,890): 220 entries make 110 such pages and convert, 222 make 111 and are refused.
+/// list); they are counted, each key its bytes and 48 more, and refused past
+/// `MAX_CONTENT_FILE_BYTES`. A page here counts 303,890 bytes (5,000 keys of `a.xhtml#`, 56
+/// bytes each, and the ids' 23,890): twice as many entries as there are such pages under the
+/// limit (55) convert, two more are refused.
 #[test]
 fn pages_keeping_a_listing_repeat_its_keys_up_to_a_limit() {
+    let pages = usize::try_from(MAX_CONTENT_FILE_BYTES / 303_890).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("under.epub");
-    book_of_kept_listings(&path, 220);
+    book_of_kept_listings(&path, 2 * pages);
     let got = convert(&path, &ConvertOptions::default()).unwrap();
     let kept = (chapters_of(&got).iter())
         .filter(|c| c.get("_listing_keys").is_some())
         .count();
-    assert!(kept > 100, "{kept} pages keep the listing");
+    assert!(kept + 10 > pages, "{kept} pages keep the listing");
     let path = dir.path().join("over.epub");
-    book_of_kept_listings(&path, 222);
-    assert_eq!(
-        refusal(&path),
-        "the contents repeat more than 33554432 bytes of titles and keys"
-    );
+    book_of_kept_listings(&path, 2 * pages + 2);
+    assert_eq!(refusal(&path), contents_repeat_too_much());
 }
 
 /// A book of `files` pages of `paragraphs` paragraphs each (`text(i)` the text of the `i`th),
@@ -963,25 +965,33 @@ fn convert_cost(what: &str, files: usize, paragraphs: usize, text: fn(usize) -> 
 }
 
 /// The model is built by moving each chapter's values, not copying them, and the book read is
-/// let go first: 8 files of 20,000 paragraphs peak under 600 MB through `convert` (699 MB
-/// counted when the chapters were copied). Release build: `cargo test --release -p deckle-kfxgen
-/// --test it -- --ignored --exact convert_book::a_book_of_160000_paragraphs_peaks_under_600_mb`.
+/// let go first: 8 files of 18,000 paragraphs peak under 450 MB through `convert` (370 MB
+/// measured; 8 files of 20,000, before the block limit was 150,000, peaked at 408 MB, and at
+/// 699 MB when the chapters were copied). Release build: `cargo test --release -p
+/// deckle-kfxgen --test it -- --ignored --exact
+/// convert_book::a_book_of_144000_paragraphs_peaks_under_450_mb`.
 #[test]
 #[ignore = "a measurement, for a release build"]
-fn a_book_of_160000_paragraphs_peaks_under_600_mb() {
+fn a_book_of_144000_paragraphs_peaks_under_450_mb() {
     let text = |i| format!("Paragraph {i} of the keeper's long night at the lamp.");
-    let peak = convert_cost("8 files of 20,000 paragraphs", 8, 20_000, text);
-    assert!(peak < 600_000_000, "{} MB", peak / 1_000_000);
+    let peak = convert_cost("8 files of 18,000 paragraphs", 8, 18_000, text);
+    assert!(peak < 450_000_000, "{} MB", peak / 1_000_000);
 }
 
-/// The peak memory and time of a book just under `MAX_BOOK_BLOCKS`: 499,000 one-word
-/// paragraphs in 4 files, printed. Release build, as above, with
+/// The peak memory and time of a book just under `MAX_BOOK_BLOCKS`: one-word paragraphs in 4
+/// files, 1,000 fewer than the limit, printed. Release build, as above, with
 /// `convert_book::a_book_just_under_the_block_limit_cost`.
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn a_book_just_under_the_block_limit_cost() {
     let word = |_| "w".to_owned();
-    convert_cost("499,000 one-word paragraphs in 4 files", 4, 124_750, word);
+    let per_file = (deckle_limits::MAX_BOOK_BLOCKS - 1_000) / 4;
+    convert_cost(
+        "one-word paragraphs just under the limit, in 4 files",
+        4,
+        per_file,
+        word,
+    );
 }
 
 /// A book of `paragraphs` paragraphs of 1,000 words in italics, each word a run.
@@ -1000,7 +1010,7 @@ fn book_of_italics(path: &Path, paragraphs: usize) {
 /// paragraph more is refused. Release build: `cargo test --release -p deckle-kfxgen --test it
 /// -- --ignored --exact convert_book::runs_past_the_book_limit_are_refused`.
 #[test]
-#[ignore = "250,000 runs: seconds in a release build, longer in a debug one"]
+#[ignore = "the run limit: seconds in a release build, longer in a debug one"]
 fn runs_past_the_book_limit_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let paragraphs = deckle_limits::MAX_BOOK_RUNS / 1_000;

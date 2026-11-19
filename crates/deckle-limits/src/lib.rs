@@ -152,7 +152,8 @@ pub const MAX_CASCADE_DECLS: usize = 500_000;
 /// unit: 100 files each keeping 45,000 one-declaration rules were refused at 690 MB. Through
 /// `read_book`, the 13 cascade fixture books use at most 7,492 units and the nine Gutenberg
 /// books at most 51,196 (pg98); 200 chapters of an ordinary novel (`css_flatten`'s
-/// `NOVEL_CSS`, cascades only) use 135,800.
+/// `NOVEL_CSS`, cascades only) use 135,800. Through `epub_to_kfx`, pages keeping 45,000 rules
+/// each, to the limit, peaked at 593 MB in 1.7 s (live heap, release build).
 pub const MAX_BOOK_CASCADE_DECLS: usize = 3_000_000;
 
 /// EPUB to KFX: the units of [`MAX_CASCADE_DECLS`] the converter charges all a book's files
@@ -175,38 +176,49 @@ pub const MAX_DOM_NODES: usize = 500_000;
 /// EPUB to KFX: the elements and attributes of all a book's files together, counted for every
 /// document read for its links and again for the trees held until the book is styled. The
 /// nine Gutenberg books hold at most 7,718 (pg76). A book of 2 million paragraphs, under the
-/// limit, peaked at 1.11 GB styled (2.2 s, release build).
+/// limit, peaked at 1.11 GB styled (2.2 s, release build). Through `epub_to_kfx`, 1,960,000
+/// hidden paragraphs on vertical pages, each given the marks of a vertical page, peaked at 970 MB in 16.7 s, and 980,000 anchors at 600 MB in 9.6 s (live heap, release
+/// build); [`MAX_BOOK_BLOCKS`] and [`MAX_BOOK_RUNS`] bound the nodes that become blocks and
+/// runs.
 pub const MAX_BOOK_DOM_NODES: usize = 2_000_000;
 
 /// EPUB to KFX: the blocks (paragraphs, headings, pictures, tables and the like) the converter
 /// makes of all a book's files in one pass, refused inside the file that passes it. Each block
-/// costs about 2.3 KB of peak memory and 60 µs (release build): 499,000 one-word paragraphs in
-/// 4 files peaked at 1.15 GB allocated (1.49 GB of the process's footprint) in 30 s; 8 files of
-/// 125,000 are refused at the fifth file's second paragraph, at 1.33 GB (1.66 GB) in 31 s;
-/// 1 million paragraphs took 4 GB and 55 s before this limit. The nine Gutenberg books make at
-/// most 3,450 blocks (pg98).
-pub const MAX_BOOK_BLOCKS: usize = 500_000;
+/// costs about 6 KB at the peak, most of it while the KFX is made: through `epub_to_kfx`,
+/// 149,900 one-word paragraphs in 4 files peaked at 872 MB in 9.6 s (814 MB of the process's
+/// footprint), the same with a span of their own margin each 874 MB in 11.7 s, and an SVG of
+/// pictures past the limit is refused at 698 MB (live heap, release build). At 500,000 a book
+/// of one-word paragraphs peaked at 3.6 GB. The nine Gutenberg books make at most 3,450 blocks
+/// (pg98).
+pub const MAX_BOOK_BLOCKS: usize = 150_000;
 
 /// EPUB to KFX: the runs (the styled parts of a paragraph's text: a word in italics, a link, a
 /// note mark) the blocks of one pass hold together, a table's cells included, counted after
-/// each file. Each costs about 3.5 KB at the peak, almost all of it while the KFX is written:
-/// 250,000 words in italics, 1,000 to a paragraph, peaked at 877 MB in 2.8 s (live heap,
-/// release build). The nine Gutenberg books hold at most 1,144 (pg76).
-pub const MAX_BOOK_RUNS: usize = 250_000;
+/// each file. A run costs about 3.5 KB at the peak and a note marker, whose note is a pop-up
+/// of its own, about 8 KB, almost all of it while the KFX is made: through `epub_to_kfx`,
+/// 98,000 note markers peaked at 844 MB in 3.3 s, 100,000 words in italics, 1,000 to a
+/// paragraph, at 354 MB in 1.1 s (live heap, release build). At 250,000, 122,500 note markers
+/// each with a link back peaked at 1.57 GB. The nine Gutenberg books hold at most 1,144 (pg76).
+pub const MAX_BOOK_RUNS: usize = 100_000;
 
 /// EPUB to KFX: one book file read as a document or as XML (a spine document, the OPF, the nav,
-/// the NCX, an XML manifest item), refused before it is parsed. The nine Gutenberg books' largest
-/// is 70 KB (pg23). At the limit a file of one paragraph of text peaked at 302 MB read as XML
-/// and 432 MB read as HTML; one of attributes, read as XML, 774 MB.
-pub const MAX_CONTENT_FILE_BYTES: u64 = 32 * MB;
+/// the NCX, an XML manifest item), refused before it is parsed. It also bounds the copies of
+/// titles and keys a book's contents repeat. The nine Gutenberg books' largest is 70 KB (pg23).
+/// A quarter of [`MAX_BOOK_CONTENT_BYTES`], so no file is much of a book's text: at 32 MiB a
+/// file of one paragraph of text peaked at 302 MB read as XML and 432 MB read as HTML, one of
+/// attributes, read as XML, 774 MB; at 16 MiB a file of 256-attribute tags is refused by
+/// [`MAX_BOOK_DOM_NODES`] at 333 MB in 0.6 s through `epub_to_kfx` (live heap, release build).
+pub const MAX_CONTENT_FILE_BYTES: u64 = 16 * MB;
 
 /// EPUB to KFX: the documents and XML files a book reads together (its spine documents, the
 /// files they link, the nav, the NCX, XML items), each counted once as it is read, with what
 /// its text came to past its bytes (decoded from GBK or windows-1252, or expanded from a DTD
-/// entity). The nine
-/// Gutenberg books read at most 989 KB (pg98). Under the limit, 8 files of 31 MiB of text read
-/// to a 772 MB peak in 2.6 s as XML, and 1.85 GB in 4.2 s read as HTML (release build).
-pub const MAX_BOOK_CONTENT_BYTES: u64 = 256 * MB;
+/// entity). The nine Gutenberg books read at most 989 KB (pg98). Through `epub_to_kfx`, under
+/// the limit, 4 files of 16 MiB of words read as HTML peaked at 914 MB in 4.3 s, 2 files of
+/// windows-1252 decoded to 3 bytes a byte at 501 MB in 2.2 s, and 4 files of DTD entities grown
+/// to 16 MB each at 770 MB in 2.7 s (live heap, release build). At 256 MiB, 8 files of 32 MiB
+/// of words read as HTML peaked at 4.6 GB.
+pub const MAX_BOOK_CONTENT_BYTES: u64 = 64 * MB;
 
 /// EPUB to KFX: the attributes of one start tag read as XML, refused in the scan before the
 /// file is parsed (`parse_xml_limiting_attributes`): `roxmltree` compares each attribute

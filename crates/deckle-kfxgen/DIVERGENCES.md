@@ -390,10 +390,10 @@ name 100 MB. The port refuses a file whose entities would make more than 16 MB
 
 Calibre reads every document and XML file of a book whatever its size. The port refuses the
 book (`book::Error::TooLarge`) when one it reads, the OPF included, is larger than
-`deckle_limits::MAX_CONTENT_FILE_BYTES` (32 MiB), holds more than `MAX_DOM_NODES` nodes, or has
+`deckle_limits::MAX_CONTENT_FILE_BYTES` (16 MiB), holds more than `MAX_DOM_NODES` nodes, or has
 a start tag of more than `MAX_TAG_ATTRIBUTES` (256) attributes in the scan before the XML parse,
 and when the documents it reads hold more than `MAX_BOOK_DOM_NODES` elements and attributes or
-`MAX_BOOK_CONTENT_BYTES` (256 MiB) together; a document's text that comes to more than its
+`MAX_BOOK_CONTENT_BYTES` (64 MiB) together; a document's text that comes to more than its
 bytes, decoded from an encoding such as GBK or windows-1252 or expanded from a DTD entity,
 counts the difference against that limit too. The nine Gutenberg books' largest file is 70 KB,
 their largest book holds 7,718 elements and attributes and reads 989 KB, and no tag has more than
@@ -829,21 +829,22 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   strings the port copies, makes the book. Smallest input: 20 files, each a link to an id of
   32,000 letters round 240 words in `<i>` (each word's run copies the target); 5 such files
   convert. The nine Gutenberg books charge at most 5,409 units in a pass.
-- A pass that makes more than 500,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`) is refused
+- A pass that makes more than 150,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`) is refused
   inside the file that passes it, at the first element its walk enters past the limit, or at
   the next picture or line of text of an `<svg>` (`Error::TooLarge`, "this book has more than
-  500000 paragraphs and other blocks"); kfxgen makes the book, however long it takes. The walk
+  150000 paragraphs and other blocks"); kfxgen makes the book, however long it takes. The walk
   counts the blocks it makes, so a book whose last blocks past the limit would be dropped
   later is refused too, and so is one whose file past the limit kfxgen fails on further in:
-  kfxgen leaves that file out ("Spine item N parse failed") and makes the book. Smallest input: 8 files of
-  125,000 `<p>x</p>` (refused at the fifth file's second paragraph, in 31 s, release build). The
-  nine Gutenberg books make at most 3,450 blocks.
-- A pass whose blocks hold more than 250,000 runs (`deckle_limits::MAX_BOOK_RUNS`: the
+  kfxgen leaves that file out ("Spine item N parse failed") and makes the book. Each block
+  costs about 6 KB while the KFX is made. Input: an `<svg>` of 499,900 `<image>`s (refused at
+  698 MB in 9.5 s, release build); 149,900 `<p>x</p>` in 4 files convert. The nine Gutenberg
+  books make at most 3,450 blocks.
+- A pass whose blocks hold more than 100,000 runs (`deckle_limits::MAX_BOOK_RUNS`: the
   entries of every `spans`, a table's cells included) is refused at the end of the file that
-  passes it (`Error::TooLarge`, "this book has more than 250000 runs of styled text and links
+  passes it (`Error::TooLarge`, "this book has more than 100000 runs of styled text and links
   in its paragraphs"); kfxgen makes the book. Each run costs about 3.5 KB while the KFX is
-  written. Smallest input: 251 paragraphs of 1,000 words in `<i>` (250 convert). The nine
-  Gutenberg books hold at most 1,144 runs.
+  made, a note marker about 8 KB. Smallest input: 101 paragraphs of 1,000 words in `<i>` (100
+  convert). The nine Gutenberg books hold at most 1,144 runs.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;
   kfxgen copies them without a limit. The port charges the copies to the same budget before
   making them, so `<svg id="(1 MiB)">` with 200 `<image href="a"/>` stops the file
@@ -1134,43 +1135,43 @@ strips punctuation from both ends, so a short heading can match a very long titl
 title with a very long key (`<file>#<id>` from the contents' own link), and these are copied
 once for each such heading (kfxgen shares the strings; the port copies them). The port
 (`src/convert/contents_page.rs`) counts the bytes of the titles and keys these lines copy
-before it makes them, and past 33,554,432 bytes (`MAX_CONTENT_FILE_BYTES`, the size a content
+before it makes them, and past 16,777,216 bytes (`MAX_CONTENT_FILE_BYTES`, the size a content
 file may have) stops the conversion (`Error::TooLarge`, "the contents page repeats more than
-33554432 bytes of contents entry titles and keys") where kfxgen makes the book. A heading in a
+16777216 bytes of contents entry titles and keys") where kfxgen makes the book. A heading in a
 real book is about as long as the title it repeats, the page's headings are in one file under
 that size, and a key is a file name and an id, so only a crafted title or link reaches the
-limit. Smallest inputs: a contents entry titled `"!" * 10_000_000 + "A"`, or a second entry
-titled "A" in the section of the entry before it (a place) linking to an id of 10,000,000
-characters, and a "Contents" page of a heading "Contents" and four headings "A", each a link: four copies, over 40,000,000
-bytes, are refused; with three headings the book converts.
+limit. Smallest inputs: a contents entry titled `"!" * 2_000_000 + "A"`, or a second entry
+titled "A" in the section of the entry before it (a place) linking to an id of 2,000,001
+characters, and a "Contents" page of a heading "Contents" and nine headings "A", each a link:
+nine copies, over 18,000,000 bytes, are refused; with eight headings the page is made.
 
 ## Titles and keys chapters repeat
 
 Three more steps copy a string kfxgen gives several chapters or entries
 (`src/convert/assemble.rs`, `src/convert/chapters.rs`). Each counts the bytes it is about to
-copy and, past 33,554,432 bytes (`MAX_CONTENT_FILE_BYTES`) in the book, stops the conversion
-(`Error::TooLarge`, "the contents repeat more than 33554432 bytes of titles and keys") where
+copy and, past 16,777,216 bytes (`MAX_CONTENT_FILE_BYTES`) in the book, stops the conversion
+(`Error::TooLarge`, "the contents repeat more than 16777216 bytes of titles and keys") where
 kfxgen makes the book. The two assembly copies share one count; the split and the contents
 page's count above each have their own, so together they hold at most three times that.
 
 - **Contents entries on one block.** A contents entry landing on the block of the entry before
   it gets that entry's key in the chapter's `sub_entries`; kfxgen's entries share the one
   string, the port copies it for each. Smallest input: one page, an entry naming it, an entry
-  naming an id of 100,000 letters no block has (it snaps to the page's last block), and 336
-  entries naming other missing ids, each snapping to the same block; with 335 the book
+  naming an id of 100,000 letters no block has (it snaps to the page's last block), and 168
+  entries naming other missing ids, each snapping to the same block; with 167 the book
   converts.
 - **Pages that keep a dropped contents listing.** Each contents entry that makes a page of no
   blocks keeping a listing gets the listing's keys (`_listing_keys`, `"<file>#<id>"` for each
   id). Since kfxgen `fc578fd` the pages keeping one listing share one list of its keys; the
   port makes them for each page and counts them, so it refuses this book where kfxgen makes
   it. Each key counts its bytes and 48 more, so many short keys count too. Smallest input: a
-  page with a `<div class="toc">` of 5,000 `<a id>` and 222 entries titled "Copyright", naming
-  its first id and the page by turns (111 such pages, 303,890 bytes counted each); with 220
-  entries (110 pages) the book converts.
+  page with a `<div class="toc">` of 5,000 `<a id>` and 112 entries titled "Copyright", naming
+  its first id and the page by turns (56 such pages, 303,890 bytes counted each); with 110
+  entries (55 pages) the book converts.
 - **A chapter cut where the writing mode changes.** Each part after the first gets the
-  chapter's title (`_split_by_writing_mode`); kfxgen's parts share it. Smallest input: 36
+  chapter's title (`_split_by_writing_mode`); kfxgen's parts share it. Smallest input: 19
   files alternately horizontal and vertical and two entries, the first titled with 1,000,000
-  letters (34 copies); 35 files convert.
+  letters (17 copies); 18 files convert.
 
 ## Warnings
 
@@ -1228,8 +1229,9 @@ not run). The nine Gutenberg books convert in 2.7 s together.
 
 No check divides one picture's decode, drawing and encoding (1.63 s for the picture above,
 0.25 s for one of 100 megapixels fitted to 1,920 pixels), `roxmltree`'s parse of one XML file
-(1.0 s for a 31 MiB file of 256-attribute tags, with the tree built from it), the generator's
-work on one block (0.80 s for one paragraph of 30 MB of text), or the KFX written and read
+(1.0 s for a 31 MiB file of 256-attribute tags, with the tree built from it, when the file
+limit was 32 MiB), the generator's work on one block (0.80 s for one paragraph of 30 MB of text,
+then), or the KFX written and read
 back at the end (0.43 s for 240,000 paragraphs; 1.2 to 1.5 s for 480,000 in 8 files, a book
 the write then refuses as holding too many values), so a conversion can run that long past
 its deadline. The longest is the picture: a conversion stops at most about 1.7 s after its

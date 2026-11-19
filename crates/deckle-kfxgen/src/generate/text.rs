@@ -342,6 +342,9 @@ pub(crate) fn build_chapter_content(
         }
         chapter_chunk_ranges.push((start_idx, chunks.len()));
     }
+    // A chunk is about 1.3 KB, and up to half the vector's room can be spare after it grows:
+    // 260 MB of it in a book of 131,100 paragraphs.
+    chunks.shrink_to_fit();
 
     // Each chapter: an outer position, then one per chunk but a `close` (:6638).
     let mut chunk_positions = Vec::with_capacity(chunks.len());
