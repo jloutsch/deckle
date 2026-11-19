@@ -25,6 +25,7 @@ use std::path::Path;
 use deckle_kfx::epub_zip::{EpubReader, InspectError, join, percent_decode};
 use deckle_limits::{MAX_BOOK_DOM_NODES, XmlError};
 
+use crate::cancel;
 use crate::convert::marks;
 use crate::css::{
     self, Budget, ClassNamer, DEFAULT_PROFILE, Decls, Flat, Origin, Profile, Rule, Sheet, Styles,
@@ -106,6 +107,15 @@ pub enum Error {
     /// ([`Styles::inherited`], [`Styles::computed`]).
     #[error("CSS property {prop} has no value and no default")]
     NoDefault { prop: String },
+    /// The conversion's deadline passed ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
+}
+
+impl From<cancel::TimedOut> for Error {
+    fn from(_: cancel::TimedOut) -> Error {
+        Error::TimedOut
+    }
 }
 
 impl From<InspectError> for Error {
@@ -128,6 +138,7 @@ impl From<epub::Error> for Error {
             epub::Error::Xml { file, source } => Error::Xml { file, source },
             epub::Error::Package(why) => Error::Package(why),
             epub::Error::TooLarge(what) => Error::TooLarge { what },
+            epub::Error::TimedOut => Error::TimedOut,
         }
     }
 }
@@ -137,6 +148,8 @@ impl From<epub::Error> for Error {
 impl From<css::Error> for Error {
     fn from(e: css::Error) -> Error {
         match e {
+            // The deadline stops the selector matching as its limit does.
+            _ if cancel::passed() => Error::TimedOut,
             css::Error::NoDefault { prop } => Error::NoDefault { prop },
             e => Error::TooLarge {
                 what: e.to_string(),
@@ -145,8 +158,12 @@ impl From<css::Error> for Error {
     }
 }
 
-/// A limit a file's styles passed, the file named.
+/// A limit a file's styles passed, the file named; [`Error::TimedOut`] when the deadline
+/// passed, which stops the selector matching as its limit does.
 fn too_large_in(href: &str, e: impl std::fmt::Display) -> Error {
+    if cancel::passed() {
+        return Error::TimedOut;
+    }
     Error::TooLarge {
         what: format!("{href}: {e}"),
     }
@@ -186,9 +203,13 @@ pub fn read_book(path: &Path) -> Result<Book, Error> {
     let mut doms = Vec::with_capacity(oeb.spine.len());
     let mut nodes = 0usize;
     for s in &oeb.spine {
+        cancel::check_now()?;
         let bytes = zip.read_bytes(&percent_decode(&s.href))?;
         epub::check_size(&s.href, bytes.len())?;
-        let mut dom = dom::parse(&bytes).map_err(|e| too_large_in(&s.href, e))?;
+        let mut dom = dom::parse(&bytes).map_err(|e| match e {
+            dom::Error::TimedOut => Error::TimedOut,
+            e => too_large_in(&s.href, e),
+        })?;
         drop(bytes);
         // Every tree is held until the book is styled.
         nodes = nodes.saturating_add(dom.held());
@@ -217,6 +238,7 @@ pub fn read_book(path: &Path) -> Result<Book, Error> {
     let mut files = Vec::with_capacity(doms.len());
     let mut font_face = Vec::new();
     for (s, mut dom) in oeb.spine.iter().zip(doms) {
+        cancel::check_now()?;
         let href = &s.href;
         prepare_body(&mut dom);
         let sheets = file_sheets(&mut zip, &css_items, href, &dom)?;
@@ -241,6 +263,8 @@ pub fn read_book(path: &Path) -> Result<Book, Error> {
     let mut docs: Vec<(&Dom, &mut Flat)> =
         files.iter_mut().map(|f| (&f.dom, &mut f.flat)).collect();
     remove_fake_margins(&mut namer, &mut docs);
+    // A deadline that passed in a step that reads every error as the same failure.
+    cancel::check_now()?;
 
     Ok(Book {
         package,

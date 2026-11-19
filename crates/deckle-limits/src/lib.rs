@@ -212,6 +212,13 @@ pub const MAX_WARNINGS: usize = 1_000;
 /// most). Together with [`MAX_WARNINGS`] it bounds what the warnings hold: about 2 MB.
 pub const MAX_WARNING_CHARS: usize = 200;
 
+/// EPUB to KFX: the seconds one book's conversion may run, refused past it. The limits above
+/// bound each part of the work, not their sum: a book built near them takes a minute or more
+/// (499,000 one-word paragraphs in 4 files: 45.5 s, release build), and pictures add up with
+/// no limit of their own (a 1,920-pixel PNG drawn onto white: 1.7 s). The nine Gutenberg books
+/// convert in 2.7 s together, release build.
+pub const MAX_CONVERT_SECONDS: u64 = 300;
+
 /// Largest reservation made from a size a file declares (rule 1 of the size-limits design):
 /// `Vec::with_capacity(declared.min(MAX_RESERVE))`.
 pub const MAX_RESERVE: usize = 64 * 1024;

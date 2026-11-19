@@ -358,6 +358,7 @@ fn items_within(
     // The next file's first block id.
     let mut next_id = 0;
     for (i, &f) in spine.iter().enumerate() {
+        crate::cancel::check_now()?;
         let budget = &budgets[f];
         if is_calibre_inline_toc(&book.files[f].dom) {
             continue;

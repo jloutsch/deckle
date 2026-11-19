@@ -100,8 +100,8 @@ pub fn convert_into(
     opts: &ConvertOptions,
     warnings: &mut Vec<String>,
 ) -> Result<Model, Error> {
-    let mut book = book::read_book(path).map_err(Error::Book)?;
-    let opf = CalibreOpf::new(&book).map_err(Error::Book)?;
+    let mut book = book::read_book(path)?;
+    let opf = CalibreOpf::new(&book)?;
     let mut book_level = book_args(&book, &opf, opts);
     // Calibre's, which its reader logs before kfxgen starts. Not Calibre's own words.
     for href in &book.oeb.spine_left_out {
@@ -127,6 +127,8 @@ pub fn convert_into(
     let budgets = TextBudget::for_book(book.files.len());
     let footnotes =
         footnote_keys(&book, &budgets).map_err(|e| chapters::scan_refusal(e, &book, &budgets))?;
+    // A deadline that passed in a step that reads every error as the same failure.
+    crate::cancel::check_now()?;
     // Nothing reads the book from here: its trees and styles go before the model is built.
     drop((book, opf, budgets));
 
@@ -388,13 +390,38 @@ pub enum Error {
     /// A limit of the converter's own passed; `what` says which, and in which file.
     #[error("{what}")]
     TooLarge { what: String },
+    /// The conversion's deadline passed ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
+}
+
+/// [`Error::Book`], but [`Error::TimedOut`] for the book's own.
+impl From<book::Error> for Error {
+    fn from(e: book::Error) -> Error {
+        match e {
+            book::Error::TimedOut => Error::TimedOut,
+            e => Error::Book(e),
+        }
+    }
+}
+
+impl From<crate::cancel::TimedOut> for Error {
+    fn from(_: crate::cancel::TimedOut) -> Error {
+        Error::TimedOut
+    }
 }
 
 /// A style read past the file's text budget, or a style value with no default: as
 /// `read_book` reports them.
 impl From<css::Error> for Error {
     fn from(e: css::Error) -> Error {
-        Error::Book(book::Error::from(e))
+        Error::from(book::Error::from(e))
+    }
+}
+
+impl From<crate::cancel::TimedOut> for ItemError {
+    fn from(_: crate::cancel::TimedOut) -> ItemError {
+        ItemError::Error(Error::TimedOut)
     }
 }
 

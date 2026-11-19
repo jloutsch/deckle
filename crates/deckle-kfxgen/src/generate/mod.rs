@@ -58,10 +58,22 @@ pub enum GenerateError {
     Model(String),
     #[error(transparent)]
     Container(#[from] ContainerError),
+    /// The conversion's deadline passed ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
+}
+
+impl From<crate::cancel::TimedOut> for GenerateError {
+    fn from(_: crate::cancel::TimedOut) -> GenerateError {
+        GenerateError::TimedOut
+    }
 }
 
 pub fn generate(model: &Model) -> Result<GenerateOutput, GenerateError> {
-    skeleton::generate_full_book(&model.args)
+    let out = skeleton::generate_full_book(&model.args)?;
+    // A deadline that passed in a step that reads every error as the same failure.
+    crate::cancel::check_now()?;
+    Ok(out)
 }
 
 /// kfxgen's `NativeKFXGenerator` state: the fragments built so far and the symbol table their

@@ -709,6 +709,7 @@ impl<'a, 's> Walk<'a, 's> {
             stack.push(job);
         }
         while let Some(top) = stack.last_mut() {
+            crate::cancel::check()?;
             match self.step(top, &mut bufs)? {
                 Some(child) => {
                     let top = &stack[stack.len() - 1];

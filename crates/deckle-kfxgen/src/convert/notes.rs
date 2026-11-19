@@ -179,6 +179,7 @@ pub fn book_link_targets(book: &Book, budgets: &[TextBudget]) -> Result<HashSet<
     for (i, file) in book.files.iter().enumerate() {
         let dom = &file.dom;
         for n in dom.descendants() {
+            crate::cancel::check()?;
             let Some(href) = dom
                 .attr(n, "href")
                 .filter(|h| !h.is_empty() && dom.tag(n) == "a")
@@ -262,6 +263,7 @@ pub fn note_pair_ids(
         let lines = Lines::new(dom, &tree.order);
         let mut targets_here: HashSet<String> = HashSet::new();
         for &n in &tree.order {
+            crate::cancel::check()?;
             let in_heading = tree.heading_here_or_below[n.index()] || tree.heading_above[n.index()];
             if in_heading {
                 for aid in own_anchor_ids(dom, n) {
@@ -359,6 +361,7 @@ pub fn footnote_keys(book: &Book, budgets: &[TextBudget]) -> Result<BTreeSet<Str
         let mut hidden: Vec<Option<bool>> = vec![None; dom.node_count()];
         let mut shown = vec![false; dom.node_count()];
         for &n in &order {
+            crate::cancel::check()?;
             let inside = dom.parent(n).is_some_and(|p| shown[p.index()]);
             // A footnote inside one shown adds nothing new: its ids are kept already.
             shown[n.index()] = inside

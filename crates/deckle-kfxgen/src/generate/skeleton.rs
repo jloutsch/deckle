@@ -177,6 +177,7 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         images::add_cover_page(&mut chapters, &images);
     }
     let data = build_chapter_content(&mut g, &chapters, &images, &footnote_keys, vertical)?;
+    crate::cancel::check_now()?;
     // Pictures no entry shows are dropped (#102).
     let shown: Vec<&str> = data
         .chunks
@@ -205,6 +206,7 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         section_names.push(name);
     }
     let pos = build_position_data(&section_names, &data);
+    crate::cancel::check_now()?;
     let f = build_fragment_538(&mut g, &section_names, rtl, writing_mode);
     g.push(f);
     declare_writing_mode_features(&mut g, writing_mode, &chapters, base_language == "ja");
@@ -367,6 +369,8 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         symtab.import_fragment(),
     ));
     g.fragments.sort_preferred();
+    // The book is written and read back whole from here: no check divides either.
+    crate::cancel::check_now()?;
     // The fragments hold the book now: what they were built from is not kept while they
     // are written and read back.
     drop((chapters, data, pos));

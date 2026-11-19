@@ -865,6 +865,7 @@ impl Walker<'_, '_, '_, '_> {
         let (mut rows, mut cells, mut captions) = (0usize, 0usize, 0usize);
         let mut long_cell = false;
         for e in dom.subtree(table) {
+            crate::cancel::check()?;
             let Some(tag) = local(dom, e) else {
                 continue;
             };
@@ -931,6 +932,7 @@ impl Walker<'_, '_, '_, '_> {
             return Ok(false);
         }
         for &row in &rows {
+            crate::cancel::check()?;
             let mut cells = cells_of(row);
             let (Some(first), Some(_), None) = (cells.next(), cells.next(), cells.next()) else {
                 return Ok(false);

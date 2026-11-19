@@ -152,6 +152,9 @@ pub enum Error {
     /// together past theirs.
     #[error("{0}")]
     TooLarge(String),
+    /// The conversion's deadline passed ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
 }
 
 /// [`Error::TooLarge`] when `file`, `len` bytes, is past

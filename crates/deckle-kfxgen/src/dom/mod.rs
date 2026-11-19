@@ -66,6 +66,15 @@ pub enum Error {
     /// [`deckle_limits::MAX_ENTITY_TEXT`] of text (DIVERGENCES.md, "Entities a file defines").
     #[error("this file's own entities make {0} of text")]
     EntityText(deckle_limits::TooLarge),
+    /// The conversion's deadline passed while the file was read as HTML ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
+}
+
+impl From<crate::cancel::TimedOut> for Error {
+    fn from(_: crate::cancel::TimedOut) -> Error {
+        Error::TimedOut
+    }
 }
 
 /// A node of a [`Dom`]: an element, or a comment or processing instruction

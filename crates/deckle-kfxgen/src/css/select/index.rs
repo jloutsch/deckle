@@ -227,6 +227,11 @@ impl DocIndex {
     /// Adds `n` steps to the work done on this document; [`TooLarge`] once the total is past
     /// [`MAX_SELECTOR_WORK`].
     pub(super) fn charge(&self, n: u64) -> Result<(), TooLarge> {
+        // A deadline passed stops the matching as the limit does; the caller that names the
+        // error says which it was (`crate::cancel::passed`).
+        if crate::cancel::check().is_err() {
+            return Err(TooLarge);
+        }
         let work = self.work.get().saturating_add(n);
         self.work.set(work);
         if work > MAX_SELECTOR_WORK {

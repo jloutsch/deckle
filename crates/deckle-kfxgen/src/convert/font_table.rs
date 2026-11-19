@@ -84,6 +84,7 @@ pub fn font_table(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<PyV
     // Faces some rule gives as TTF/OTF: a rule giving one of them only as WOFF adds nothing.
     let mut sfnt_faces = HashSet::new();
     for rule in rules {
+        crate::cancel::check()?;
         for href in src_urls(field(rule, "src")) {
             if let Some((_, Kind::Sfnt)) = fonts.src(&href)? {
                 sfnt_faces.insert(face_key(rule));
@@ -95,6 +96,7 @@ pub fn font_table(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<PyV
     let mut names = Names::default();
     let mut seen_hrefs = HashSet::new();
     for rule in rules {
+        crate::cancel::check_now()?;
         let family = normalize_family(field(rule, "font-family"));
         if family.is_empty() {
             continue;
@@ -521,7 +523,7 @@ impl<'a> Fonts<'a> {
 }
 
 fn read_error(e: InspectError) -> Error {
-    Error::Book(book::Error::from(e))
+    Error::from(book::Error::from(e))
 }
 
 /// `href.rsplit("/", 1)[-1]`.

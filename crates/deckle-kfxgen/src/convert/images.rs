@@ -106,6 +106,7 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
 
     let mut images = BTreeMap::new();
     for item in &book.oeb.manifest {
+        crate::cancel::check_now()?;
         if !item.media_type.to_lowercase().contains("image") {
             continue;
         }
@@ -186,7 +187,7 @@ fn refuse_svg(book: &Book) -> Result<(), Error> {
 }
 
 fn read_error(e: InspectError) -> Error {
-    Error::Book(book::Error::from(e))
+    Error::from(book::Error::from(e))
 }
 
 fn is_jpeg_or_png(data: &[u8]) -> bool {

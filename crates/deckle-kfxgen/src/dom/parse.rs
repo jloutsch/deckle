@@ -42,14 +42,19 @@ pub fn parse(bytes: &[u8]) -> Result<Dom, Error> {
         data = replace_user_entities(pre, &data)?;
     }
 
-    let data = preprocess(&data).replace('\0', "");
+    // Each step is a pass over the whole file: the deadline is checked between them.
+    crate::cancel::check_now()?;
+    let data = preprocess(&data)?.replace('\0', "");
     let raw = clean_word_doc(&data);
+    crate::cancel::check_now()?;
 
     // "Try with more & more drastic measures to parse"
     let dom = match xml_tree(&raw, pre)? {
         Some(dom) => dom,
         None => {
+            crate::cancel::check_now()?;
             let raw = replace_entities(&raw, true);
+            crate::cancel::check_now()?;
             match xml_tree(&raw, pre)? {
                 Some(dom) => dom,
                 None => html_tree(&raw)?,
@@ -359,9 +364,12 @@ pub(crate) fn calibre_isspace(s: &str) -> bool {
 /// pdftohtml output, with no search and replace (`html_preprocess_rules`): ligatures split,
 /// runs of 10,000 spaces dropped, spans out of the head, entities replaced, Word's
 /// `<![if …]>` dropped.
-fn preprocess(html: &str) -> String {
+fn preprocess(html: &str) -> Result<String, Error> {
     let mut out = String::with_capacity(html.len());
-    for c in html.chars() {
+    for (k, c) in html.chars().enumerate() {
+        if k % 4096 == 0 {
+            crate::cancel::check()?;
+        }
         if c == '\0' {
             continue;
         }
@@ -370,17 +378,17 @@ fn preprocess(html: &str) -> String {
             None => out.push(c),
         }
     }
-    let out = drop_long_space_runs(&out);
+    let out = drop_long_space_runs(&out)?;
     let out = HEAD.replace_all(&out, |c: &regex::Captures| {
         let inner = c[1].trim_matches(py_space);
         format!("<head>\n{}\n</head>", SPAN.replace_all(inner, ""))
     });
     let out = ENTITY.replace_all(&out, |c: &regex::Captures| replace_entities(&c[0], true));
-    MS_IF.replace_all(&out, "").into_owned()
+    Ok(MS_IF.replace_all(&out, "").into_owned())
 }
 
 /// `re.compile(r'\s{10000,}')` replaced with nothing.
-fn drop_long_space_runs(s: &str) -> Cow<'_, str> {
+fn drop_long_space_runs(s: &str) -> Result<Cow<'_, str>, Error> {
     let mut out: Option<String> = None;
     let mut copied = 0;
     let mut run_start = None;
@@ -392,7 +400,10 @@ fn drop_long_space_runs(s: &str) -> Cow<'_, str> {
             copied = end;
         }
     };
-    for (i, c) in s.char_indices() {
+    for (k, (i, c)) in s.char_indices().enumerate() {
+        if k % 4096 == 0 {
+            crate::cancel::check()?;
+        }
         if py_space(c) {
             run_start.get_or_insert(i);
             run_len += 1;
@@ -404,13 +415,13 @@ fn drop_long_space_runs(s: &str) -> Cow<'_, str> {
     if let Some(start) = run_start {
         flush(start, s.len(), run_len, &mut out);
     }
-    match out {
+    Ok(match out {
         Some(mut o) => {
             o.push_str(&s[copied..]);
             Cow::Owned(o)
         }
         None => Cow::Borrowed(s),
-    }
+    })
 }
 
 /// `calibre/__init__.py` `xml_replace_entities` (`keep_xml` true) and `replace_entities`: the
@@ -667,6 +678,7 @@ fn html_tree(data: &str) -> Result<Dom, Error> {
         if let Some(e) = parser.tokenizer.sink.sink.stopped.take() {
             return Err(e);
         }
+        crate::cancel::check()?;
     }
     let sink = parser.finish();
     if let Some(e) = sink.stopped.take() {

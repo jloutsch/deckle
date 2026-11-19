@@ -411,7 +411,10 @@ HTML fallback, and `html5ever` compares each attribute with the ones before it. 
 80,000 attributes after `<script><x y="</script>` (the scan reads one quoted value, `html5ever`
 ends the script and reads the `<p>`) takes 12 s in a release build; 80,000 in a plain tag took
 18 s before the scan counted them. `book::a_many_attribute_tag_read_as_html_is_a_known_gap`
-records the cost; the outcome note's "Before phase 4" lists the options.
+records the cost; the outcome note's "Before phase 4" lists the options. The conversion's time
+limit stops it ("Time for one book"): `html5ever` compares each attribute as it reads it, so
+the work spreads over the 64-byte pieces it is fed, and a check between pieces reads the
+deadline throughout.
 
 ## Calibre steps the element tree leaves out
 
@@ -1183,3 +1186,23 @@ differ from it here:
 - kfxgen has logged its warnings by the time it raises. `convert_into` keeps those said
   before an error in the caller's list, but for the pictures' warnings when the pictures
   themselves are refused; `convert` drops them all with the error.
+
+## Time for one book
+
+kfxgen runs as long as a book takes. The port stops a conversion once it has run
+`deckle_limits::MAX_CONVERT_SECONDS` (300 seconds) and refuses the book (`TimedOut` in
+`book::Error`, `convert::Error` and `GenerateError`: "this book took too long to convert"),
+where kfxgen would finish it. The deadline belongs to the thread that converts
+(`src/cancel.rs`), and the loops a book controls check it: each file read and styled, each
+64 bytes of a file read as HTML and each pass over it before, the selector matching, each
+element of the block and inline walks, the note and link scans, each picture, each font, and
+each block and piece of text the generator writes. Smallest known input: about 180 PNGs of
+1,920 × 1,920 pixels of 1-bit noise with a clear colour, each drawn onto white and written
+whole at the encoder's best level in 1.7 s (release build; worked out from the time of one,
+not run). The nine Gutenberg books convert in 2.7 s together.
+
+No check divides one picture's decode, drawing and encoding (1.6 s for the picture above,
+0.25 s for one of 100 megapixels fitted to 1,920 pixels), `roxmltree`'s parse of one XML file
+(0.8 s for a 31 MiB file of 256-attribute tags), or the KFX written and read back at the end
+(0.15 s for 100,000 paragraphs), so a conversion can run that long past its deadline (release
+build).

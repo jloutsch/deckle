@@ -480,6 +480,7 @@ impl Book<'_> {
                         ) => {
                             return Err(Error::TooLarge(format!("{name}: {e}")));
                         }
+                        Err(dom::Error::TimedOut) => return Err(Error::TimedOut),
                         Err(_) => None,
                     }
                 }
@@ -1454,8 +1455,10 @@ impl State {
             return Ok(false);
         };
         super::check_size(&base, bytes.len())?;
-        let Ok(dom) = dom::parse(&bytes) else {
-            return Ok(false);
+        let dom = match dom::parse(&bytes) {
+            Ok(dom) => dom,
+            Err(dom::Error::TimedOut) => return Err(Error::TimedOut),
+            Err(_) => return Ok(false),
         };
         self.toc = html_toc(&dom, &base, &frag, &self.hrefs);
         Ok(true)

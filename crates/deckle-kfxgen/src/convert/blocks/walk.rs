@@ -692,6 +692,7 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
 
     /// `_walk_element(elem)`, up to its container branch's `_walk_container`.
     pub(super) fn walk_element(&mut self, elem: NodeId, depth: usize) -> Result<(), ItemError> {
+        crate::cancel::check()?;
         if self.next_id > self.opts.blocks_left {
             return Err(ItemError::Error(too_many_blocks(self.opts.max_blocks)));
         }

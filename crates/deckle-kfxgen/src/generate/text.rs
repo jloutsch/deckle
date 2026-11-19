@@ -76,6 +76,7 @@ pub(crate) fn build_chapter_content(
     let mut toc_link_chunks: BTreeMap<usize, &TocLink> = BTreeMap::new();
 
     for chapter in chapters {
+        crate::cancel::check_now()?;
         let start_idx = chunks.len();
         let now = ChapterNow {
             start: start_idx,
@@ -256,6 +257,7 @@ pub(crate) fn build_chapter_content(
                 // chapter's last, else its start (:6483).
                 let mut pending: Vec<String> = Vec::new();
                 for (b_idx, block) in para_iter.iter().enumerate() {
+                    crate::cancel::check()?;
                     let first = chunks.len();
                     let unplaced = if let Some(t) = &block.table {
                         table_chunks::emit_table_chunks(block, t, &mut chunks);
@@ -522,6 +524,7 @@ pub(crate) fn build_chapter_content(
         let mut entry_runs = Vec::new();
         let mut open = Containers::new(vertical);
         for chunk_idx in start..end {
+            crate::cancel::check()?;
             let chunk = &chunks[chunk_idx];
             let around = open.around().cloned();
             let around = around.as_ref();
