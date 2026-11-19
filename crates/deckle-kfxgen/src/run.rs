@@ -4,14 +4,15 @@
 //! failure, a panic too, comes back as a [`Refusal`] of a bounded size.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
 use deckle_limits::{MAX_CONVERT_SECONDS, MAX_WARNING_CHARS, XmlError};
 
-use crate::convert::{self, ConvertOptions, cut, warn_all};
-use crate::generate::{GenerateError, generate_owned};
+use crate::convert::{self, ConvertOptions, cut, warn, warn_all};
+use crate::generate::{GenerateError, GenerateOutput, generate_owned};
 use crate::{book, cancel};
 
 /// The conversion thread's stack: a debug build's reader recurses about 10 KB a level of a
@@ -21,6 +22,10 @@ const STACK: usize = 64 << 20;
 
 /// [`Refusal::Invalid`]'s words for a panic inside the conversion.
 pub(crate) const STOPPED: &str = "the built-in converter stopped on this book";
+
+/// [`Refusal::Invalid`]'s words when the converter's own words say why, not the book's: what
+/// it says goes in a warning.
+pub(crate) const COULD_NOT: &str = "this book could not be converted by the built-in converter";
 
 /// A KFX [`epub_to_kfx`] made, with what kfxgen would have logged as a warning on the way.
 #[derive(Debug)]
@@ -84,14 +89,19 @@ pub struct Failure {
 /// come a second or two late; the thread is never left running). Everything the book made is
 /// dropped on that thread but the KFX's bytes. A panic there is [`Refusal::Invalid`] with
 /// [`STOPPED`]'s words, its message in the warnings, cut. Nothing is shared between calls:
-/// several threads may convert at once.
+/// several threads may convert at once. The path is the caller's: it must name a regular
+/// file, since opening one that blocks (a FIFO) waits outside any deadline.
+///
+/// What the book names (its files, the words of a panic) reaches a [`Refusal`] and the
+/// warnings made here with each control and bidi control character made harmless
+/// ([`clean`]): they are printed to terminals and logs.
 pub fn epub_to_kfx(epub: &Path, opts: &ConvertOptions) -> Result<Native, Failure> {
     let epub = epub.to_owned();
     let opts = ConvertOptions {
         disable_approximate_pages: true,
         ..*opts
     };
-    let limit = Duration::from_secs(MAX_CONVERT_SECONDS);
+    let limit = limit();
     #[cfg(test)]
     let limit = tests::DEADLINE.with(std::cell::Cell::get).unwrap_or(limit);
     let thread = std::thread::Builder::new()
@@ -107,35 +117,52 @@ pub fn epub_to_kfx(epub: &Path, opts: &ConvertOptions) -> Result<Native, Failure
     }
 }
 
+/// The time one conversion may take.
+pub(crate) fn limit() -> Duration {
+    Duration::from_secs(MAX_CONVERT_SECONDS)
+}
+
 /// [`epub_to_kfx`]'s work, on its thread.
 fn run(epub: &Path, opts: &ConvertOptions) -> Result<Native, Failure> {
     #[cfg(test)]
     if epub == Path::new(tests::PANICS) {
-        panic!("{}", "x".repeat(300));
+        panic!("{}\n{}", "x".repeat(150), "x".repeat(149));
     }
     let mut warnings = Vec::new();
     let model = match convert::convert_into(epub, opts, &mut warnings) {
         Ok(model) => model,
-        Err(e) => {
-            return Err(Failure {
-                refusal: e.into(),
-                warnings,
-            });
-        }
+        Err(e) => return Err(failure(e, warnings)),
     };
     match generate_owned(model) {
-        Ok(out) => {
-            warn_all(&mut warnings, out.warnings);
-            Ok(Native {
-                bytes: out.bytes,
-                warnings,
-            })
-        }
-        Err(e) => Err(Failure {
-            refusal: e.into(),
-            warnings,
-        }),
+        Ok(out) => Ok(native(warnings, out)),
+        Err(e) => Err(failure(e, warnings)),
     }
+}
+
+/// The KFX `out`, with the converter's `warnings` and then the generator's.
+fn native(mut warnings: Vec<String>, out: GenerateOutput) -> Native {
+    warn_all(&mut warnings, out.warnings);
+    Native {
+        bytes: out.bytes,
+        warnings,
+    }
+}
+
+/// The failure `e` is, after the converter's `warnings`. A [`COULD_NOT`] refusal's reason, in
+/// the converter's own words, goes in a last warning, cut and cleaned.
+fn failure<E: Into<Refusal> + fmt::Display>(e: E, mut warnings: Vec<String>) -> Failure {
+    let said = e.to_string();
+    let refusal = e.into();
+    if matches!(&refusal, Refusal::Invalid(w) if w == COULD_NOT) {
+        warn(
+            &mut warnings,
+            format!(
+                "  the built-in converter could not convert this book: {}",
+                bound(said)
+            ),
+        );
+    }
+    Failure { refusal, warnings }
 }
 
 /// The failure a panic with the payload `panic` is: its message, which can hold the book's
@@ -147,21 +174,46 @@ fn stopped(panic: &(dyn Any + Send)) -> Failure {
         .unwrap_or("no message");
     Failure {
         refusal: Refusal::Invalid(STOPPED.to_owned()),
-        warnings: vec![format!("  the built-in converter stopped: {}", cut(said))],
+        warnings: vec![format!(
+            "  the built-in converter stopped: {}",
+            clean(&cut(said))
+        )],
     }
 }
 
 /// `s`, a message that can hold a file name or text the book gives, cut in the middle to
 /// [`MAX_WARNING_CHARS`] characters, "…" marking the cut: its start and its end, where the
-/// reason is, are kept.
+/// reason is, are kept. [`clean`]ed.
 fn bound(s: String) -> String {
     let half = MAX_WARNING_CHARS / 2;
     let n = s.chars().count();
     if n <= MAX_WARNING_CHARS {
-        return s;
+        return clean(&s).into_owned();
     }
     let at = |c: usize| s.char_indices().nth(c).map_or(s.len(), |(i, _)| i);
-    format!("{}…{}", &s[..at(half)], &s[at(n - half)..])
+    clean(&format!("{}…{}", &s[..at(half)], &s[at(n - half)..])).into_owned()
+}
+
+/// `s` on one line, as it reads: a line break or tab a space, any other control character
+/// (ESC among them, which a terminal runs) and each bidi control (which turns the text round
+/// it) U+FFFD.
+fn clean(s: &str) -> Cow<'_, str> {
+    let harmful = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    };
+    if !s.chars().any(harmful) {
+        return Cow::Borrowed(s);
+    }
+    Cow::Owned(
+        s.chars()
+            .map(|c| match c {
+                '\n' | '\r' | '\t' => ' ',
+                c if harmful(c) => '\u{FFFD}',
+                c => c,
+            })
+            .collect(),
+    )
 }
 
 impl From<book::Error> for Refusal {
@@ -176,13 +228,11 @@ impl From<book::Error> for Refusal {
                 what: bound(e.to_string()),
             },
             E::TimedOut => Refusal::TimedOut,
-            e @ (E::Io(_)
-            | E::Zip(_)
-            | E::Xml { .. }
-            | E::Encoding { .. }
-            | E::Package(_)
-            | E::Drm
-            | E::NoDefault { .. }) => Refusal::Invalid(bound(e.to_string())),
+            // The converter's words, not the book's: [`failure`] keeps them in a warning.
+            E::Io(_) | E::NoDefault { .. } => Refusal::Invalid(COULD_NOT.to_owned()),
+            e @ (E::Zip(_) | E::Xml { .. } | E::Encoding { .. } | E::Package(_) | E::Drm) => {
+                Refusal::Invalid(bound(e.to_string()))
+            }
         }
     }
 }
@@ -194,7 +244,7 @@ impl From<convert::Error> for Refusal {
             E::Book(e) => e.into(),
             E::Unsupported { feature, file } => Refusal::Unsupported {
                 feature: feature.to_owned(),
-                file: cut(&file).into_owned(),
+                file: clean(&cut(&file)).into_owned(),
             },
             E::NoContent => Refusal::NoContent,
             E::TooLarge { what } => Refusal::TooLarge { what: bound(what) },
@@ -214,7 +264,8 @@ impl From<GenerateError> for Refusal {
                 file: String::new(),
             },
             E::TimedOut => Refusal::TimedOut,
-            e @ (E::Model(_) | E::Container(_)) => Refusal::Invalid(bound(e.to_string())),
+            // The converter's words, not the book's: [`failure`] keeps them in a warning.
+            E::Model(_) | E::Container(_) => Refusal::Invalid(COULD_NOT.to_owned()),
         }
     }
 }
@@ -224,7 +275,8 @@ mod tests {
     use super::*;
     use crate::generate::generate;
 
-    /// A book [`epub_to_kfx`] panics on, in tests, with a message of 300 characters.
+    /// A book [`epub_to_kfx`] panics on, in tests, with a message of 300 characters, a line
+    /// break among them.
     pub(super) const PANICS: &str = "deckle-kfxgen-panics-on-this.epub";
 
     thread_local! {
@@ -316,7 +368,8 @@ mod tests {
             got.refusal.to_string(),
             "the built-in converter stopped on this book"
         );
-        let cut = format!("{}…", "x".repeat(deckle_limits::MAX_WARNING_CHARS));
+        // Cut at 200 characters, its line break a space.
+        let cut = format!("{} {}…", "x".repeat(150), "x".repeat(49));
         assert_eq!(
             got.warnings,
             [format!("  the built-in converter stopped: {cut}")]
@@ -343,5 +396,41 @@ mod tests {
             Refusal::TimedOut.to_string(),
             "this book took longer than 300 seconds to convert"
         );
+    }
+
+    /// The deadline outside tests is `MAX_CONVERT_SECONDS`.
+    #[test]
+    fn the_deadline_is_the_time_limit() {
+        assert_eq!(limit(), Duration::from_secs(MAX_CONVERT_SECONDS));
+    }
+
+    /// The generator's warnings follow the converter's, counted past `MAX_WARNINGS` as the
+    /// converter's are.
+    #[test]
+    fn the_generators_warnings_are_counted_with_the_converters() {
+        let mine: Vec<String> = (0..deckle_limits::MAX_WARNINGS - 1)
+            .map(|i| format!("  w{i}"))
+            .collect();
+        let out = GenerateOutput {
+            bytes: Vec::new(),
+            fragments: deckle_kfx::fragment::FragmentList::new(),
+            warnings: (0..5).map(|i| format!("  g{i}")).collect(),
+        };
+        let got = native(mine, out).warnings;
+        assert_eq!(got.len(), deckle_limits::MAX_WARNINGS);
+        assert_eq!(got[0], "  w0");
+        assert_eq!(got[got.len() - 1], "  and 5 more warnings");
+    }
+
+    /// Line breaks and tabs become spaces; other control characters and bidi controls U+FFFD.
+    #[test]
+    fn control_and_bidi_characters_are_made_harmless() {
+        assert_eq!(clean("a\nb\r\tc"), "a b  c");
+        assert_eq!(clean("a\u{1b}[2J"), "a\u{FFFD}[2J");
+        assert_eq!(
+            clean("a\u{202E}b\u{2066}\u{061C}"),
+            "a\u{FFFD}b\u{FFFD}\u{FFFD}"
+        );
+        assert!(matches!(clean("plain «é»"), Cow::Borrowed(_)));
     }
 }

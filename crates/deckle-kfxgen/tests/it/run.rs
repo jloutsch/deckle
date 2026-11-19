@@ -263,3 +263,171 @@ fn the_corpus_converts_through_epub_to_kfx() {
     }
     eprintln!("all nine through epub_to_kfx: {total:?}");
 }
+
+/// An EPUB at `path` whose `container.xml` names `opf_name` (as XML text), holding `opf` there
+/// and `files`.
+fn epub_named(path: &Path, opf_name: &str, opf: &str, files: &[(&str, &[u8])]) {
+    let container = format!(
+        r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="{opf_name}" media-type="application/oebps-package+xml"/></rootfiles></container>"#
+    );
+    let opf_file = opf_name.replace("&#10;", "\n");
+    let mut entries: Vec<(&str, &[u8], u64)> = vec![
+        ("mimetype", b"application/epub+zip", 20),
+        (
+            "META-INF/container.xml",
+            container.as_bytes(),
+            container.len() as u64,
+        ),
+        (&opf_file, opf.as_bytes(), opf.len() as u64),
+    ];
+    for (name, data) in files {
+        entries.push((name, data, data.len() as u64));
+    }
+    std::fs::write(path, fixtures::stored_zip(&entries)).unwrap();
+}
+
+/// An OPF of `items` and the spine `spine` (idrefs).
+fn opf_of(items: &str, spine: &[&str]) -> String {
+    let spine: String = spine
+        .iter()
+        .map(|id| format!(r#"<itemref idref="{id}"/>"#))
+        .collect();
+    format!(
+        r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine>{spine}</spine></package>"#
+    )
+}
+
+/// A page whose `<body>` holds `body`.
+fn page_of(body: &str) -> String {
+    format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{body}</body></html>"#
+    )
+}
+
+/// Whether `s` holds a character a terminal or a log reads as more than text.
+fn harmful(s: &str) -> bool {
+    s.chars().any(|c| {
+        c.is_control() || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    })
+}
+
+/// File names holding a line break, an ESC sequence or a right-to-left override reach the
+/// refusal that names them made harmless: a tag of too many attributes, and math.
+#[test]
+fn file_names_reach_a_refusal_without_control_characters() {
+    let attrs: String = (0..300).map(|i| format!(r#" a{i}="""#)).collect();
+    let too_many = page_of(&format!("<p{attrs}>x</p>"));
+    let math = page_of(r#"<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>"#);
+    let dir = tempfile::tempdir().unwrap();
+    for (name, href) in [
+        (
+            "a\nb. Then delete it.xhtml",
+            "a%0Ab.%20Then%20delete%20it.xhtml",
+        ),
+        ("a\u{1b}[2J.xhtml", "a%1B%5B2J.xhtml"),
+        ("a\u{202E}lmth.xhtml", "a\u{202E}lmth.xhtml"),
+    ] {
+        for page in [&too_many, &math] {
+            let path = dir.path().join("book.epub");
+            let opf = opf_of(
+                &format!(r#"<item id="c" href="{href}" media-type="application/xhtml+xml"/>"#),
+                &["c"],
+            );
+            epub_named(&path, "content.opf", &opf, &[(name, page.as_bytes())]);
+            let got = epub_to_kfx(&path, &ConvertOptions::default()).map(drop);
+            let refusal = got.unwrap_err().refusal;
+            let said = refusal.to_string();
+            assert!(
+                matches!(
+                    refusal,
+                    Refusal::TooLarge { .. } | Refusal::Unsupported { .. }
+                ),
+                "{name:?}: {refusal:?}"
+            );
+            assert!(!harmful(&said), "{name:?}: {said:?}");
+        }
+    }
+    // An OPF whose name holds a line break, read as nothing: an `Invalid` naming it.
+    let path = dir.path().join("opf.epub");
+    epub_named(&path, "a&#10;b.opf", "<package", &[]);
+    let got = epub_to_kfx(&path, &ConvertOptions::default()).map(drop);
+    let refusal = got.unwrap_err().refusal;
+    assert!(matches!(refusal, Refusal::Invalid(_)), "{refusal:?}");
+    assert!(!harmful(&refusal.to_string()), "{refusal:?}");
+}
+
+/// The warnings said before the generator refuses a book are kept: a stylesheet listed in the
+/// spine, then preformatted text, which the generator does not write yet.
+#[test]
+fn the_warnings_before_a_generator_refusal_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let opf = opf_of(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="s" href="s.css" media-type="text/css"/>"#,
+        &["c", "s"],
+    );
+    let page = page_of("<pre>a\n  b</pre>");
+    epub_named(
+        &path,
+        "content.opf",
+        &opf,
+        &[("c.xhtml", page.as_bytes()), ("s.css", b"p {}")],
+    );
+    let got = epub_to_kfx(&path, &ConvertOptions::default())
+        .map(drop)
+        .unwrap_err();
+    assert_eq!(
+        got.refusal,
+        Refusal::Unsupported {
+            feature: "preformatted text".to_owned(),
+            file: String::new()
+        }
+    );
+    assert_eq!(
+        got.warnings,
+        [r#"  Spine item "s.css" is not a document: left out"#]
+    );
+}
+
+/// An OPF nested past the reader's depth is too large, not unreadable.
+#[test]
+fn an_opf_nested_too_deep_is_too_large() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let opf = opf_of(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        &["c"],
+    )
+    .replace(
+        "</metadata>",
+        &format!("{}{}</metadata>", "<x>".repeat(300), "</x>".repeat(300)),
+    );
+    let page = page_of("<p>x</p>");
+    epub_named(&path, "content.opf", &opf, &[("c.xhtml", page.as_bytes())]);
+    let got = epub_to_kfx(&path, &ConvertOptions::default()).map(drop);
+    let refusal = got.unwrap_err().refusal;
+    assert!(matches!(refusal, Refusal::TooLarge { .. }), "{refusal:?}");
+}
+
+/// A refusal in the converter's own words (here a span's margin of 42 digits, which the KFX's
+/// decimals cannot hold) says one plain sentence; the words go in the last warning.
+#[test]
+fn the_converters_own_words_go_in_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let digits = "123456789012345678901234567890123456789012";
+    let page = format!(r#"<p>a <span style="margin-left: {digits}em">b</span> c</p>"#);
+    book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    let got = epub_to_kfx(&path, &ConvertOptions::default())
+        .map(drop)
+        .unwrap_err();
+    assert_eq!(
+        got.refusal.to_string(),
+        "this book could not be converted by the built-in converter"
+    );
+    let last = got.warnings.last().unwrap();
+    assert!(
+        last.starts_with("  the built-in converter could not convert this book: model: "),
+        "{last}"
+    );
+}
