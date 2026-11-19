@@ -406,6 +406,12 @@ date; the EPUB 2 creators, languages or dates) or of the landmarks' titles add u
 the OPF's or the nav's own bytes, before making them. Elements apart hold text apart, so only
 nesting can pass it; text a DTD entity expands could too, in principle.
 
+The same bound holds for a document's `<style>` texts and for the titles of a contents page's
+links, against that document's own bytes. There entity text does pass it: a document whose
+DOCTYPE defines an entity of 1,020 bytes and names it 20 times in one `<style>`, or in one
+contents link, is refused, though nothing in it is nested (the message still names nested
+elements). Calibre reads it.
+
 Known gap: a tag the XML scan does not see is not counted when `html5ever` reads the file in the
 HTML fallback, and `html5ever` compares each attribute with the ones before it. A `<p>` of
 80,000 attributes after `<script><x y="</script>` (the scan reads one quoted value, `html5ever`
