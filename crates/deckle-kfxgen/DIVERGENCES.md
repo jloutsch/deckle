@@ -383,12 +383,19 @@ declares, or else by uchardet's guess (`base.py` `OEBBook.decode`, `chardet.py`
 
 Calibre replaces the entities a document's DOCTYPE defines with their text, however much text
 that makes (`parse_html`). A short value referenced many times multiplies: a 100 KB file can
-name 100 MB. The port refuses a file whose entities would make more than 16 MB
-(`deckle_limits::MAX_ENTITY_TEXT`, `dom::Error::EntityText`). The OPF, the nav, the NCX and an
-XML item, which lxml (and `roxmltree` in the port) parse with their DOCTYPE, are refused the
-same way before they are parsed, an entity naming others counted with theirs
-(`book::Error::TooLarge`, "content.opf: its entities make more than 16 MiB of text"): an OPF of
-900 KB naming an entity of 4,000 bytes 300,000 times peaked at 2.4 GB before.
+name 100 MB. The port refuses a file whose entities would make more than 16 MiB
+(`deckle_limits::MAX_ENTITY_TEXT`, `dom::Error::EntityText`). Every file the port parses with
+its DOCTYPE (the OPF, the nav, the NCX, an XML item, and a page whose root is not `<html`,
+such as `<h:html>`) is refused the same way before it is parsed, by
+`deckle_limits::parse_xml_limiting_attributes`: it reads the DOCTYPE declaration by
+declaration, as the parser does (comments, processing instructions and quoted values skipped),
+takes each entity whatever its name and parameter entities too, and counts an entity naming
+others with theirs, 11 levels deep (the parser expands 10)
+(`book::Error::TooLarge`, "content.opf: this file's entities make more than 16 MiB of text").
+Before, an OPF of 900 KB naming an entity of 4,000 bytes 300,000 times peaked at 2.4 GB, a
+nav of 150 KB declaring it as a parameter entity at 2.5 GB, and a 9 KB `<h:html>` page at
+2.4 GB. The count is an upper bound: names in comments count, and a name declared twice
+counts its larger value where the parser takes the first.
 
 ## Files too large to read
 

@@ -5,9 +5,12 @@
 //! reject anything, and a stack overflow aborts the process. So the text is scanned first, in a
 //! single pass that never counts lower than either parser nests.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 
-use crate::MAX_DEPTH;
+use crate::{MAX_DEPTH, MAX_ENTITY_TEXT};
 
 /// The deepest element nesting in `xml`, counted from tags alone; stops at `limit + 1`.
 ///
@@ -188,6 +191,11 @@ struct Scan<U> {
     /// The most attributes a start tag may have: each `=` outside a quoted run counts one.
     /// `usize::MAX` for the depth check alone.
     max_attributes: usize,
+    /// Each `<!ENTITY` declaration of a DOCTYPE subset: where its name and its first quoted
+    /// value stand.
+    entities: RefCell<Vec<(Range<usize>, Range<usize>)>>,
+    /// Where the first DOCTYPE ends.
+    doctype_end: Cell<Option<usize>>,
 }
 
 impl<U: Units> Scan<U> {
@@ -198,6 +206,8 @@ impl<U: Units> Scan<U> {
             n,
             check_encoding,
             max_attributes: usize::MAX,
+            entities: RefCell::default(),
+            doctype_end: Cell::default(),
         }
     }
 
@@ -347,6 +357,9 @@ impl<U: Units> Scan<U> {
             } else if self.starts(i, b"<!D") || self.starts(i, b"<!d") {
                 // quick-xml takes any `<!D` or `<!d` for a DOCTYPE.
                 i = self.doctype(i + 3)?;
+                if self.doctype_end.get().is_none() {
+                    self.doctype_end.set(Some(i));
+                }
             } else if self.starts(i, b"<!") {
                 // Neither parser reads on past this; count what follows as content.
                 i += 1;
@@ -446,7 +459,9 @@ impl<U: Units> Scan<U> {
             } else if self.starts(j, b"<!--") {
                 j = self.past(j + 4, b"-->")?;
             } else if self.starts(j, b"<!ENTITY") {
-                j = self.declaration(j + 8, true)?;
+                let end = self.declaration(j + 8, true)?;
+                self.note_entity(j + 8, end);
+                j = end;
             } else if self.starts(j, b"<!ATTLIST") || self.starts(j, b"<!NOTATION") {
                 j = self.declaration(j + 9, false)?;
             } else if self.starts(j, b"<!ELEMENT") {
@@ -465,6 +480,35 @@ impl<U: Units> Scan<U> {
             }
         }
         Err(Verdict::Unterminated)
+    }
+
+    /// Notes the name and first quoted value of the entity declared from `from` to `end`. A
+    /// parameter entity (`<!ENTITY % name …>`) is noted with the others: roxmltree keeps it in
+    /// the same list and expands `&name;` with it. An external entity's first quoted string is
+    /// its identifier, noted as if it were the value.
+    fn note_entity(&self, from: usize, end: usize) {
+        let skip_space = |mut k: usize| {
+            while k < end && self.is_space(k) {
+                k += 1;
+            }
+            k
+        };
+        let mut k = skip_space(from);
+        if self.is(k, b'%') {
+            k = skip_space(k + 1);
+        }
+        let name = k;
+        while k < end && !self.is_space(k) && !self.is(k, b'"') && !self.is(k, b'\'') {
+            k += 1;
+        }
+        let Some(open) = (k..end).find(|&q| self.is(q, b'"') || self.is(q, b'\'')) else {
+            return;
+        };
+        let quote = self.u.at(open);
+        let Some(close) = (open + 1..end).find(|&q| self.u.at(q) == quote) else {
+            return;
+        };
+        self.entities.borrow_mut().push((name..k, open + 1..close));
     }
 
     /// Past the `>` ending a declaration whose quoted values may hold `>`, as quick-xml reads
@@ -507,6 +551,9 @@ pub enum XmlError {
     /// A start tag has more attributes than the limit given
     /// ([`parse_xml_limiting_attributes`]).
     TooManyAttributes(usize),
+    /// With DTDs allowed, the entities the DOCTYPE defines would make more than this many
+    /// bytes of text where the file names them ([`MAX_ENTITY_TEXT`]).
+    EntityText(u64),
 }
 
 impl fmt::Display for XmlError {
@@ -523,6 +570,11 @@ impl fmt::Display for XmlError {
             XmlError::TooManyAttributes(max) => {
                 write!(f, "this file has a start tag of more than {max} attributes")
             }
+            XmlError::EntityText(limit) => write!(
+                f,
+                "this file's entities make more than {} MiB of text",
+                limit >> 20
+            ),
         }
     }
 }
@@ -543,8 +595,9 @@ impl From<roxmltree::Error> for XmlError {
 }
 
 /// `roxmltree::Document::parse_with_options`, after checking that `text` nests no more than
-/// [`MAX_DEPTH`] deep and defines no entity holding markup. Every parse of file content goes
-/// through this.
+/// [`MAX_DEPTH`] deep and defines no entity holding markup, and, when `options` allows a DTD,
+/// that the entities it defines make no more than [`MAX_ENTITY_TEXT`] of text where it names
+/// them ([`XmlError::EntityText`]). Every parse of file content goes through this.
 ///
 /// Text that ends inside a comment, CDATA section, PI, quoted value or DOCTYPE, or whose
 /// DOCTYPE holds markup where none may stand, is refused with [`XmlError::Malformed`] before
@@ -580,12 +633,94 @@ fn parse_scanned<'input>(
     let mut scan = Scan::new(Bytes(text.as_bytes()), false);
     scan.max_attributes = max_attributes;
     match scan.run(MAX_DEPTH) {
-        Verdict::Within => Ok(roxmltree::Document::parse_with_options(text, options)?),
+        Verdict::Within => {
+            let entities = scan.entities.borrow();
+            let from = scan.doctype_end.get().unwrap_or(0);
+            if options.allow_dtd
+                && entity_text(text.as_bytes(), &entities, from, MAX_ENTITY_TEXT) > MAX_ENTITY_TEXT
+            {
+                return Err(XmlError::EntityText(MAX_ENTITY_TEXT));
+            }
+            Ok(roxmltree::Document::parse_with_options(text, options)?)
+        }
         Verdict::TooDeep => Err(XmlError::TooDeep),
         Verdict::EntityMarkup => Err(XmlError::EntityMarkup),
         Verdict::TooManyAttributes => Err(XmlError::TooManyAttributes(max_attributes)),
         Verdict::Unterminated | Verdict::Malformed | Verdict::Encoding => Err(XmlError::Malformed),
     }
+}
+
+/// How deep roxmltree expands a name inside another (`EntityReferenceLoop` past 10), and one
+/// more.
+const ENTITY_LEVELS: usize = 11;
+
+/// The most text `entities` (the scan's notes on `xml`) can make where `xml` names them after
+/// its DOCTYPE (from `from`), counted to just past `limit`. A name counts its value's bytes
+/// plus what each name in the value makes, [`ENTITY_LEVELS`] deep, and a name declared twice
+/// counts its larger value. An upper bound: roxmltree expands names only in text and
+/// attribute values, takes the first declaration, and stops a name that leads to more than
+/// 255 others.
+fn entity_text(
+    xml: &[u8],
+    entities: &[(Range<usize>, Range<usize>)],
+    from: usize,
+    limit: u64,
+) -> u64 {
+    if entities.is_empty() {
+        return 0;
+    }
+    let mut ids: HashMap<&[u8], usize> = HashMap::new();
+    for (name, _) in entities {
+        let next = ids.len();
+        ids.entry(&xml[name.clone()]).or_insert(next);
+    }
+    // Each name's values: the value's bytes and the declared names it holds.
+    let mut values: Vec<Vec<(u64, Vec<usize>)>> = vec![Vec::new(); ids.len()];
+    for (name, value) in entities {
+        let named = references(&xml[value.clone()])
+            .filter_map(|r| ids.get(r).copied())
+            .collect();
+        values[ids[&xml[name.clone()]]].push((value.len() as u64, named));
+    }
+    let cap = limit.saturating_add(1);
+    let mut size = vec![0u64; ids.len()];
+    for _ in 0..ENTITY_LEVELS {
+        size = (values.iter())
+            .map(|vs| {
+                (vs.iter())
+                    .map(|(len, named)| {
+                        (named.iter()).fold(*len, |n, &r| n.saturating_add(size[r]).min(cap))
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+    }
+    let mut total: u64 = 0;
+    for r in references(xml.get(from..).unwrap_or_default()) {
+        if let Some(&id) = ids.get(r) {
+            total = total.saturating_add(size[id]);
+            if total > limit {
+                break;
+            }
+        }
+    }
+    total
+}
+
+/// The names of the entity references (`&name;`, not `&#…;`) in `text`, read loosely: any run
+/// of bytes up to `;` that holds no space, quote, `<`, `>` or `&`. A name roxmltree reads is
+/// among them.
+fn references(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    text.split(|&b| b == b'&').skip(1).filter_map(|rest| {
+        let end = rest.iter().position(|&b| {
+            matches!(
+                b,
+                b';' | b' ' | b'\t' | b'\r' | b'\n' | b'<' | b'>' | b'"' | b'\''
+            )
+        })?;
+        (rest[end] == b';' && end > 0 && rest[0] != b'#').then(|| &rest[..end])
+    })
 }
 
 #[cfg(test)]
@@ -1491,5 +1626,155 @@ mod tests {
     fn attributes_count_per_tag() {
         let many = format!("<r>{}</r>", "<p a=\"1\" b=\"2\"/>".repeat(100));
         assert_eq!(limited(&many, 2), Ok(()));
+    }
+}
+
+#[cfg(test)]
+mod entity_text {
+    use super::*;
+    use crate::MAX_ENTITY_TEXT;
+
+    /// A DOCTYPE declaring `decl` (which defines `e` as `value`), then a root naming `&e;`
+    /// `n` times.
+    fn named(decl: &str, value: &str, n: usize) -> String {
+        format!(
+            "<!DOCTYPE d [{}]><d>{}</d>",
+            decl.replace("VALUE", value),
+            "&e;".repeat(n)
+        )
+    }
+
+    fn dtd<'a>() -> roxmltree::ParsingOptions<'a> {
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        }
+    }
+
+    /// Text length of the root, or the error.
+    fn text_len(xml: &str) -> Result<usize, XmlError> {
+        parse_xml(xml, dtd()).map(|d| d.root_element().text().map_or(0, str::len))
+    }
+
+    /// Each way of declaring `e` that roxmltree expands as `&e;`: a parameter entity, a name
+    /// of non-ASCII letters, and one after a commented-out declaration of the same name.
+    const SPELLINGS: [(&str, &str); 4] = [
+        ("plain", r#"<!ENTITY e "VALUE">"#),
+        ("parameter", r#"<!ENTITY % e "VALUE">"#),
+        (
+            "commented",
+            r#"<!-- <!ENTITY e "x"> --><!ENTITY e "VALUE">"#,
+        ),
+        ("after a PI", r#"<?p <!ENTITY e "x">?><!ENTITY e "VALUE">"#),
+    ];
+
+    #[test]
+    fn every_spelling_roxmltree_expands_is_counted() {
+        let value = "x".repeat(4_000);
+        let over = usize::try_from(MAX_ENTITY_TEXT).unwrap() / 4_000 + 1;
+        for (what, decl) in SPELLINGS {
+            // Under the limit roxmltree expands the name: the spelling is one it reads.
+            assert_eq!(text_len(&named(decl, &value, 10)), Ok(40_000), "{what}");
+            assert_eq!(
+                text_len(&named(decl, &value, over)),
+                Err(XmlError::EntityText(MAX_ENTITY_TEXT)),
+                "{what}"
+            );
+        }
+        // A name of non-ASCII letters.
+        let xml = |n| {
+            format!(
+                "<!DOCTYPE d [<!ENTITY é \"{value}\">]><d>{}</d>",
+                "&é;".repeat(n)
+            )
+        };
+        assert_eq!(text_len(&xml(10)), Ok(40_000));
+        assert_eq!(
+            text_len(&xml(over)),
+            Err(XmlError::EntityText(MAX_ENTITY_TEXT))
+        );
+    }
+
+    #[test]
+    fn names_in_attribute_values_count() {
+        let value = "x".repeat(4_000);
+        let over = usize::try_from(MAX_ENTITY_TEXT).unwrap() / 4_000 + 1;
+        let xml = format!(
+            "<!DOCTYPE d [<!ENTITY e \"{value}\">]><d a=\"{}\"/>",
+            "&e;".repeat(over)
+        );
+        assert_eq!(
+            parse_xml(&xml, dtd()).map(|_| ()),
+            Err(XmlError::EntityText(MAX_ENTITY_TEXT))
+        );
+    }
+
+    /// A chain of entities each naming the next, as deep as roxmltree expands (10 levels):
+    /// the text at the bottom counts for every name of the top.
+    #[test]
+    fn nested_names_count_to_the_depth_roxmltree_expands() {
+        let chain = |levels: usize, n: usize| {
+            let mut decls = format!("<!ENTITY e1 \"{}\">", "x".repeat(4_000));
+            for k in 2..=levels {
+                decls.push_str(&format!("<!ENTITY e{k} \"&e{};\">", k - 1));
+            }
+            format!(
+                "<!DOCTYPE d [{decls}]><d>{}</d>",
+                format!("&e{levels};").repeat(n)
+            )
+        };
+        assert_eq!(text_len(&chain(10, 10)), Ok(40_000));
+        // One level more is roxmltree's own error.
+        assert!(matches!(
+            text_len(&chain(11, 1)),
+            Err(XmlError::Parse(roxmltree::Error::EntityReferenceLoop(_)))
+        ));
+        let over = usize::try_from(MAX_ENTITY_TEXT).unwrap() / 4_000 + 1;
+        assert_eq!(
+            text_len(&chain(10, over)),
+            Err(XmlError::EntityText(MAX_ENTITY_TEXT))
+        );
+        // A name naming another 200 times: 4,200 names of it would make 3.4 GB.
+        let fan = format!(
+            "<!DOCTYPE d [<!ENTITY a \"{}\"><!ENTITY e \"{}\">]><d>{}</d>",
+            "x".repeat(4_000),
+            "&a;".repeat(200),
+            "&e;".repeat(1_500)
+        );
+        assert_eq!(text_len(&fan), Err(XmlError::EntityText(MAX_ENTITY_TEXT)));
+        assert_eq!(
+            XmlError::EntityText(MAX_ENTITY_TEXT).to_string(),
+            "this file's entities make more than 16 MiB of text"
+        );
+    }
+
+    #[test]
+    fn small_entities_and_character_references_are_read() {
+        let xhtml = "<!DOCTYPE html [<!ENTITY nbsp \"&#160;\"><!ENTITY mdash \"&#8212;\">]><d>a&nbsp;b&mdash;c&amp;d&#38;</d>";
+        assert_eq!(
+            parse_xml(xhtml, dtd()).unwrap().root_element().text(),
+            Some("a\u{a0}b\u{2014}c&d&")
+        );
+        // Many names of a small entity, well under the limit.
+        let many = named(r#"<!ENTITY e "VALUE">"#, "word", 100_000);
+        assert_eq!(text_len(&many), Ok(400_000));
+    }
+
+    #[test]
+    fn without_a_dtd_nothing_changes() {
+        // No DOCTYPE: names are roxmltree's to refuse, as before.
+        assert!(matches!(
+            parse_xml("<d>&e;</d>", Default::default()),
+            Err(XmlError::Parse(roxmltree::Error::UnknownEntityReference(
+                ..
+            )))
+        ));
+        // A DOCTYPE with DTDs not allowed: roxmltree's error, as before.
+        let over = usize::try_from(MAX_ENTITY_TEXT).unwrap() / 4_000 + 1;
+        let xml = named(r#"<!ENTITY e "VALUE">"#, &"x".repeat(4_000), over);
+        assert!(matches!(
+            parse_xml(&xml, Default::default()),
+            Err(XmlError::Parse(roxmltree::Error::DtdDetected))
+        ));
     }
 }

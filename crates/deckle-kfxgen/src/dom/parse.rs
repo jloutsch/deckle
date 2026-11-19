@@ -573,6 +573,10 @@ fn xml_tree(data: &str, pre: &str) -> Result<Option<Dom>, Error> {
         }
         // Past it the file is refused: read as HTML the tag would cost as much.
         Err(XmlError::TooManyAttributes(max)) => return Err(Error::TooManyAttributes(max)),
+        // A DOCTYPE the split at `<html` left in place (a root such as `<h:html>`).
+        Err(XmlError::EntityText(limit)) => {
+            return Err(Error::EntityText(deckle_limits::TooLarge { limit }));
+        }
         Err(_) => return Ok(None),
     };
     let dom = from_xml(&doc);

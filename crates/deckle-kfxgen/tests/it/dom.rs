@@ -586,6 +586,39 @@ fn entities_past_16_mb_are_refused() {
     );
 }
 
+/// A page whose root is not `<html` (here `<h:html>`, valid XHTML) keeps its DOCTYPE for the
+/// XML parser, which counts its entities the same way: an entity naming one of 4,000 bytes
+/// 200 times, named 1,500 times by a 9 KB page (1.2 GB as read), peaked at 2.4 GB before.
+#[test]
+fn entities_of_a_page_with_a_prefixed_root_are_refused_before_it_is_parsed() {
+    let page = |subset: &str, body: &str| {
+        format!(
+            r#"<?xml version="1.0"?><!DOCTYPE h:html [{subset}]><h:html xmlns:h="http://www.w3.org/1999/xhtml"><h:head><h:title>T</h:title></h:head><h:body><h:p>{body}</h:p></h:body></h:html>"#
+        )
+    };
+    let src = page(
+        &format!(
+            r#"<!ENTITY a "{}"><!ENTITY e "{}">"#,
+            "x".repeat(4_000),
+            "&a;".repeat(200)
+        ),
+        &"&e;".repeat(1_500),
+    );
+    assert!(src.len() < 10_000, "{}", src.len());
+    let (r, peak) = crate::support::peak_by(|| dom::parse(src.as_bytes()).map(|_| ()));
+    match r {
+        Err(e @ Error::EntityText(_)) => assert!(e.to_string().contains("16 MB"), "{e}"),
+        other => panic!("expected EntityText, got {other:?}"),
+    }
+    assert!(peak < 50 << 20, "{} MB", peak >> 20);
+    // Small entities are replaced.
+    let src = page(r#"<!ENTITY who "the author">"#, "By &who;.");
+    assert_eq!(
+        first_p_text(&dom::parse(src.as_bytes()).unwrap()),
+        "By the author."
+    );
+}
+
 #[test]
 fn ten_thousand_nested_spans_do_not_overflow() {
     let src = format!(

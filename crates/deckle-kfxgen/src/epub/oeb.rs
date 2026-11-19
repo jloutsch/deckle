@@ -361,17 +361,19 @@ fn sheet_refs(text: &str) -> (Vec<String>, Vec<String>) {
 /// `f` of the XML file `file`'s `text` parsed ([`package::parse_with`]), or None when
 /// `deckle_limits::parse_xml` refuses it (too deep, an entity with markup) or it is not
 /// well-formed. [`Error::TooLarge`] past `deckle_limits::MAX_CONTENT_FILE_BYTES`,
-/// [`MAX_DOM_NODES`] nodes or a tag of more than `MAX_TAG_ATTRIBUTES` attributes.
+/// [`MAX_DOM_NODES`] nodes, a tag of more than `MAX_TAG_ATTRIBUTES` attributes, or entities
+/// that make more than `deckle_limits::MAX_ENTITY_TEXT` of text.
 fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result<Option<R>, Error> {
     super::check_size(file, text.len())?;
-    package::check_entity_text(file, text)?;
     match package::parse_with(text, f) {
         Ok(r) => Ok(Some(r)),
         Err(XmlError::Parse(roxmltree::Error::NodesLimitReached)) => Err(Error::TooLarge(format!(
             "{file}: {}",
             dom::Error::TooManyNodes(MAX_DOM_NODES)
         ))),
-        Err(e @ XmlError::TooManyAttributes(_)) => Err(Error::TooLarge(format!("{file}: {e}"))),
+        Err(e @ (XmlError::TooManyAttributes(_) | XmlError::EntityText(_))) => {
+            Err(Error::TooLarge(format!("{file}: {e}")))
+        }
         Err(_) => Ok(None),
     }
 }

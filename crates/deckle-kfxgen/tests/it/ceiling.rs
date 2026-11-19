@@ -1029,3 +1029,104 @@ fn pictures_are_held_about_twice() {
         held / 1_000_000
     );
 }
+
+/// An archive at `path` of `files` (each a name and its bytes) after the `mimetype` and a
+/// container naming `content.opf`, stored.
+fn write_files(path: &Path, files: &[(&str, &[u8])]) {
+    let mut zip = ZipWriter::new(std::fs::File::create(path).unwrap());
+    let stored = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Stored)
+        .large_file(false);
+    let head: [(&str, &[u8]); 2] = [
+        ("mimetype", b"application/epub+zip"),
+        ("META-INF/container.xml", CONTAINER),
+    ];
+    for (name, data) in head.iter().chain(files) {
+        zip.start_file(*name, stored).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// The book at `path` is refused as too large, holding under 200 MB.
+fn is_refused_under_200_mb(what: &str, path: &Path) {
+    let (got, peak) = convert_measured(what, path);
+    match got {
+        Err(Failure {
+            refusal: Refusal::TooLarge { what: why },
+            ..
+        }) => assert!(why.contains("entities make more than"), "{what}: {why}"),
+        Err(f) => panic!("{what}: refused: {}", f.refusal),
+        Ok(_) => panic!("{what}: converted"),
+    }
+    assert!(peak < 200_000_000, "{what}: {} MB", peak / 1_000_000);
+}
+
+/// An entity of 4,000 bytes declared as a parameter entity, which `roxmltree` expands as
+/// `&e;` too.
+fn parameter_entity_doctype(root: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?><!DOCTYPE {root} [<!ENTITY % e "{}">]>"#,
+        "word ".repeat(800)
+    )
+}
+
+const PAGE: &[u8] = br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>Hi.</p></body></html>"#;
+
+/// A 900 KB OPF naming such an entity 300,000 times in its description peaked at 2,413 MB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn an_opf_of_parameter_entity_names() {
+    let opf = format!(
+        r#"{}<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language><dc:description>{}</dc:description></metadata><manifest><item id="c" href="c.xhtml" media-type="{XHTML}"/></manifest><spine><itemref idref="c"/></spine></package>"#,
+        parameter_entity_doctype("package"),
+        "&e;".repeat(300_000)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_files(&path, &[("content.opf", opf.as_bytes()), ("c.xhtml", PAGE)]);
+    is_refused_under_200_mb("an OPF of 300,000 parameter entity names", &path);
+}
+
+/// A 150 KB EPUB 3 nav naming such an entity 50,000 times in a contents link peaked at
+/// 2,467 MB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_nav_of_parameter_entity_names() {
+    let opf = format!(
+        r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" media-type="{XHTML}" properties="nav"/><item id="c" href="c.xhtml" media-type="{XHTML}"/></manifest><spine><itemref idref="c"/></spine></package>"#
+    );
+    let nav = format!(
+        r#"{}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>N</title></head><body><nav epub:type="toc"><ol><li><a href="c.xhtml">{}</a></li></ol></nav></body></html>"#,
+        parameter_entity_doctype("html"),
+        "&e;".repeat(50_000)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_files(
+        &path,
+        &[
+            ("content.opf", opf.as_bytes()),
+            ("nav.xhtml", nav.as_bytes()),
+            ("c.xhtml", PAGE),
+        ],
+    );
+    is_refused_under_200_mb("a nav of 50,000 parameter entity names", &path);
+}
+
+/// A 9 KB spine page whose root is `<h:html>`, naming 1,500 times an entity that names one of
+/// 4,000 bytes 200 times, peaked at 2,412 MB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_prefixed_page_of_nested_entity_names() {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE h:html [<!ENTITY a "{}"><!ENTITY e "{}">]><h:html xmlns:h="http://www.w3.org/1999/xhtml"><h:head><h:title>T</h:title></h:head><h:body><h:p>{}</h:p></h:body></h:html>"#,
+        "x".repeat(4_000),
+        "&a;".repeat(200),
+        "&e;".repeat(1_500)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &[Part::spine_doc("c.xhtml".into(), page)]);
+    is_refused_under_200_mb("a 9 KB prefixed page of nested entity names", &path);
+}

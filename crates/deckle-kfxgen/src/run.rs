@@ -236,7 +236,7 @@ impl From<book::Error> for Refusal {
         match e {
             E::TooLarge { what } => Refusal::TooLarge { what: bound(what) },
             e @ E::Xml {
-                source: XmlError::TooDeep | XmlError::TooManyAttributes(_),
+                source: XmlError::TooDeep | XmlError::TooManyAttributes(_) | XmlError::EntityText(_),
                 ..
             } => Refusal::TooLarge {
                 what: bound(e.to_string()),

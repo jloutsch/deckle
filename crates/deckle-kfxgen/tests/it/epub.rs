@@ -1027,16 +1027,133 @@ fn an_opf_whose_entities_make_too_much_text_is_refused_before_it_is_parsed() {
         read_package(&mut zip).map(|p| p.opf_path)
     });
     match got {
-        Err(Error::TooLarge(what)) => assert_eq!(
-            what,
-            format!(
-                "content.opf: its entities make more than {} MiB of text",
-                deckle_limits::MAX_ENTITY_TEXT >> 20
-            )
-        ),
+        Err(Error::TooLarge(what)) => assert_eq!(what, entity_refusal("content.opf")),
         other => panic!("{other:?}"),
     }
     assert!(peak < 32 << 20, "{} MB", peak >> 20);
+}
+
+/// The ways of declaring an entity `roxmltree` expands that a pattern over the text can miss:
+/// a parameter entity named as `&e;`, a name of non-ASCII letters, and a declaration after a
+/// commented-out one of the same name. Each is (what, the declaration of `VALUE`, its name).
+const SPELLINGS: [(&str, &str, &str); 3] = [
+    ("a parameter entity", r#"<!ENTITY % e "VALUE">"#, "&e;"),
+    ("a non-ASCII name", r#"<!ENTITY é "VALUE">"#, "&é;"),
+    (
+        "a declaration after a commented one",
+        r#"<!-- <!ENTITY e "x"> --><!ENTITY e "VALUE">"#,
+        "&e;",
+    ),
+];
+
+/// A DOCTYPE subset declaring an entity of 4,000 bytes as `decl` spells it, and 50,000 of
+/// `name` (200 MB as read).
+fn entity_of_4000_named_50000(decl: &str, name: &str) -> (String, String) {
+    (
+        decl.replace("VALUE", &"word ".repeat(800)),
+        name.repeat(50_000),
+    )
+}
+
+/// The OPF's message for entities past the limit.
+fn entity_refusal(file: &str) -> String {
+    format!(
+        "{file}: this file's entities make more than {} MiB of text",
+        deckle_limits::MAX_ENTITY_TEXT >> 20
+    )
+}
+
+/// An OPF, an NCX and an EPUB 3 nav whose entities, however declared, would make more than
+/// `MAX_ENTITY_TEXT` of text are refused before they are parsed. Before, a 900 KB OPF peaked
+/// at 2.4 GB, a 150 KB nav at 2.5 GB.
+#[test]
+fn package_files_whose_entities_make_too_much_text_are_refused_however_declared() {
+    for (what, decl, name) in SPELLINGS {
+        let (subset, named) = entity_of_4000_named_50000(decl, name);
+        let doctype = |root: &str| format!(r#"<?xml version="1.0"?><!DOCTYPE {root} [{subset}]>"#);
+
+        let opf = opf2(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            &format!("<dc:description>{named}</dc:description>"),
+        )
+        .replacen(r#"<?xml version="1.0"?>"#, &doctype("package"), 1);
+        let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+        let path = f.path().to_owned();
+        let (got, peak) = deep_peak(move || {
+            let mut zip = EpubReader::open(&path).unwrap();
+            read_package(&mut zip).map(|p| p.opf_path)
+        });
+        match got {
+            Err(Error::TooLarge(why)) => assert_eq!(why, entity_refusal("content.opf"), "{what}"),
+            other => panic!("OPF, {what}: {other:?}"),
+        }
+        assert!(peak < 32 << 20, "OPF, {what}: {} MB", peak >> 20);
+
+        let ncx = format!(
+            r#"{}<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{named}"/></head><docTitle><text>T</text></docTitle><navMap><navPoint id="p"><navLabel><text>One</text></navLabel><content src="c.xhtml"/></navPoint></navMap></ncx>"#,
+            doctype("ncx")
+        );
+        let opf = opf2(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            "",
+        )
+        .replacen("<spine>", r#"<spine toc="ncx">"#, 1);
+        let nav = format!(
+            "{}{}",
+            doctype("html"),
+            nav_doc(&format!(
+                r#"<nav epub:type="toc"><ol><li><a href="c.xhtml">{named}</a></li></ol></nav>"#
+            ))
+        );
+        let opf3 = opf3(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            "<dc:title>T</dc:title>",
+        );
+        for (file, opf, doc) in [("toc.ncx", opf, ncx), ("nav.xhtml", opf3, nav)] {
+            let f = epub_with(&opf, &[("c.xhtml", CHAPTER), (file, &doc)]);
+            let path = f.path().to_owned();
+            let (got, peak) = deep_peak(move || {
+                let (pkg, mut zip) = open(&path);
+                oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+            });
+            match got {
+                Err(Error::TooLarge(why)) => assert_eq!(why, entity_refusal(file), "{what}"),
+                other => panic!("{file}, {what}: {other:?}"),
+            }
+            assert!(peak < 32 << 20, "{file}, {what}: {} MB", peak >> 20);
+        }
+    }
+}
+
+/// Package files with a DOCTYPE of small entities, as some publishers write them, are read
+/// with the entities replaced: XHTML's named characters in the nav, a short entity in the OPF.
+#[test]
+fn package_files_with_small_entities_are_read() {
+    let opf = opf3(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "<dc:title>&pub; Edition</dc:title>",
+    )
+    .replacen(
+        r#"<?xml version="1.0"?>"#,
+        r#"<?xml version="1.0"?><!DOCTYPE package [<!ENTITY pub "Small Press">]>"#,
+        1,
+    );
+    let nav = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY nbsp "&#160;"><!ENTITY mdash "&#8212;">]>{}"#,
+        nav_doc(
+            r#"<nav epub:type="toc"><ol><li><a href="c.xhtml">One&nbsp;&mdash;&nbsp;Start</a></li></ol></nav>"#
+        )
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("nav.xhtml", &nav)]);
+    let (pkg, mut zip) = open(f.path());
+    assert_eq!(pkg.metadata.title, ["Small Press Edition"]);
+    let oeb = oeb_view(&pkg, &mut zip).unwrap();
+    assert_eq!(oeb.toc.len(), 1);
+    assert_eq!(oeb.toc[0].title, "One\u{a0}\u{2014}\u{a0}Start");
 }
 
 /// An entity naming others counts their text: an entity of 10 names of one of 10 names of
@@ -1062,13 +1179,7 @@ fn an_ncx_whose_nested_entities_make_too_much_text_is_refused() {
         oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
     });
     match got {
-        Err(Error::TooLarge(what)) => assert_eq!(
-            what,
-            format!(
-                "toc.ncx: its entities make more than {} MiB of text",
-                deckle_limits::MAX_ENTITY_TEXT >> 20
-            )
-        ),
+        Err(Error::TooLarge(what)) => assert_eq!(what, entity_refusal("toc.ncx")),
         other => panic!("{other:?}"),
     }
     assert!(peak < 32 << 20, "{} MB", peak >> 20);
