@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! KPF → monolithic KFX, end to end.
+//! KPF → monolithic KFX, end to end, and a monolithic KFX finished the same way.
 
 use std::path::Path;
 
-use crate::container::{KfxDoc, WriteOptions, write_kfx};
+use crate::container::{KfxDoc, WriteOptions, write_kfx, write_kfx_owned};
 use crate::fixup::{
     Book, add_approximate_pages, create_content_fragments, create_position_and_location_maps,
     fix_navigation, fix_structural, rebuild,
@@ -84,17 +84,53 @@ pub fn default_creator() -> String {
 
 /// Converts a KPF file to monolithic KFX bytes.
 pub fn kpf_to_kfx(kpf: &Path, opts: &ConvertOptions) -> Result<ConvertOutput, ConvertError> {
-    let container_id = opts
-        .container_id
-        .clone()
-        .unwrap_or_else(crate::fixup::new_container_id);
-    let creator = opts.creator.clone().unwrap_or_else(default_creator);
+    let (container_id, creator) = identifiers(opts);
     let kpf = read_kpf(kpf)?;
     let mut book = Book::from_kpf(kpf, &container_id);
     fix_structural(&mut book)?;
     fix_navigation(&mut book);
     let has_text = create_content_fragments(&mut book);
     create_position_and_location_maps(&mut book, has_text)?;
+    finish(book, opts, &container_id, creator, Write::Copy)
+}
+
+/// Finishes a monolithic KFX, such as the built-in converter's, the way [`kpf_to_kfx`]
+/// finishes a KPF: metadata, approximate pages, a fresh container id and asset id. Its
+/// structure, positions and navigation are a KFX's already, so the KPF fix-ups are skipped.
+/// A page list the book has is kept; `approximate_pages` adds one to a book without.
+pub fn kfx_to_kfx(bytes: &[u8], opts: &ConvertOptions) -> Result<ConvertOutput, ConvertError> {
+    let (container_id, creator) = identifiers(opts);
+    let book = Book::from_kfx(bytes, &container_id)?;
+    finish(book, opts, &container_id, creator, Write::HandOver)
+}
+
+/// The container id and creator a conversion writes.
+fn identifiers(opts: &ConvertOptions) -> (String, String) {
+    let container_id = opts
+        .container_id
+        .clone()
+        .unwrap_or_else(crate::fixup::new_container_id);
+    let creator = opts.creator.clone().unwrap_or_else(default_creator);
+    (container_id, creator)
+}
+
+/// How [`finish`] writes the book: from a copy of its fragments ([`write_kfx`]), or handing
+/// them over ([`write_kfx_owned`]: the same bytes, without the fragments and the KFX both
+/// held whole).
+enum Write {
+    Copy,
+    HandOver,
+}
+
+/// What both conversions do once the book is a KFX's fragments: metadata, approximate pages,
+/// rebuild, write, asset id and the size warning.
+fn finish(
+    mut book: Book,
+    opts: &ConvertOptions,
+    container_id: &str,
+    creator: String,
+    write: Write,
+) -> Result<ConvertOutput, ConvertError> {
     let md = Metadata {
         title: opts.title.clone(),
         authors: opts.authors.clone(),
@@ -109,27 +145,39 @@ pub fn kpf_to_kfx(kpf: &Path, opts: &ConvertOptions) -> Result<ConvertOutput, Co
         Some(desired) => Some(add_approximate_pages(&mut book, desired)?),
         None => None,
     };
-    rebuild(&mut book, &container_id, &creator)?;
-    let doc = KfxDoc {
-        symtab: book.symtab.clone(),
-        fragments: book.fragments.clone(),
-        container_id: book.container_id.clone(),
-        creator: creator.clone(),
-        package_version: String::new(),
-    };
-    let bytes = write_kfx(
-        &doc,
-        &WriteOptions {
-            container_id: book.container_id.clone(),
-            creator,
-            package_version: String::new(),
-        },
-    )?;
+    rebuild(&mut book, container_id, &creator)?;
     let asset_id = book
         .title_metadata("asset_id")
         .and_then(crate::ion::Value::as_str)
         .map(str::to_owned)
         .unwrap_or_else(|| book.container_id.clone());
+    let write_opts = WriteOptions {
+        container_id: book.container_id.clone(),
+        creator: creator.clone(),
+        package_version: String::new(),
+    };
+    let bytes = match write {
+        Write::Copy => {
+            let doc = KfxDoc {
+                symtab: book.symtab.clone(),
+                fragments: book.fragments.clone(),
+                container_id: book.container_id.clone(),
+                creator,
+                package_version: String::new(),
+            };
+            write_kfx(&doc, &write_opts)?
+        }
+        Write::HandOver => {
+            let doc = KfxDoc {
+                symtab: book.symtab.clone(),
+                fragments: std::mem::take(&mut book.fragments),
+                container_id: book.container_id.clone(),
+                creator,
+                package_version: String::new(),
+            };
+            write_kfx_owned(doc, &write_opts)?
+        }
+    };
     let mut warnings = book.warnings;
     if let Some(w) = ConvertOutput::size_warning(bytes.len()) {
         warnings.push(w);
