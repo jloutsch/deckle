@@ -821,10 +821,12 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   32,000 letters round 240 words in `<i>` (each word's run copies the target); 5 such files
   convert. The nine Gutenberg books charge at most 5,409 units in a pass.
 - A pass that makes more than 500,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`) is refused
-  inside the file that passes it, at the first element its walk enters past the limit
-  (`Error::TooLarge`, "this book has more than 500000 paragraphs and other blocks"); kfxgen
-  makes the book, however long it takes. The walk counts the blocks it makes, so a book whose
-  last blocks past the limit would be dropped later is refused too. Smallest input: 8 files of
+  inside the file that passes it, at the first element its walk enters past the limit, or at
+  the next picture or line of text of an `<svg>` (`Error::TooLarge`, "this book has more than
+  500000 paragraphs and other blocks"); kfxgen makes the book, however long it takes. The walk
+  counts the blocks it makes, so a book whose last blocks past the limit would be dropped
+  later is refused too, and so is one whose file past the limit kfxgen fails on further in:
+  kfxgen leaves that file out ("Spine item N parse failed") and makes the book. Smallest input: 8 files of
   125,000 `<p>x</p>` (refused at the fifth file's second paragraph, in 31 s, release build). The
   nine Gutenberg books make at most 3,450 blocks.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;

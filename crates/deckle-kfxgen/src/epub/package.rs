@@ -720,8 +720,11 @@ fn opf2_metadata(meta: &[Node], file: &str, len: usize) -> Result<CalibreMeta, E
             .filter(|n| n.tag_name().name().to_lowercase().contains(part))
             .collect()
     };
-    // `OPF.title`.
-    let title = named("title").into_iter().find_map(|n| {
+    // `OPF.title`: a title of white space alone is passed over, so a nested one can copy the
+    // text of every title round it.
+    let titles = named("title");
+    check_copies(titles.iter().copied(), file, len)?;
+    let title = titles.into_iter().find_map(|n| {
         let t = opf2_text(n);
         let t = t.trim();
         (!t.is_empty()).then(|| normalize_whitespace(t))

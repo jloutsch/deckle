@@ -35,6 +35,8 @@ use std::collections::{HashMap, HashSet};
 
 pub(in crate::convert) use nesting::NEST_LIMIT;
 pub use nesting::flatten_deep_nesting;
+#[cfg(test)]
+pub(crate) use walk::BLOCKS_MADE;
 pub use walk::{InlineSpans, inline_blocks_as_spans};
 
 use super::inline::Walk;

@@ -704,6 +704,28 @@ impl Dom {
         out
     }
 
+    /// The bytes [`Dom::itertext`] of `n` would hold, counted without copying them.
+    pub fn itertext_len(&self, n: NodeId) -> usize {
+        if self.el(n).comment {
+            return 0;
+        }
+        let mut len = 0usize;
+        let mut stack = vec![(n, true)];
+        while let Some((m, entering)) = stack.pop() {
+            let e = self.el(m);
+            if !entering || e.comment {
+                len = len.saturating_add(e.tail.len());
+                continue;
+            }
+            len = len.saturating_add(e.text.len());
+            if m != n {
+                stack.push((m, false));
+            }
+            stack.extend(e.children.iter().rev().map(|&c| (c, true)));
+        }
+        len
+    }
+
     /// Appends `child`, which has no parent, as the last child of `parent`.
     fn attach(&mut self, parent: NodeId, child: NodeId) {
         let pos = self.el(parent).children.len();

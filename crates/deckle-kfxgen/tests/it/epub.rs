@@ -644,11 +644,20 @@ fn deep<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> (T, u64) {
 /// would copy the text below it (Calibre's would), 20 MB for 100 KB of OPF. Copies that add
 /// up to more than the OPF's bytes are refused, before they are made: the read allocates under
 /// 10 times the OPF's size. A title, an EPUB 2 creator, language and date not in the Dublin
-/// Core namespace (read only by `opf2_metadata`), each nested.
+/// Core namespace (read only by `opf2_metadata`), each nested, and a plain `<title>` of
+/// no-break spaces, which trims to nothing, so every title inside it is read in turn.
 #[test]
 fn nested_metadata_copies_its_text_at_most_the_opf_size() {
     let text = "t".repeat(100_000);
-    for tag in ["dc:title", "creator", "language", "date"] {
+    // A title of only no-break spaces trims to nothing, so the next one in is read too.
+    let spaces = "\u{a0}".repeat(50_000);
+    for (tag, text) in [
+        ("dc:title", &text),
+        ("creator", &text),
+        ("language", &text),
+        ("date", &text),
+        ("title", &spaces),
+    ] {
         let nested = format!(
             "{}{text}{}",
             format!("<{tag}>").repeat(200),
@@ -713,4 +722,90 @@ fn nested_landmarks_copy_their_text_at_most_the_nav_size() {
         other => panic!("expected Error::TooLarge, got {other:?}"),
     }
     assert!(bytes < 10 * len as u64, "{bytes} bytes for {len}");
+}
+
+/// [`deep`], measuring the most bytes held at once: reading a document as HTML allocates
+/// many times its size in passes over it, each freed before the next.
+fn deep_peak<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> (T, u64) {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || crate::support::peak_by(f))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// `<style>` elements nested 200 deep round 1 MB of CSS: each would copy the CSS below it, and
+/// the copies are kept (200 MB). Copies past the document's bytes are refused, before they are made.
+#[test]
+fn nested_styles_copy_their_text_at_most_the_document_size() {
+    let page = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title>{}{}{}</head><body><p>Hi.</p></body></html>"#,
+        "<style>".repeat(200),
+        "p { color: red }\n".repeat(1_000_000 / 17),
+        "</style>".repeat(200)
+    );
+    let len = page.len();
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    );
+    let f = epub_with(&opf, &[("c.xhtml", &page)]);
+    let path = f.path().to_owned();
+    let (got, bytes) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!("c.xhtml: nested elements repeat more than the file's {len} bytes of text")
+        ),
+        other => panic!("expected Error::TooLarge, got {other:?}"),
+    }
+    assert!(
+        bytes < 10 * len as u64,
+        "{bytes} bytes at the peak for {len}"
+    );
+}
+
+/// Links nested 200 deep round 1 MB of text in the guide's `toc` document of a book with no
+/// NCX: each would copy the text below it into its title, and the titles are kept. Titles past
+/// the document's bytes are refused, before they are copied.
+#[test]
+fn nested_contents_page_links_copy_their_text_at_most_the_document_size() {
+    let toc = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{}{}{}</body></html>"#,
+        r#"<a href="c.xhtml">"#.repeat(200),
+        "t".repeat(1_000_000),
+        "</a>".repeat(200)
+    );
+    let len = toc.len();
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="t" href="toc.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replace(
+        "</package>",
+        r#"<guide><reference type="toc" title="Contents" href="toc.xhtml"/></guide></package>"#,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("toc.xhtml", &toc)]);
+    let path = f.path().to_owned();
+    let (got, bytes) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.toc.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!("toc.xhtml: nested elements repeat more than the file's {len} bytes of text")
+        ),
+        other => panic!("expected Error::TooLarge, got {other:?}"),
+    }
+    assert!(
+        bytes < 10 * len as u64,
+        "{bytes} bytes at the peak for {len}"
+    );
 }

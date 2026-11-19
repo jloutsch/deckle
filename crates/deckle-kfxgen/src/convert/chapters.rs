@@ -901,12 +901,13 @@ mod tests {
     }
 
     /// A pass of more blocks than the book's limit is refused, here at the end of the file that
-    /// passes it by one block; one of as many as the limit is not, on either pass. (The limit
-    /// is set small here; `spine_items` passes `MAX_BOOK_BLOCKS`.)
+    /// passes it by one block; one of as many as the limit is not, on either pass, though the
+    /// walk enters a comment after its last block. (The limit is set small here; `spine_items`
+    /// passes `MAX_BOOK_BLOCKS`.)
     #[test]
     fn a_pass_of_too_many_blocks_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let mut book = book_of_paragraphs(dir.path(), "");
+        let mut book = book_of_paragraphs(dir.path(), "<!--c-->");
         let opf = CalibreOpf::new(&book).unwrap();
         let opts = ConvertOptions::default();
         let mut pass = |max_blocks: usize, keep_nav_listings: bool| {
@@ -937,9 +938,39 @@ mod tests {
         }
     }
 
-    /// A pass is refused inside the file that passes its limit, having walked one block past
-    /// it: the walk never reaches the math (which the port refuses as `Unsupported`) two
-    /// paragraphs further on.
+    /// One `<svg>` of 1,000 pictures in a file with 10 blocks left is refused at its second
+    /// picture, having made 11 blocks in that file (31 in the pass).
+    #[test]
+    fn a_pass_of_too_many_blocks_is_refused_inside_an_svg() {
+        let dir = tempfile::tempdir().unwrap();
+        let images = r#"<image xlink:href="a.png"/>"#.repeat(1_000);
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">{images}</svg>"#
+        );
+        let mut book = book_of_paragraphs(dir.path(), &svg);
+        let opf = CalibreOpf::new(&book).unwrap();
+        let mut serials = Serials::default();
+        crate::convert::blocks::BLOCKS_MADE.with(|n| n.set(0));
+        let got = items_within(
+            &mut book,
+            &opf,
+            &ConvertOptions::default(),
+            &mut serials,
+            false,
+            &mut Vec::new(),
+            30,
+        );
+        let made = crate::convert::blocks::BLOCKS_MADE.with(std::cell::Cell::get);
+        assert!(
+            matches!(&got, Err(Error::TooLarge { what }) if what.contains("more than 30 paragraphs")),
+            "{got:?}"
+        );
+        assert!(made <= 31, "{made} blocks made");
+    }
+
+    /// A pass is refused inside the file that passes its limit, at the first element it enters
+    /// past it: the math (which the port refuses as `Unsupported`) right after the block that
+    /// passes it.
     #[test]
     fn a_pass_of_too_many_blocks_is_refused_inside_the_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -953,13 +984,13 @@ mod tests {
             &mut serials,
             false,
             &mut Vec::new(),
-            28,
+            29,
         );
         match got {
             Err(Error::TooLarge { what }) => {
                 assert_eq!(
                     what,
-                    "this book has more than 28 paragraphs and other blocks"
+                    "this book has more than 29 paragraphs and other blocks"
                 )
             }
             got => panic!("{got:?}"),

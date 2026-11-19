@@ -247,6 +247,12 @@ enum Bit {
     No,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Blocks [`Walker::new_block`] has made on this thread, for tests of the block limit.
+    pub(crate) static BLOCKS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) struct Walker<'o, 'w, 'a, 's> {
     pub(super) w: &'w mut Walk<'a, 's>,
     pub(super) dom: &'a Dom,
@@ -513,7 +519,18 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
     pub(super) fn new_block(&mut self, fields: Vec<(&'static str, Field)>) -> Block {
         let id = BlockId(self.next_id);
         self.next_id += 1;
+        #[cfg(test)]
+        BLOCKS_MADE.with(|n| n.set(n.get() + 1));
         Block { id, fields }
+    }
+
+    /// [`too_many_blocks`] once this file has made more blocks than its pass has left: checked
+    /// at each element the walk enters, and before each block one element makes many of.
+    fn check_blocks_left(&self) -> Result<(), ItemError> {
+        if self.next_id > self.opts.blocks_left {
+            return Err(ItemError::Error(too_many_blocks(self.opts.max_blocks)));
+        }
+        Ok(())
     }
 
     /// `ids = pending_ids[:]; pending_ids.clear()`.
@@ -693,9 +710,7 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
     /// `_walk_element(elem)`, up to its container branch's `_walk_container`.
     pub(super) fn walk_element(&mut self, elem: NodeId, depth: usize) -> Result<(), ItemError> {
         crate::cancel::check()?;
-        if self.next_id > self.opts.blocks_left {
-            return Err(ItemError::Error(too_many_blocks(self.opts.max_blocks)));
-        }
+        self.check_blocks_left()?;
         let dom = self.dom;
         if dom.is_comment(elem) {
             // Markup between blocks, not a paragraph (#252).
@@ -1385,11 +1400,13 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
             .charge(refs.len().saturating_mul(own.saturating_mul(2)))?;
         let mut drew_picture = !refs.is_empty();
         for href in refs {
+            self.check_blocks_left()?;
             self.resolver.charge(href.len())?;
             let token = img_token(href, "", Some(SVG_IMAGE_SIZE), None, None);
             self.image_block(svg, Some(token))?;
         }
         for (text, node) in svg_text_paragraphs(dom, svg) {
+            self.check_blocks_left()?;
             let mut ids = Vec::new();
             if !drew_picture {
                 // No picture took the `<svg>`'s own ids or those carried to it.

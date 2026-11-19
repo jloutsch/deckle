@@ -231,7 +231,28 @@ fn dom_is_html(dom: &Dom, n: NodeId, name: &str) -> bool {
     dom.tag(n) == name && matches!(dom.namespace(n), None | Some(XHTML_NS))
 }
 
-fn doc_info(dom: &Dom) -> DocInfo {
+/// Counts the text `string()` of `n` copies (`itertext()` joined) against `copied`, the
+/// copies made of the document `file` so far; [`Error::TooLarge`] past `len`, its bytes, before
+/// the copy is made. Elements apart copy text apart, so only nesting can pass it.
+fn charge_text(
+    dom: &Dom,
+    n: NodeId,
+    copied: &mut usize,
+    file: &str,
+    len: usize,
+) -> Result<(), Error> {
+    *copied = copied.saturating_add(dom.itertext_len(n));
+    if *copied > len {
+        return Err(Error::TooLarge(format!(
+            "{file}: nested elements repeat more than the file's {len} bytes of text"
+        )));
+    }
+    Ok(())
+}
+
+/// The links, stylesheets and `<style>` texts of the document `file`, `len` bytes:
+/// [`Error::TooLarge`] when nested `<style>`s copy more than its bytes ([`charge_text`]).
+fn doc_info(dom: &Dom, file: &str, len: usize) -> Result<DocInfo, Error> {
     let root = dom.root();
     let mut info = DocInfo {
         html_root: dom.tag(root) == "html" && dom.namespace(root).is_some_and(|n| !n.is_empty()),
@@ -289,6 +310,7 @@ fn doc_info(dom: &Dom) -> DocInfo {
             }
         }
     }
+    let mut copied = 0;
     for el in dom.descendants() {
         if dom_is_html(dom, el, "link")
             && dom.attr(el, "rel").unwrap_or("stylesheet").to_lowercase() == "stylesheet"
@@ -304,10 +326,11 @@ fn doc_info(dom: &Dom) -> DocInfo {
         }
         if dom_is_html(dom, el, "style") {
             // lxml's `string()`: `itertext()` joined.
+            charge_text(dom, el, &mut copied, file, len)?;
             info.styles.push(dom.itertext(el));
         }
     }
-    info
+    Ok(info)
 }
 
 /// The `url()` values and `@import` targets of a stylesheet, its comments left out.
@@ -344,8 +367,15 @@ fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result
 }
 
 /// `reader.py` `_toc_from_html`: the links under the fragment of the guide's `toc` document
-/// `dom` at `base`, one entry per target, their texts joined.
-fn html_toc(dom: &Dom, base: &str, frag: &str, hrefs: &BTreeMap<String, usize>) -> Vec<TocNode> {
+/// `dom` at `base`, `len` bytes, one entry per target, their texts joined.
+/// [`Error::TooLarge`] when nested links copy more than its bytes ([`charge_text`]).
+fn html_toc(
+    dom: &Dom,
+    base: &str,
+    len: usize,
+    frag: &str,
+    hrefs: &BTreeMap<String, usize>,
+) -> Result<Vec<TocNode>, Error> {
     let root = dom.root();
     let is_link = |a: NodeId| dom_is_html(dom, a, "a") && dom.attr(a, "href").is_some();
     let mut elem = root;
@@ -374,6 +404,7 @@ fn html_toc(dom: &Dom, base: &str, frag: &str, hrefs: &BTreeMap<String, usize>) 
     }
     let mut order: Vec<String> = Vec::new();
     let mut titles: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut copied = 0;
     // The elements under `elem`, in document order.
     let mut stack: Vec<NodeId> = dom.children(elem).iter().rev().copied().collect();
     while let Some(a) = stack.pop() {
@@ -386,20 +417,21 @@ fn html_toc(dom: &Dom, base: &str, frag: &str, hrefs: &BTreeMap<String, usize>) 
             continue;
         }
         // lxml's `string()`: `itertext()` joined.
+        charge_text(dom, a, &mut copied, base, len)?;
         let title = collapse(&dom.itertext(a));
         if !titles.contains_key(&href) {
             order.push(href.clone());
         }
         titles.entry(href).or_default().push(title);
     }
-    order
+    Ok(order
         .into_iter()
         .map(|href| TocNode {
             title: titles[&href].join(" "),
             href,
             children: Vec::new(),
         })
-        .collect()
+        .collect())
 }
 
 /// The EPUB's files, read at most once each.
@@ -472,7 +504,7 @@ impl Book<'_> {
                     super::check_size(&name, b.len())?;
                     self.charge_bytes(b.len())?;
                     match dom::parse(&b) {
-                        Ok(d) => Some((d.held(), doc_info(&d))),
+                        Ok(d) => Some((d.held(), doc_info(&d, &name, b.len())?)),
                         Err(
                             e @ (dom::Error::TooLarge(_)
                             | dom::Error::TooManyNodes(_)
@@ -493,8 +525,9 @@ impl Book<'_> {
                     self.charge_bytes(text.len())?;
                     read_xml(&name, &text, |doc| {
                         let d = dom::from_xml(doc);
-                        (d.held(), doc_info(&d))
+                        Ok::<_, Error>((d.held(), doc_info(&d, &name, text.len())?))
                     })?
+                    .transpose()?
                 }
                 None => None,
             }
@@ -1460,7 +1493,7 @@ impl State {
             Err(dom::Error::TimedOut) => return Err(Error::TimedOut),
             Err(_) => return Ok(false),
         };
-        self.toc = html_toc(&dom, &base, &frag, &self.hrefs);
+        self.toc = html_toc(&dom, &base, bytes.len(), &frag, &self.hrefs)?;
         Ok(true)
     }
 

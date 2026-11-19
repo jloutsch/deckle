@@ -963,8 +963,8 @@ fn convert_cost(what: &str, files: usize, paragraphs: usize, text: fn(usize) -> 
 }
 
 /// The model is built by moving each chapter's values, not copying them, and the book read is
-/// let go first: 8 files of 20,000 paragraphs peak under 600 MB through `convert` (854 MB
-/// when the chapters were copied). Release build: `cargo test --release -p deckle-kfxgen
+/// let go first: 8 files of 20,000 paragraphs peak under 600 MB through `convert` (699 MB
+/// counted when the chapters were copied). Release build: `cargo test --release -p deckle-kfxgen
 /// --test it -- --ignored --exact convert_book::a_book_of_160000_paragraphs_peaks_under_600_mb`.
 #[test]
 #[ignore = "a measurement, for a release build"]
