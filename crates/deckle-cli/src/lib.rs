@@ -678,6 +678,7 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 }
             };
             let mut opts = RunOptions {
+                kindle_converter: Default::default(),
                 recaps: extras,
                 preset: None,
                 cover: Default::default(),
@@ -2304,6 +2305,7 @@ fn kindle_upgrade(
         let at = deckle_core::devices::now_iso();
         let kept = deckle_library::upgrade::originals_dir(&config, &device.key, file, &at);
         let opts = RunOptions {
+            kindle_converter: Default::default(),
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -2476,6 +2478,7 @@ fn reprocess(
             _ => None,
         };
         let opts = RunOptions {
+            kindle_converter: Default::default(),
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -4807,6 +4810,7 @@ fn queue_kindle_pdf(
 /// must always show (design §5).
 fn paper_options(previewer: Option<PathBuf>, keep_work_dir: bool, converted: &Path) -> RunOptions {
     RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),

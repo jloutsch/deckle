@@ -1128,6 +1128,7 @@ pub fn run_books_with(
             replaces.push(u.file.clone());
         }
         let mut opts = RunOptions {
+            kindle_converter: Default::default(),
             recaps: extras(settings),
             preset: None,
             cover: b.cover.as_ref().map(CoverChoice::pick).unwrap_or_default(),

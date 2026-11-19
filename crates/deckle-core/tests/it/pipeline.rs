@@ -17,6 +17,7 @@ fn fake(name: &str) -> PathBuf {
 fn run_with_fake_previewer_delivers_a_kfx_to_a_folder() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -81,49 +82,11 @@ fn run_with_fake_previewer_delivers_a_kfx_to_a_folder() {
 }
 
 #[test]
-fn missing_previewer_fails_before_any_work() {
-    let out = tempfile::tempdir().unwrap();
-    let opts = RunOptions {
-        recaps: None,
-        preset: None,
-        cover: Default::default(),
-        cde_type: CdeType::Pdoc,
-        asin: None,
-        pages: None,
-        target: Target::Folder(out.path().to_path_buf()),
-        previewer: Some(PathBuf::from("/nonexistent/previewer")),
-        keep_work_dir: false,
-        cde_override: None,
-        amazon_match: false,
-        generated_cover: Some(None),
-        metadata_fill: false,
-        typography: false,
-        popup_notes: false,
-        verified_real_asin: false,
-        xray: XRayMode::Auto,
-        llm: None,
-        wikipedia: false,
-        word_wise: None,
-        replaces: Vec::new(),
-        originals: None,
-    };
-    let report = run(&deckle_kfx::fixtures::path("deckle-mini.epub"), &opts);
-    let err = report.error.expect("error");
-    assert!(err.contains("Kindle Previewer is not installed"), "{err}");
-    assert!(err.contains("G202131170"), "{err}");
-    assert!(
-        report.stage_ms.is_empty(),
-        "no stage should have run: {:?}",
-        report.stage_ms
-    );
-    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
-}
-
-#[test]
 #[cfg(unix)] // the fake Previewer is a shell script
 fn enhanced_typesetting_refusal_is_reported_not_downgraded() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -167,6 +130,7 @@ fn docx_fixture() -> PathBuf {
 fn a_word_document_runs_through_the_whole_pipeline() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -223,6 +187,7 @@ fn a_broken_word_document_fails_at_import() {
     let bad = dir.path().join("notes.docx");
     std::fs::write(&bad, b"not really a document").unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -262,6 +227,7 @@ fn a_plain_text_file_runs_through_the_whole_pipeline() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/txt/gutenberg-mini.txt");
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -306,6 +272,7 @@ fn a_text_pdf_runs_through_the_whole_pipeline_with_a_quality_note() {
     let pdf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf/book.pdf");
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -356,6 +323,7 @@ fn an_empty_text_file_fails_at_import() {
     let empty = dir.path().join("empty.txt");
     std::fs::write(&empty, b"\n\n").unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -408,6 +376,7 @@ fn real_previewer_end_to_end() {
     }
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -441,6 +410,7 @@ fn real_previewer_end_to_end() {
 fn missing_media_notice_from_previewer_reaches_the_report() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -479,6 +449,7 @@ fn run_with_progress_reports_each_stage_in_order() {
     use deckle_core::pipeline::run_with_progress;
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -522,6 +493,7 @@ fn ebok_runs_enrich_and_ships_the_xray_sidecar() {
     use deckle_core::pipeline::run_with_progress;
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -591,10 +563,12 @@ fn ebok_runs_enrich_and_ships_the_xray_sidecar() {
 }
 
 #[test]
+#[cfg(unix)] // the fake Previewer is a shell script
 fn run_with_progress_stops_at_the_failing_stage() {
     use deckle_core::pipeline::run_with_progress;
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -602,7 +576,7 @@ fn run_with_progress_stops_at_the_failing_stage() {
         asin: None,
         pages: None,
         target: Target::Folder(out.path().to_path_buf()),
-        previewer: Some(PathBuf::from("/nonexistent/previewer")),
+        previewer: Some(fake("failed.sh")),
         keep_work_dir: false,
         cde_override: None,
         amazon_match: false,
@@ -624,8 +598,8 @@ fn run_with_progress_stops_at_the_failing_stage() {
         &opts,
         &mut |stage| seen.push(stage),
     );
-    assert!(report.error.is_some());
-    assert!(seen.is_empty());
+    assert!(report.error.unwrap().starts_with("convert: "));
+    assert_eq!(seen, ["inspect", "normalize", "convert"]);
 }
 
 #[test]
@@ -642,6 +616,7 @@ fn mass_storage_target_gets_ebok_and_a_thumbnail_by_the_cover_rule() {
     .unwrap();
     let device = deckle_core::deliver::detect_in(&[root.path().to_path_buf()]).remove(0);
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -692,6 +667,7 @@ fn mass_storage_target_gets_ebok_and_a_thumbnail_by_the_cover_rule() {
 fn folder_target_is_pdoc_and_an_override_wins() {
     let out = tempfile::tempdir().unwrap();
     let mut opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -731,6 +707,7 @@ fn folder_target_is_pdoc_and_an_override_wins() {
 fn a_folder_build_asking_for_xray_and_word_wise_ships_no_sidecars() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -797,6 +774,7 @@ fn an_ebok_book_ships_a_word_wise_sidecar_and_deckles_dictionary() {
     drop(conn);
     let out = tmp.path().join("out");
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -866,6 +844,7 @@ fn a_word_document_built_as_ebok_ships_xray_and_word_wise_sidecars() {
     drop(conn);
     let out = tmp.path().join("out");
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -953,6 +932,7 @@ fn prepare_then_finish_to_a_folder_is_byte_identical_to_run() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b) = (tmp.path().join("run"), tmp.path().join("split"));
     let opts = |dir: &std::path::Path| RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -984,7 +964,7 @@ fn prepare_then_finish_to_a_folder_is_byte_identical_to_run() {
     let mut stages = Vec::new();
     let prepared = prepare(&epub, &split_opts, &mut |s| stages.push(s)).expect("prepared");
     assert_eq!(stages, ["inspect", "normalize", "convert"]);
-    assert!(prepared.kpf.exists());
+    assert!(prepared.book.exists());
     let report = finish(
         &prepared,
         &mut Conn::new(&split_opts.target),
@@ -1038,6 +1018,7 @@ fn a_send_replaces_deckles_older_copy_under_another_name() {
     // The library's record names one more (an MTP-style hint); one that's gone is ignored.
     std::fs::write(out.path().join("Renamed by hand.kfx"), &store).unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1155,6 +1136,7 @@ fn a_send_keeps_another_book_that_shares_its_generated_asin() {
 #[cfg(unix)]
 fn fill_opts(out: &std::path::Path, metadata_fill: bool) -> RunOptions {
     RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1400,6 +1382,7 @@ fn a_bound_book_runs_through_the_whole_pipeline() {
     .unwrap();
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1476,6 +1459,7 @@ fn built_in_presets_reach_normalization_and_select_stage_defaults() {
     let out = tempfile::tempdir().unwrap();
     for preset in [Preset::Academic, Preset::Novel, Preset::Manual] {
         let mut opts = RunOptions {
+            kindle_converter: Default::default(),
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -1808,6 +1792,7 @@ fn fake_llm() -> u16 {
 #[cfg(unix)]
 fn recap_options(out: &std::path::Path, llm: Option<deckle_core::xray::LlmConfig>) -> RunOptions {
     RunOptions {
+        kindle_converter: Default::default(),
         preset: None,
         cover: Default::default(),
         cde_type: CdeType::Pdoc,
@@ -1912,4 +1897,302 @@ fn an_unreachable_llm_is_a_warning_not_a_failure() {
     if let Some(w) = report.work_dir {
         let _ = std::fs::remove_dir_all(w);
     }
+}
+
+// The Kindle converter setting (native KFX phase 4, Task 7).
+
+use deckle_core::pipeline::{BookKind, KindleConverter, Route, prepare, route};
+
+const NOT_INSTALLED: &str = "previewer: Kindle Previewer is not installed; download it from \
+                             https://kdp.amazon.com/en_US/help/topic/G202131170";
+
+#[test]
+fn route_picks_previewer_for_fixed_layout_and_the_setting_for_the_rest() {
+    use KindleConverter::{Auto, Native, Previewer};
+    let missing = NOT_INSTALLED
+        .strip_prefix("previewer: ")
+        .unwrap()
+        .to_owned();
+    for c in [Previewer, Native, Auto] {
+        assert_eq!(route(c, true, true), Ok(Route::Previewer), "{c:?}");
+        assert_eq!(route(c, true, false), Err(missing.clone()), "{c:?}");
+    }
+    assert_eq!(route(Previewer, false, true), Ok(Route::Previewer));
+    assert_eq!(route(Previewer, false, false), Ok(Route::Native));
+    for found in [true, false] {
+        assert_eq!(route(Native, false, found), Ok(Route::Native));
+        assert_eq!(route(Auto, false, found), Ok(Route::Native));
+    }
+}
+
+#[test]
+fn the_setting_reads_and_writes_in_lowercase_and_defaults_to_previewer() {
+    assert_eq!(KindleConverter::default(), KindleConverter::Previewer);
+    for (c, json) in [
+        (KindleConverter::Previewer, "\"previewer\""),
+        (KindleConverter::Native, "\"native\""),
+        (KindleConverter::Auto, "\"auto\""),
+    ] {
+        assert_eq!(serde_json::to_string(&c).unwrap(), json);
+        assert_eq!(serde_json::from_str::<KindleConverter>(json).unwrap(), c);
+    }
+}
+
+/// Options to a folder under the converter setting `c`, with `previewer` as Previewer.
+fn converter_opts(out: &std::path::Path, c: KindleConverter, previewer: PathBuf) -> RunOptions {
+    RunOptions {
+        kindle_converter: c,
+        recaps: None,
+        preset: None,
+        cover: Default::default(),
+        cde_type: CdeType::Pdoc,
+        asin: None,
+        pages: None,
+        target: Target::Folder(out.to_path_buf()),
+        previewer: Some(previewer),
+        keep_work_dir: false,
+        cde_override: None,
+        amazon_match: false,
+        generated_cover: None,
+        metadata_fill: false,
+        typography: false,
+        popup_notes: false,
+        verified_real_asin: false,
+        xray: XRayMode::Off,
+        llm: None,
+        wikipedia: false,
+        word_wise: None,
+        replaces: Vec::new(),
+        originals: None,
+    }
+}
+
+/// A path no Previewer is at (it wins over `DECKLE_PREVIEWER` and the usual places).
+fn no_previewer() -> PathBuf {
+    PathBuf::from("/nonexistent/previewer")
+}
+
+/// A one-chapter EPUB 3 at `dir/name` whose chapter body is `body`.
+fn book_of(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+    book_with_contents(dir, name, "c0.xhtml", body)
+}
+
+/// [`book_of`], its one contents entry leading to `entry`.
+fn book_with_contents(dir: &std::path::Path, name: &str, entry: &str, body: &str) -> PathBuf {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut put = |name: &str, text: &str| {
+        z.start_file(name, stored).unwrap();
+        z.write_all(text.as_bytes()).unwrap();
+    };
+    put("mimetype", "application/epub+zip");
+    put(
+        "META-INF/container.xml",
+        "<?xml version=\"1.0\"?><container version=\"1.0\" \
+         xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile \
+         full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\
+         </rootfiles></container>",
+    );
+    put(
+        "OEBPS/content.opf",
+        "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
+         unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
+         <dc:identifier id=\"id\">urn:uuid:converter-test</dc:identifier><dc:title>Sums</dc:title>\
+         <dc:creator>Test Author</dc:creator><dc:language>en</dc:language></metadata><manifest>\
+         <item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>\
+         <item id=\"c0\" href=\"c0.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>\
+         <spine><itemref idref=\"c0\"/></spine></package>",
+    );
+    put(
+        "OEBPS/nav.xhtml",
+        &format!(
+            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\" \
+             xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Contents</title></head>\
+             <body><nav epub:type=\"toc\"><ol><li><a href=\"{entry}\">One</a></li></ol></nav>\
+             </body></html>"
+        ),
+    );
+    put(
+        "OEBPS/c0.xhtml",
+        &format!(
+            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+             <title>One</title></head><body>{body}</body></html>"
+        ),
+    );
+    let path = dir.join(name);
+    std::fs::write(&path, z.finish().unwrap().into_inner()).unwrap();
+    path
+}
+
+/// A book whose only chapter holds MathML, which the built-in converter can't do yet.
+fn math_book(dir: &std::path::Path) -> PathBuf {
+    book_of(
+        dir,
+        "sums.epub",
+        "<h1>One</h1><p>Sums.</p><math xmlns=\"http://www.w3.org/1998/Math/MathML\">\
+         <mi>x</mi></math>",
+    )
+}
+
+#[test]
+fn the_built_in_converter_prepares_a_kfx_without_previewer() {
+    let out = tempfile::tempdir().unwrap();
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    // The default setting goes to the built-in converter too when Previewer isn't found.
+    for c in [KindleConverter::Native, KindleConverter::Previewer] {
+        let mut stages = Vec::new();
+        let opts = converter_opts(out.path(), c, no_previewer());
+        let prepared = prepare(&epub, &opts, &mut |s| stages.push(s)).expect("prepared");
+        assert_eq!(prepared.kind, BookKind::Kfx, "{c:?}");
+        assert_eq!(prepared.book.file_name().unwrap(), "book.kfx");
+        assert!(std::fs::read(&prepared.book).unwrap().starts_with(b"CONT"));
+        assert_eq!(prepared.report.kpf.as_ref(), Some(&prepared.book));
+        assert_eq!(stages, ["inspect", "normalize", "convert"]);
+        assert!(prepared.report.stage_ms.contains_key("convert"));
+        assert_eq!(prepared.report.error, None);
+    }
+}
+
+#[test]
+fn the_built_in_converters_warnings_reach_the_report_prefixed() {
+    let dir = tempfile::tempdir().unwrap();
+    // A contents entry to an anchor the chapter doesn't have: the converter warns and goes on.
+    let epub = book_with_contents(
+        dir.path(),
+        "anchor.epub",
+        "c0.xhtml#nowhere",
+        "<h1>One</h1><p>Text.</p>",
+    );
+    let opts = converter_opts(dir.path(), KindleConverter::Native, no_previewer());
+    let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+    let said: Vec<_> = prepared
+        .report
+        .warnings
+        .iter()
+        .filter(|w| w.starts_with("convert: "))
+        .collect();
+    assert!(
+        said.iter().any(|w| w.contains("#nowhere")),
+        "{:?}",
+        prepared.report.warnings
+    );
+    assert!(
+        said.iter().all(|w| !w.starts_with("convert:  ")),
+        "{said:?}"
+    );
+}
+
+#[test]
+#[cfg(unix)] // the fake Previewer is a shell script
+fn under_auto_a_book_the_built_in_converter_refuses_goes_to_previewer() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Auto, fake("ok.sh"));
+    let mut stages = Vec::new();
+    let prepared =
+        prepare(&math_book(dir.path()), &opts, &mut |s| stages.push(s)).expect("prepared");
+    assert_eq!(prepared.kind, BookKind::Kpf);
+    assert_eq!(prepared.book.extension().unwrap(), "kpf");
+    assert!(
+        prepared.report.warnings.contains(
+            &"convert: the built-in converter can't do math yet; used Kindle Previewer".to_owned()
+        ),
+        "{:?}",
+        prepared.report.warnings
+    );
+    // One convert stage, whichever converter made the book.
+    assert_eq!(stages, ["inspect", "normalize", "convert"]);
+}
+
+#[test]
+#[cfg(unix)] // the fake Previewer is a shell script
+fn under_auto_a_book_that_shows_nothing_goes_to_previewer_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Auto, fake("ok.sh"));
+    let epub = book_of(dir.path(), "empty.epub", "");
+    let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+    assert_eq!(prepared.kind, BookKind::Kpf);
+    assert!(
+        prepared.report.warnings.contains(
+            &"convert: the built-in converter couldn't convert this book (the book shows \
+              nothing); used Kindle Previewer"
+                .to_owned()
+        ),
+        "{:?}",
+        prepared.report.warnings
+    );
+}
+
+#[test]
+#[cfg(unix)] // the fake Previewer is a shell script
+fn under_native_a_refused_book_fails_even_with_previewer() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Native, fake("ok.sh"));
+    let report = prepare(&math_book(dir.path()), &opts, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        report.error.as_deref(),
+        Some("convert: OEBPS/c0.xhtml: math cannot be converted")
+    );
+}
+
+#[test]
+fn without_previewer_a_refused_book_fails_under_every_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = math_book(dir.path());
+    for c in [
+        KindleConverter::Auto,
+        KindleConverter::Native,
+        KindleConverter::Previewer,
+    ] {
+        let opts = converter_opts(dir.path(), c, no_previewer());
+        let report = prepare(&epub, &opts, &mut |_| {}).unwrap_err();
+        assert_eq!(
+            report.error.as_deref(),
+            Some("convert: OEBPS/c0.xhtml: math cannot be converted"),
+            "{c:?}"
+        );
+    }
+}
+
+#[test]
+fn a_fixed_layout_book_without_previewer_keeps_todays_error() {
+    let out = tempfile::tempdir().unwrap();
+    let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/comic/fixed-layout-rtl.epub");
+    for c in [
+        KindleConverter::Previewer,
+        KindleConverter::Native,
+        KindleConverter::Auto,
+    ] {
+        let report = run(&epub, &converter_opts(out.path(), c, no_previewer()));
+        assert_eq!(report.error.as_deref(), Some(NOT_INSTALLED), "{c:?}");
+        // Stopped before the metadata lookup and normalize.
+        assert_eq!(
+            report.stage_ms.keys().copied().collect::<Vec<_>>(),
+            ["inspect"]
+        );
+        assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_built_in_kfx_is_not_finished_or_queued_before_it_can_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    let opts = converter_opts(&out, KindleConverter::Native, no_previewer());
+    let report = run(&epub, &opts);
+    let err = report.error.expect("an error");
+    assert!(err.starts_with("repackage: "), "{err}");
+    assert!(err.contains("built-in converter"), "{err}");
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+
+    let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+    let q = deckle_core::queue::Queue::new(dir.path().join("queue"));
+    let e = q
+        .add_prepared_with(&prepared, b"fallback", "Links.kfx", None)
+        .unwrap_err();
+    assert!(e.to_string().contains("built-in converter"), "{e}");
 }

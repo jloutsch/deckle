@@ -28,7 +28,7 @@ use crate::deliver::{
 };
 use crate::devices::DeviceProfile;
 use crate::inspect::BookInfo;
-use crate::pipeline::{Prepared, RunOptions, Wishes, fallback_kfx, finish_with};
+use crate::pipeline::{BookKind, Prepared, RunOptions, Wishes, fallback_kfx, finish_with};
 use crate::wordwise::WordWiseOptions;
 use deckle_kfx::convert::CdeType;
 
@@ -365,13 +365,19 @@ impl Queue {
         replaces: Option<&str>,
         owner: Option<&str>,
     ) -> std::io::Result<PathBuf> {
+        if prepared.kind == BookKind::Kfx {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                crate::pipeline::KFX_NOT_YET,
+            ));
+        }
         self.make_room(name, replaces, &[])?;
         let stem = name.strip_suffix(".kfx").unwrap_or(name);
         // Written aside and renamed, so a `watch` never sees half an entry.
         let part = self.dir.join(format!("{stem}.{PREPARED_EXT}.part"));
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part)?;
-        std::fs::copy(&prepared.kpf, part.join("book.kpf"))?;
+        std::fs::copy(&prepared.book, part.join("book.kpf"))?;
         std::fs::write(part.join("fallback.kfx"), fallback)?;
         let file = PreparedFile {
             version: PREPARED_VERSION,
@@ -655,6 +661,7 @@ fn push_options(wishes: &Wishes, finishing: &Finishing, target: &Target) -> RunO
         _ => None,
     };
     RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1307,6 +1314,7 @@ mod tests {
         /// `digest run` asks for long reads.
         fn prepared_mini() -> Prepared {
             let opts = RunOptions {
+                kindle_converter: Default::default(),
                 recaps: None,
                 preset: None,
                 cover: Default::default(),

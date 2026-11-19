@@ -77,6 +77,7 @@ pub(crate) fn pipeline_with(
             .clone()
             .map_err(|e| Skip::Retry(format!("can't convert books yet: {e}")))?;
         let opts = RunOptions {
+            kindle_converter: Default::default(),
             recaps: None,
             preset: None,
             cover: Default::default(),

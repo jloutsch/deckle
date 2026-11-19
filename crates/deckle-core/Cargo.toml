@@ -11,6 +11,8 @@ deckle-limits = { workspace = true, features = ["xml", "state"] }
 language-tags = "0.3"
 fs4 = "0.13"
 deckle-kfx.workspace = true
+# The built-in EPUB to KFX converter (GPL-3.0-only; native KFX design, phase 4).
+deckle-kfxgen.workspace = true
 deckle-mobi.workspace = true
 deckle-transport.workspace = true
 deckle-xray.workspace = true

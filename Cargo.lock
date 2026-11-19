@@ -1401,6 +1401,7 @@ dependencies = [
  "deckle-docx",
  "deckle-fb2",
  "deckle-kfx",
+ "deckle-kfxgen",
  "deckle-limits",
  "deckle-markdown",
  "deckle-mobi",
