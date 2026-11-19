@@ -41,17 +41,49 @@ fn resolve_text(v: &Value, contents: &HashMap<String, Vec<String>>) -> Option<St
     }
 }
 
-fn walk(v: &Value, contents: &HashMap<String, Vec<String>>, out: &mut HashMap<i64, String>) {
+/// An element's text as its strings, each with the offset in the element where it starts: one
+/// string at 0 for a `$145` text; for a `$146` list of strings and inline items (pictures,
+/// tate-chu-yoko), its strings, an item taking one offset.
+type Pieces = Vec<(i64, String)>;
+
+/// The strings of a `$146` list that holds text among inline items, at their offsets. `None`
+/// for a list without text: an element's children.
+fn inline_pieces(list: &[Value]) -> Option<Pieces> {
+    if !list.iter().any(|i| i.as_str().is_some()) {
+        return None;
+    }
+    let mut at = 0i64;
+    let mut pieces = Vec::new();
+    for item in list {
+        match item.as_str() {
+            Some(t) => {
+                pieces.push((at, t.to_owned()));
+                at += t.chars().count() as i64;
+            }
+            None => at += 1,
+        }
+    }
+    Some(pieces)
+}
+
+fn walk(v: &Value, contents: &HashMap<String, Vec<String>>, out: &mut HashMap<i64, Pieces>) {
     match v {
         Value::Annotated { value, .. } => walk(value, contents, out),
         Value::List(items) | Value::SExp(items) => {
             items.iter().for_each(|i| walk(i, contents, out))
         }
         Value::Struct(s) => {
-            if let (Some(Value::Int(eid)), Some(t)) = (s.get("$155"), s.get("$145"))
-                && let Some(text) = resolve_text(t, contents)
-            {
-                out.entry(*eid).or_insert(text);
+            if let Some(Value::Int(eid)) = s.get("$155") {
+                let pieces = match s.get("$145") {
+                    Some(t) => resolve_text(t, contents).map(|text| vec![(0, text)]),
+                    None => s
+                        .get("$146")
+                        .and_then(Value::as_list)
+                        .and_then(|l| inline_pieces(l)),
+                };
+                if let Some(p) = pieces {
+                    out.entry(*eid).or_insert(p);
+                }
             }
             for (_, fv) in s.iter() {
                 walk(fv, contents, out);
@@ -112,7 +144,7 @@ fn runs_of(doc: &crate::container::KfxDoc) -> Result<(Vec<(i64, Run)>, i64), Tex
             );
         }
     }
-    let mut texts: HashMap<i64, String> = HashMap::new();
+    let mut texts: HashMap<i64, Pieces> = HashMap::new();
     for f in doc.fragments.all(&Sym::new("$259")) {
         walk(&f.value, &contents, &mut texts);
     }
@@ -121,26 +153,44 @@ fn runs_of(doc: &crate::container::KfxDoc) -> Result<(Vec<(i64, Run)>, i64), Tex
         .get_single(&Sym::new("$265"))
         .ok_or(TextError::NoPositionMap)?;
     let entries = pim.value.as_list().ok_or(TextError::NoPositionMap)?;
+    // (position, element, offset in the element) of each entry, and where the element's next
+    // entry starts in it: a run ends there.
+    let entries: Vec<(i64, i64, i64)> = entries
+        .iter()
+        .filter_map(Value::as_struct)
+        .map(|s| {
+            let int = |k| s.get(k).and_then(Value::as_int).unwrap_or(0);
+            (int("$184"), int("$185"), int("$143"))
+        })
+        .collect();
+    let mut next_at: Vec<Option<i64>> = vec![None; entries.len()];
+    let mut later: HashMap<i64, i64> = HashMap::new();
+    for (i, &(_, eid, at)) in entries.iter().enumerate().rev() {
+        next_at[i] = later.insert(eid, at);
+    }
     let mut runs = Vec::new();
     let mut erl = 0;
-    for e in entries {
-        let Some(s) = e.as_struct() else { continue };
-        let pid = s.get("$184").and_then(Value::as_int).unwrap_or(0);
-        let eid = s.get("$185").and_then(Value::as_int).unwrap_or(0);
+    for (&(pid, eid, at), next) in entries.iter().zip(next_at) {
         erl = erl.max(pid);
         if eid == 0 {
             continue;
         }
-        if let Some(text) = texts.get(&eid) {
-            erl = erl.max(pid + text.chars().count() as i64);
-            runs.push((
-                eid,
-                Run {
-                    pid,
-                    text: text.clone(),
-                },
-            ));
+        // The text from this entry's offset to the end of its string or the element's next
+        // entry; none when the offset is an inline item's.
+        let Some((start, piece)) = texts
+            .get(&eid)
+            .and_then(|p| p.iter().rev().find(|(start, _)| *start <= at))
+        else {
+            continue;
+        };
+        let skip = (at - start) as usize;
+        if skip > 0 && skip >= piece.chars().count() {
+            continue;
         }
+        let take = next.map_or(usize::MAX, |n| n.saturating_sub(at).max(0) as usize);
+        let text: String = piece.chars().skip(skip).take(take).collect();
+        erl = erl.max(pid + text.chars().count() as i64);
+        runs.push((eid, Run { pid, text }));
     }
     Ok((runs, erl))
 }

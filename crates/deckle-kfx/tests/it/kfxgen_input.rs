@@ -4,6 +4,7 @@
 use deckle_kfx::container::{KfxDoc, WriteOptions, read_kfx, write_kfx, write_kfx_owned};
 use deckle_kfx::convert::{CdeType, ConvertOptions, kfx_to_kfx};
 use deckle_kfx::ion::{Sym, Value};
+use std::collections::{HashMap, HashSet};
 
 #[test]
 fn kfxgen_goldens_round_trip_byte_exact() {
@@ -280,16 +281,14 @@ fn kfx_to_kfx_adds_pages_where_kfxgen_puts_them() {
 /// The same check on kfxgen's output for every model fixture, books of up to 40 pages. The ones
 /// with the EPUB's own page list keep it.
 ///
-/// Three books get the same pages in the same elements, but some at another offset there.
-/// `add_approximate_pages` moves a page back to the start of its word by reading the element's
-/// text from its start, where kfxgen reads it from the start of the position-map entry: an
-/// element that pictures or tate-chu-yoko split into several entries (`inline_pictures`,
-/// `vertical_page`: one to three characters apart) or whose entry kfxgen gives no text
-/// (`tcy_notes`, a tate-chu-yoko of 4,096 characters without a space: the element's start,
-/// against kfxgen's 1,846 characters in).
+/// One book, `tcy_notes`, gets the same pages in the same elements, two at another offset there.
+/// Its tate-chu-yoko element (eid 1006) holds 4,096 characters with no space as `$145` text.
+/// `add_approximate_pages` reads that text, as kfxlib reads a chunk's text, and moves the page
+/// back to the start of the word: the element's start. kfxgen gives that entry no text and
+/// leaves the page where the count put it, 1,846 (and 1,449) characters in.
 #[test]
 fn kfx_to_kfx_pages_match_kfxgen_on_every_model() {
-    const OFFSETS_DIFFER: [&str; 3] = ["inline_pictures", "tcy_notes", "vertical_page"];
+    const OFFSETS_DIFFER: [&str; 1] = ["tcy_notes"];
     let opts = ConvertOptions {
         approximate_pages: Some(None),
         ..ConvertOptions::default()
@@ -382,4 +381,147 @@ fn kfx_to_kfx_refuses_a_damaged_file() {
         bad[at] ^= 0x5a;
         let _ = kfx_to_kfx(&bad, &opts);
     }
+}
+
+/// Each text element's characters by offset in the element, `None` where an inline item (a
+/// picture, a tate-chu-yoko) takes an offset: from `$145` text, or from the strings of a `$146`
+/// list that holds text and inline items.
+fn element_texts(doc: &KfxDoc) -> HashMap<i64, Vec<Option<char>>> {
+    let mut contents: HashMap<String, Vec<String>> = HashMap::new();
+    for f in doc.fragments.all(&Sym::new("$145")) {
+        let list = f.value.as_struct().and_then(|s| s.get("$146"));
+        if let (Some(fid), Some(list)) = (&f.fid, list.and_then(Value::as_list)) {
+            let strings = list.iter().filter_map(|v| Some(v.as_str()?.to_owned()));
+            contents.insert(fid.as_str().to_owned(), strings.collect());
+        }
+    }
+    fn walk(
+        v: &Value,
+        contents: &HashMap<String, Vec<String>>,
+        out: &mut HashMap<i64, Vec<Option<char>>>,
+    ) {
+        match v.unannotated() {
+            Value::List(items) => items.iter().for_each(|i| walk(i, contents, out)),
+            Value::Struct(s) => {
+                if let Some(eid) = s.get("$155").and_then(Value::as_int) {
+                    let text = match (s.get("$145"), s.get("$146").and_then(Value::as_list)) {
+                        (Some(Value::String(t)), _) => Some(t.chars().map(Some).collect()),
+                        (Some(Value::Struct(r)), _) => {
+                            let name = r.get("name").and_then(Value::as_sym).unwrap();
+                            let i = r.get("$403").and_then(Value::as_int).unwrap() as usize;
+                            Some(contents[name.as_str()][i].chars().map(Some).collect())
+                        }
+                        (None, Some(list)) if list.iter().any(|i| i.as_str().is_some()) => Some(
+                            list.iter()
+                                .flat_map(|i| match i.as_str() {
+                                    Some(t) => t.chars().map(Some).collect(),
+                                    None => vec![None],
+                                })
+                                .collect(),
+                        ),
+                        _ => None,
+                    };
+                    if let Some(t) = text {
+                        out.entry(eid).or_insert(t);
+                    }
+                }
+                for (_, fv) in s.iter() {
+                    walk(fv, contents, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = HashMap::new();
+    for f in doc.fragments.all(&Sym::new("$259")) {
+        walk(&f.value, &contents, &mut out);
+    }
+    out
+}
+
+/// Every character of every text element the position map names is in a run, and each run's
+/// character at `pid + k` is the one the position map puts there: the entry at or before that
+/// position names the element and (with `$143`) the offset in it.
+fn check_runs_against_position_map(name: &str, bytes: &[u8]) {
+    let doc = read_kfx(bytes).unwrap();
+    let texts = element_texts(&doc);
+    let entries: Vec<(i64, i64, i64)> = doc
+        .fragments
+        .get_single(&Sym::new("$265"))
+        .unwrap()
+        .value
+        .as_list()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            let s = e.as_struct().unwrap();
+            let int = |k| s.get(k).and_then(Value::as_int).unwrap_or(0);
+            (int("$184"), int("$185"), int("$143"))
+        })
+        .collect();
+    let (runs, _) = deckle_kfx::text::content_runs(bytes).unwrap();
+    let mut found = 0;
+    for run in &runs {
+        for (k, ch) in run.text.chars().enumerate() {
+            let p = run.pid + k as i64;
+            let (pid, eid, at) = entries[entries.partition_point(|e| e.0 <= p) - 1];
+            let want = texts
+                .get(&eid)
+                .and_then(|t| t.get((at + p - pid) as usize))
+                .copied()
+                .flatten();
+            assert_eq!(want, Some(ch), "{name}: position {p}");
+            found += 1;
+        }
+    }
+    let named: HashSet<i64> = entries.iter().map(|e| e.1).collect();
+    let held: usize = (texts.iter())
+        .filter(|(eid, _)| named.contains(eid))
+        .map(|(_, t)| t.iter().flatten().count())
+        .sum();
+    assert_eq!(found, held, "{name}: characters in runs");
+}
+
+/// kfxgen writes a paragraph holding inline pictures or tate-chu-yoko as a `$146` list of its
+/// strings and those items, with no `$145`: its text is read too, at the positions the
+/// position map gives it.
+#[test]
+fn content_runs_read_every_text_where_the_position_map_puts_it() {
+    let mut inline = 0;
+    for (name, bytes) in model_outputs().into_iter().chain(goldens()) {
+        check_runs_against_position_map(&name, &bytes);
+        let has_inline = has_inline_text(&read_kfx(&bytes).unwrap());
+        inline += usize::from(has_inline);
+    }
+    assert!(inline >= 15, "{inline} books with text in a $146 list");
+    // Previewer's KFX holds no text this way, and reads as before.
+    for f in [
+        "deckle-mini-pdoc.golden.kfx",
+        "deckle-mini-pdoc-nopages.golden.kfx",
+        "deckle-mini-ebok.golden.kfx",
+    ] {
+        let bytes = std::fs::read(deckle_kfx::fixtures::path(f)).unwrap();
+        check_runs_against_position_map(f, &bytes);
+        assert!(!has_inline_text(&read_kfx(&bytes).unwrap()), "{f}");
+    }
+}
+
+/// Whether a storyline element holds text as strings of a `$146` list, with no `$145`.
+fn has_inline_text(doc: &KfxDoc) -> bool {
+    fn any_inline(v: &Value) -> bool {
+        match v.unannotated() {
+            Value::List(items) => items.iter().any(any_inline),
+            Value::Struct(s) => {
+                (s.get("$145").is_none()
+                    && s.get("$146")
+                        .and_then(Value::as_list)
+                        .is_some_and(|l| l.iter().any(|i| i.as_str().is_some())))
+                    || s.iter().any(|(_, v)| any_inline(v))
+            }
+            _ => false,
+        }
+    }
+    doc.fragments
+        .all(&Sym::new("$259"))
+        .any(|f| any_inline(&f.value))
 }
