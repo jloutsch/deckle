@@ -235,7 +235,8 @@ pub const LINK_TARGET_RUNS: usize = 1;
 /// own and 240,000 in italics peaked at 947 MB in 7.5 s; 9,900 paragraphs of styles of their own
 /// and 140,000 plain at 924 MB in 10.4 s; 250,000 words of styles of their own are refused at
 /// 768 MB in 4.9 s (2.6 GB before this limit) (live heap, release build). The fixtures make
-/// at most 74 styles and the nine Gutenberg books 49 (pg76).
+/// at most 133 styles (74 of text and paragraphs, 59 of pictures) and the nine Gutenberg books
+/// 49 (pg76).
 pub const MAX_BOOK_STYLES: usize = 10_000;
 
 /// EPUB to KFX: one book file read as a document or as XML (a spine document, the OPF, the nav,

@@ -865,8 +865,9 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   plain one 3.5 KB. Inputs: 10,001 words each in a `<span>` of a colour and size of its own
   (9,900 convert); one paragraph of 10,001 words each in a language of its own; 149,000
   pictures each of a width of its own (1,205 MB converted before they were counted); 20,000
-  pictures among words each of a width of its own. The fixtures make at most 74 styles and
-  the nine Gutenberg books 49 (pg76, 3 of them pictures').
+  pictures among words each of a width of its own. The fixtures make at most 133 styles
+  (74 of text and paragraphs, 59 of pictures) and the nine Gutenberg books 49 (pg76, 3 of them
+  pictures').
 - A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
   entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when
   its flags hold `noteref`; each picture among words, a picture token in a `text` that holds
