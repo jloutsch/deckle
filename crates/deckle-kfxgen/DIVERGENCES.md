@@ -1158,3 +1158,12 @@ differ from it here:
   kfxgen reads every OPF the container names.
 - kfxgen's `log.info` lines and the font table's messages about skipped faces are not
   returned.
+- The warnings are bounded where kfxgen logs every one in full: a title, file name or link
+  from the book is cut at 200 characters (`MAX_WARNING_CHARS`), ending "…", and past 999
+  warnings the 1,000th line (`MAX_WARNINGS`) only counts the rest ("and N more warnings").
+  Smallest input: a contents entry with a title of 201 characters naming a file kfxgen raises
+  on. Without the bounds a 20 MB NCX of such entries gave 70 MB of warnings
+  (`warnings_are_bounded_in_number_and_length`, `tests/it/convert_book.rs`).
+- kfxgen has logged its warnings by the time it raises. `convert_into` keeps those said
+  before an error in the caller's list, but for the pictures' warnings when the pictures
+  themselves are refused; `convert` drops them all with the error.

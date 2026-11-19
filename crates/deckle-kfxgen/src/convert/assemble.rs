@@ -24,12 +24,12 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use super::Error;
 use super::blocks::{Block, DictIndex, Field, s};
 use super::chapters::{Chapter, Repeated, SpineItem, fragment, joined_text, toc_fragments};
 use super::href::{key_doc, normalize, unquote};
 use super::inline::words;
 use super::toc::TocEntry;
+use super::{Error, cut, warn};
 use crate::generate::images::IMG_TOKEN;
 use crate::generate::py;
 use crate::pyvalue::{PyValue, truthy};
@@ -268,10 +268,11 @@ fn plan(
     for entry in entries {
         let norm = normalize(&entry.href);
         let Some(&own_si) = order.get(&norm) else {
-            warnings.push(format!(
-                "  TOC entry {:?} dropped: not in spine",
-                entry.title
-            ));
+            let title = cut(&entry.title);
+            warn(
+                warnings,
+                format!("  TOC entry {title:?} dropped: not in spine"),
+            );
             continue;
         };
         let amap = &anchors[own_si];
@@ -292,9 +293,11 @@ fn plan(
             Some(&bi) if !frag.is_empty() => bi,
             _ if !frag.is_empty() => {
                 let bi = last_block_in_file.get(&own_si).map_or(0, |b| b + 1);
-                warnings.push(format!(
-                    "  TOC anchor #{frag} not found in {norm}; snapping to block {bi}"
-                ));
+                let (frag, norm) = (cut(&frag), cut(&norm));
+                warn(
+                    warnings,
+                    format!("  TOC anchor #{frag} not found in {norm}; snapping to block {bi}"),
+                );
                 bi
             }
             _ => 0,

@@ -94,6 +94,7 @@ takes is not limited yet: a book built to come near its limits can take a minute
 | EPUB to KFX: titles and links copied again: by a rebuilt contents page beside its headings, for contents entries on one spot, for pages that keep a contents listing, for a chapter cut where the writing mode changes | 32 MB each |
 | EPUB to KFX: contents entries, and boxes (bordered or filled blocks), nested inside one another | 32 levels |
 | EPUB to KFX: a numbered list's numbers | below 2^63 (9,223,372,036,854,775,808) |
+| EPUB to KFX: warnings kept for one book (past this, the last line says how many more), and the characters of a title, file name or link copied into a warning (a longer one is cut, ending "…") | 1,000 per book, 200 characters |
 | CSS rules in one book file (a rule for each selector of a list), and classes Calibre's flattening gives one book file | 50,000 |
 | CSS declarations in one book file (a shorthand counts once for each declaration it stands for; each 64 bytes of a declaration, selector or stylesheet counts once more) | 150,000 |
 | Matching one book file's CSS selectors to its elements: an element checked against part of a selector counts once (about 2 seconds of work) | 100 million |

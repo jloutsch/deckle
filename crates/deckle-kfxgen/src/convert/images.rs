@@ -44,7 +44,7 @@ use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, ImageError, ImageFormat, ImageReader, Limits};
 
 use super::pictures::svg_draws_shapes_only;
-use super::{ConvertOptions, Error};
+use super::{ConvertOptions, Error, cut, warn};
 use crate::book::{self, Book};
 use crate::epub::package::unquote;
 use crate::epub::{Item, Oeb, data_is_bytes};
@@ -95,7 +95,8 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
             let out = p.finish(data.clone(), href)?;
             if out.is_none() {
                 p.warn(format!(
-                    "  Skipping the cover {href:?}: it can't be decoded"
+                    "  Skipping the cover {:?}: it can't be decoded",
+                    cut(href)
                 ));
             }
             out
@@ -122,8 +123,9 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
             };
             let Some(png) = converted else {
                 p.warn(format!(
-                    "  Skipping image {href:?}: unsupported format (magic bytes {}); only JPEG \
+                    "  Skipping image {:?}: unsupported format (magic bytes {}); only JPEG \
                      and PNG are emitted as KFX resources",
+                    cut(href),
                     hex4(&data)
                 ));
                 continue;
@@ -138,7 +140,10 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
             Some(out) => {
                 images.insert(href.clone(), out);
             }
-            None => p.warn(format!("  Skipping image {href:?}: it can't be decoded")),
+            None => p.warn(format!(
+                "  Skipping image {:?}: it can't be decoded",
+                cut(href)
+            )),
         }
     }
     Ok(Images {
@@ -205,7 +210,7 @@ struct Pictures {
 
 impl Pictures {
     fn warn(&mut self, w: String) {
-        self.warnings.push(w);
+        warn(&mut self.warnings, w);
     }
 
     /// `item.data` when Calibre gives it as bytes and it has some: the archive file the
@@ -272,7 +277,7 @@ impl Pictures {
             self.warn(format!(
                 "  Skipping cover candidate {:?}: unsupported format (magic bytes {}); only \
                  JPEG and PNG are accepted as cover images",
-                item.href,
+                cut(&item.href),
                 hex4(&data)
             ));
             return Ok(None);

@@ -6,10 +6,11 @@ use std::path::Path;
 
 use deckle_kfx::fixtures;
 use deckle_kfxgen::book::manifest_bytes;
-use deckle_kfxgen::convert::{ConvertOptions, Converted, convert};
+use deckle_kfxgen::convert::{ConvertOptions, Converted, Error, convert, convert_into};
 use deckle_kfxgen::generate::{GenerateError, generate};
 use deckle_kfxgen::load::{Model, load_model};
 use deckle_kfxgen::pyvalue::PyValue;
+use deckle_limits::{MAX_WARNING_CHARS, MAX_WARNINGS};
 
 use crate::convert_args::sources;
 use crate::convert_images::compare;
@@ -299,6 +300,63 @@ fn convert_says_what_kfxgen_warns_about() {
          clip's fallback text (#248)",
     ];
     assert_eq!(got.warnings, want);
+}
+
+/// A book whose only shown file kfxgen raises on shows nothing, and the warning saying why
+/// comes back with the error (`convert_into`).
+#[test]
+fn the_warnings_said_before_an_error_come_back_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let page = r#"<head><title>T</title><style>.a { text-align: 5px }</style></head><body><p class="a">x</p></body>"#;
+    book_of_pages(&path, &[("a.xhtml", page)], &[("One", "a.xhtml")]);
+    let mut warnings = Vec::new();
+    let got = convert_into(&path, &ConvertOptions::default(), &mut warnings);
+    assert!(matches!(got, Err(Error::NoContent)), "{got:?}");
+    assert_eq!(
+        warnings,
+        [
+            "  Spine item 1 parse failed (a.xhtml): AttributeError: compute_block_style: a \
+             text-align Calibre reads as a number has no strip()"
+        ]
+    );
+}
+
+/// A 20 MB NCX of entries naming a file kfxgen raises on, so shown nowhere, each with a title
+/// of 1,000 two-byte characters: each title in a warning is cut at `MAX_WARNING_CHARS`
+/// characters, and past `MAX_WARNINGS` lines only a count of the rest is kept, in the last.
+#[test]
+fn warnings_are_bounded_in_number_and_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let title = "é".repeat(1_000);
+    let n = 20_000_000 / title.len() + 1;
+    let points: Vec<(String, String)> = (0..n)
+        .map(|i| (title.clone(), format!("b.xhtml#p{i}")))
+        .collect();
+    let points: Vec<(&str, &str)> = (points.iter())
+        .map(|(t, s)| (t.as_str(), s.as_str()))
+        .collect();
+    let failing = r#"<head><title>T</title><style>.a { text-align: 5px }</style></head><body><p class="a">x</p></body>"#;
+    book_of_pages(
+        &path,
+        &[("a.xhtml", "<p>Text.</p>"), ("b.xhtml", failing)],
+        &points,
+    );
+    assert!(std::fs::metadata(&path).unwrap().len() > 20_000_000);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    assert_eq!(got.warnings.len(), MAX_WARNINGS);
+    let cut = format!("{}…", "é".repeat(MAX_WARNING_CHARS));
+    let dropped = format!("  TOC entry {cut:?} dropped: not in spine");
+    assert!(got.warnings[0].starts_with("  Spine item 2 parse failed (b.xhtml)"));
+    for w in &got.warnings[1..MAX_WARNINGS - 1] {
+        assert_eq!(w, &dropped);
+    }
+    // The parse failure and `n` entries, less the lines kept before the count.
+    assert_eq!(
+        got.warnings.last().unwrap(),
+        &format!("  and {} more warnings", 1 + n - (MAX_WARNINGS - 1))
+    );
 }
 
 /// An EPUB 2 book at `path` of the pages `files` (name, `<body>` content) in that spine

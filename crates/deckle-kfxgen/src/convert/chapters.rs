@@ -35,7 +35,7 @@ use super::pictures::svg_text_paragraphs;
 use super::toc::{TocEntry, respell_toc_hrefs, spine_in_order, toc_entries};
 use super::{
     CalibreOpf, ConvertOptions, Error, ExtractOptions, HORIZONTAL_PT, ItemError, Raised, Resolver,
-    Serials, TextBudget, VERTICAL_PT, extract_blocks, page_width,
+    Serials, TextBudget, VERTICAL_PT, cut, extract_blocks, page_width, warn,
 };
 use crate::book::{self, Book};
 use crate::css::{DEFAULT_PROFILE, TEXT_UNIT};
@@ -337,7 +337,13 @@ fn items_within(
             continue;
         }
         // kfxgen's log name for the file, and its warning for a file it leaves out.
-        let logged = |href: &str| if href.is_empty() { "<unknown>" } else { href }.to_owned();
+        let logged = |href: &str| {
+            if href.is_empty() {
+                "<unknown>".to_owned()
+            } else {
+                cut(href).into_owned()
+            }
+        };
         let failed = |href: &str, r: Raised| {
             format!(
                 "  Spine item {} parse failed ({}): {}: {}",
@@ -351,13 +357,16 @@ fn items_within(
         // each element through the parents it then has: one built after reads the same.
         match flatten_deep_nesting(&mut book.files[f], budget) {
             Ok(None) => {}
-            Ok(Some((deepest, unwrapped))) => warnings.push(format!(
-                "  {}: nested {deepest} levels deep; {unwrapped} plain wrappers past \
-                 {NEST_LIMIT} levels unwrapped{UNWRAPPED}",
-                logged(&book.files[f].href)
-            )),
+            Ok(Some((deepest, unwrapped))) => warn(
+                warnings,
+                format!(
+                    "  {}: nested {deepest} levels deep; {unwrapped} plain wrappers past \
+                     {NEST_LIMIT} levels unwrapped{UNWRAPPED}",
+                    logged(&book.files[f].href)
+                ),
+            ),
             Err(ItemError::Raised(r)) => {
-                warnings.push(failed(&book.files[f].href, r));
+                warn(warnings, failed(&book.files[f].href, r));
                 continue;
             }
             Err(ItemError::Error(e)) => {
@@ -390,7 +399,7 @@ fn items_within(
             Ok(walked) => walked,
             // kfxgen logs the file as failed and goes on without it.
             Err(ItemError::Raised(r)) => {
-                warnings.push(failed(href, r));
+                warn(warnings, failed(href, r));
                 continue;
             }
             Err(ItemError::Error(e)) => return Err(budget_refusal(e, href, budget)),
@@ -459,11 +468,14 @@ fn items_within(
         });
     }
     if svg_text_files > 0 {
-        warnings.push(format!(
-            "  Words drawn in SVG pictures in {svg_text_files} file{} are written after the \
-             picture, not over it (#231)",
-            if svg_text_files == 1 { "" } else { "s" }
-        ));
+        warn(
+            warnings,
+            format!(
+                "  Words drawn in SVG pictures in {svg_text_files} file{} are written after the \
+                 picture, not over it (#231)",
+                if svg_text_files == 1 { "" } else { "s" }
+            ),
+        );
     }
     // Nothing shown followed: the book's last block takes them.
     if !orphan_keys.is_empty()

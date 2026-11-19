@@ -58,8 +58,11 @@ pub use pictures::css_background_image;
 pub use resolver::{Resolved, Resolver, TextBudget};
 pub use toc::{TocEntry, respell_toc_hrefs, spine_in_order, toc_entries};
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path;
+
+use deckle_limits::{MAX_WARNING_CHARS, MAX_WARNINGS};
 
 use crate::load::Model;
 use crate::pyvalue::PyValue;
@@ -83,22 +86,40 @@ pub struct Converted {
 /// ([`Error::Unsupported`]), passes one of its limits ([`Error::TooLarge`]), or shows nothing
 /// ([`Error::NoContent`]).
 pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
+    let mut warnings = Vec::new();
+    let model = convert_into(path, opts, &mut warnings)?;
+    Ok(Converted { model, warnings })
+}
+
+/// [`convert`], its warnings put in `warnings`, those said before an error too. They are
+/// bounded as [`warn`] bounds them, counting those already in `warnings`.
+pub fn convert_into(
+    path: &Path,
+    opts: &ConvertOptions,
+    warnings: &mut Vec<String>,
+) -> Result<Model, Error> {
     let mut book = book::read_book(path).map_err(Error::Book)?;
     let opf = CalibreOpf::new(&book).map_err(Error::Book)?;
     let mut book_level = book_args(&book, &opf, opts);
     // Calibre's, which its reader logs before kfxgen starts. Not Calibre's own words.
-    let mut warnings: Vec<String> = (book.oeb.spine_left_out.iter())
-        .map(|href| format!("  Spine item {href:?} is not a document: left out"))
-        .collect();
+    for href in &book.oeb.spine_left_out {
+        let href = cut(href);
+        warn(
+            warnings,
+            format!("  Spine item {href:?} is not a document: left out"),
+        );
+    }
     let pictures = images(&book, path, opts)?;
-    warnings.extend(pictures.warnings);
+    warn_all(warnings, pictures.warnings);
     let title = match book_level.iter().find(|(k, _)| k == "title") {
         Some((_, PyValue::Str(t))) => t.clone(),
         _ => unreachable!("book_args gives a title"),
     };
     let cover_href = pictures.cover_href.as_deref();
-    let chapters = chapters(&mut book, &opf, opts, cover_href, &title, &mut warnings)?;
-    warnings.extend(media_warning(&book));
+    let chapters = chapters(&mut book, &opf, opts, cover_href, &title, warnings)?;
+    if let Some(w) = media_warning(&book) {
+        warn(warnings, w);
+    }
     let chapters = split_by_writing_mode(chapters)?;
     let font_table = font_table(&book, path, opts)?;
     let budgets = TextBudget::for_book(book.files.len());
@@ -151,14 +172,68 @@ pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
         .into_iter()
         .map(|(k, v)| (PyValue::Str(k.to_owned()), v))
         .collect();
-    Ok(Converted {
-        model: Model {
-            kfxgen_version: KFXGEN_VERSION.to_owned(),
-            kfxgen_commit: KFXGEN_COMMIT.to_owned(),
-            args: PyValue::Dict(args),
-        },
-        warnings,
+    Ok(Model {
+        kfxgen_version: KFXGEN_VERSION.to_owned(),
+        kfxgen_commit: KFXGEN_COMMIT.to_owned(),
+        args: PyValue::Dict(args),
     })
+}
+
+/// The warnings kept before the last line, which counts the rest.
+const KEPT: usize = MAX_WARNINGS - 1;
+
+/// Puts kfxgen's warning `w` in `warnings` while it holds fewer than [`KEPT`]; past that only
+/// counts it, in a last line ("and N more warnings"), so `warnings` holds at most
+/// [`MAX_WARNINGS`] lines. A title or name the book gives goes in `w` through [`cut`].
+pub(crate) fn warn(warnings: &mut Vec<String>, w: String) {
+    if warnings.len() < KEPT {
+        warnings.push(w);
+    } else {
+        count_more(warnings, 1);
+    }
+}
+
+/// Moves `said`, gathered with [`warn`], to the end of `warnings` as [`warn`] would, adding
+/// the warnings it counted without keeping to the count.
+fn warn_all(warnings: &mut Vec<String>, mut said: Vec<String>) {
+    let counted = if said.len() > KEPT {
+        said.pop().map_or(0, |line| counted(&line))
+    } else {
+        0
+    };
+    for w in said {
+        warn(warnings, w);
+    }
+    if counted > 0 {
+        // `said` held `KEPT` warnings, so `warnings` is full.
+        count_more(warnings, counted);
+    }
+}
+
+/// Adds `n` to the count of warnings not kept, in the line after the [`KEPT`] warnings.
+fn count_more(warnings: &mut Vec<String>, n: usize) {
+    debug_assert!(warnings.len() >= KEPT);
+    let n = n + warnings.get(KEPT).map_or(0, |line| counted(line));
+    warnings.truncate(KEPT);
+    let s = if n == 1 { "" } else { "s" };
+    warnings.push(format!("  and {n} more warning{s}"));
+}
+
+/// The number in a line [`count_more`] wrote.
+fn counted(line: &str) -> usize {
+    (line.strip_prefix("  and "))
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+/// `s`, a title, name or link the book gives, cut for a warning at [`MAX_WARNING_CHARS`]
+/// characters, "…" marking the cut.
+pub(crate) fn cut(s: &str) -> Cow<'_, str> {
+    match s.char_indices().nth(MAX_WARNING_CHARS) {
+        Some((at, _)) => Cow::Owned(format!("{}…", &s[..at])),
+        None => Cow::Borrowed(s),
+    }
 }
 
 /// The kfxgen release and commit the port follows, as a model names them.
@@ -183,24 +258,35 @@ fn chapters(
     let mut keep_nav_listings = false;
     loop {
         let mut said = Vec::new();
-        let (items, entries) =
-            spine_items(book, opf, opts, &mut serials, keep_nav_listings, &mut said)?;
-        // Each table's file by its place among the items: the warning counts files only.
-        let tables: Vec<(usize, BlockId)> = (items.iter().enumerate())
-            .flat_map(|(n, i)| i.tables_seen.iter().map(move |&b| (n, b)))
-            .collect();
-        let mut chapters = assemble(items, &entries, cover_href, &mut said)?;
+        let made = spine_items(book, opf, opts, &mut serials, keep_nav_listings, &mut said)
+            .and_then(|(items, entries)| {
+                // Each table's file by its place among the items: the warning counts files
+                // only.
+                let tables: Vec<(usize, BlockId)> = (items.iter().enumerate())
+                    .flat_map(|(n, i)| i.tables_seen.iter().map(move |&b| (n, b)))
+                    .collect();
+                Ok((assemble(items, &entries, cover_href, &mut said)?, tables))
+            });
+        let (mut chapters, tables) = match made {
+            Ok(made) => made,
+            Err(e) => {
+                // What this pass said before the error, as kfxgen logs it.
+                warn_all(warnings, said);
+                return Err(e);
+            }
+        };
         if listing_without_contents(&chapters, keep_nav_listings) {
             keep_nav_listings = true;
-            warnings.extend(
-                said.into_iter()
-                    .filter(|w| w.ends_with(chapters::UNWRAPPED)),
-            );
+            let unwrapped = (said.into_iter()).filter(|w| w.ends_with(chapters::UNWRAPPED));
+            warn_all(warnings, unwrapped.collect());
             continue;
         }
+        // Before the title page, which says nothing, so the warnings come back if it fails.
+        warn_all(warnings, said);
         replace_title_page(&mut chapters, title, keep_nav_listings)?;
-        warnings.extend(said);
-        warnings.extend(flattened_tables(&chapters, &tables, opts));
+        if let Some(w) = flattened_tables(&chapters, &tables, opts) {
+            warn(warnings, w);
+        }
         return Ok(chapters);
     }
 }
@@ -341,5 +427,39 @@ impl From<StyleError> for ItemError {
             StyleError::Raised(r) => ItemError::Raised(r),
             StyleError::TooLarge(e) => e.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A title is cut after `MAX_WARNING_CHARS` characters, not bytes; one of that many is
+    /// kept whole.
+    #[test]
+    fn cut_counts_characters() {
+        let whole = "ж".repeat(MAX_WARNING_CHARS);
+        assert_eq!(cut(&whole), whole);
+        assert_eq!(cut(&format!("{whole}ж")), format!("{whole}…"));
+    }
+
+    /// Warnings moved in after others keep the cap, and their own count of the rest carries.
+    #[test]
+    fn warn_all_carries_the_count() {
+        let mut said = Vec::new();
+        for n in 0..KEPT + 5 {
+            warn(&mut said, format!("said {n}"));
+        }
+        assert_eq!(said.len(), MAX_WARNINGS);
+        assert_eq!(said[KEPT], "  and 5 more warnings");
+        let mut warnings = vec!["first".to_owned(), "second".to_owned()];
+        warn_all(&mut warnings, said);
+        assert_eq!(warnings.len(), MAX_WARNINGS);
+        assert_eq!(warnings[2], "said 0");
+        assert_eq!(warnings[KEPT - 1], format!("said {}", KEPT - 3));
+        // Two of `said`'s kept warnings did not fit, and its 5 counted.
+        assert_eq!(warnings[KEPT], "  and 7 more warnings");
+        warn(&mut warnings, "one more".to_owned());
+        assert_eq!(warnings[KEPT], "  and 8 more warnings");
     }
 }

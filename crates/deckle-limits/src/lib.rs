@@ -200,6 +200,16 @@ pub const MAX_BOOK_CONTENT_BYTES: u64 = 256 * MB;
 /// not counted (80,000 attributes: 12 s).
 pub const MAX_TAG_ATTRIBUTES: usize = 256;
 
+/// EPUB to KFX: the warnings kept for one book, the last of them saying how many more there
+/// were. Not a refusal: past it the book converts and only the count grows. A 20 MB NCX of
+/// contents entries naming no shown file gave 70 MB of warnings before it; real books give a
+/// handful.
+pub const MAX_WARNINGS: usize = 1_000;
+/// EPUB to KFX: the characters of a title, name or link copied from the book into a warning;
+/// a longer one is cut there and ends "…". Together with [`MAX_WARNINGS`] it bounds what the
+/// warnings hold.
+pub const MAX_WARNING_CHARS: usize = 200;
+
 /// Largest reservation made from a size a file declares (rule 1 of the size-limits design):
 /// `Vec::with_capacity(declared.min(MAX_RESERVE))`.
 pub const MAX_RESERVE: usize = 64 * 1024;
