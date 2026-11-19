@@ -69,6 +69,10 @@ impl From<crate::cancel::TimedOut> for GenerateError {
     }
 }
 
+/// The KFX of `model`.
+///
+/// Inside [`crate::epub_to_kfx`] for callers outside the crate: called directly, it has no time
+/// limit, runs on the caller's stack, and a panic reaches the caller.
 pub fn generate(model: &Model) -> Result<GenerateOutput, GenerateError> {
     let out = skeleton::generate_full_book(&model.args)?;
     // A deadline that passed in a step that reads every error as the same failure.

@@ -41,13 +41,6 @@ thread_local! {
 /// Nested, the earlier of the two deadlines holds inside, and a stop either has seen holds on
 /// both sides: a stop seen inside ends the outer run too. Past the outermost call nothing is
 /// kept, so the next conversion on the thread starts clear.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the entry point that runs a conversion on its own thread calls it"
-    )
-)]
 pub(crate) fn with_deadline<T>(d: Duration, f: impl FnOnce() -> T) -> T {
     struct Restore(State);
     impl Drop for Restore {

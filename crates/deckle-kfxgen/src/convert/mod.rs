@@ -87,6 +87,9 @@ pub struct Converted {
 /// Errors: the book cannot be read ([`Error::Book`]), uses what the port refuses
 /// ([`Error::Unsupported`]), passes one of its limits ([`Error::TooLarge`]), or shows nothing
 /// ([`Error::NoContent`]).
+///
+/// Inside [`crate::epub_to_kfx`] for callers outside the crate: called directly, it has no time
+/// limit, runs on the caller's stack, and a panic reaches the caller.
 pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
     let mut warnings = Vec::new();
     let model = convert_into(path, opts, &mut warnings)?;
@@ -97,6 +100,8 @@ pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
 /// bounded as [`warn`] bounds them, counting those already in `warnings`. The caller passes a
 /// list of fewer than [`MAX_WARNINGS`] lines (normally empty); of a longer one, the lines past
 /// its first 999 are dropped, and the last line counts only the warnings added here.
+///
+/// Inside [`crate::epub_to_kfx`] for callers outside the crate, as [`convert`] is.
 pub fn convert_into(
     path: &Path,
     opts: &ConvertOptions,
@@ -203,7 +208,7 @@ pub(crate) fn warn(warnings: &mut Vec<String>, w: String) {
 
 /// Moves `said`, gathered with [`warn`], to the end of `warnings` as [`warn`] would, adding
 /// the warnings it counted without keeping to the count.
-fn warn_all(warnings: &mut Vec<String>, mut said: Vec<String>) {
+pub(crate) fn warn_all(warnings: &mut Vec<String>, mut said: Vec<String>) {
     let counted = if said.len() > KEPT {
         said.pop().map_or(0, |line| counted(&line))
     } else {

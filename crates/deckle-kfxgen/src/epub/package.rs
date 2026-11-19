@@ -260,7 +260,7 @@ pub(crate) fn charge_copy(
     *copied = text.fold(*copied, |sum, t| sum.saturating_add(t.len()));
     if *copied > len {
         return Err(Error::TooLarge(format!(
-            "{file}: nested elements repeat more than the file's {len} bytes of text"
+            "{file}: repeated text adds up to more than the file's {len} bytes"
         )));
     }
     Ok(())

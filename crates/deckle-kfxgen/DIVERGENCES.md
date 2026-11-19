@@ -400,7 +400,7 @@ their largest book holds 7,718 elements and attributes and reads 989 KB, and no 
 Calibre copies the text below each metadata element it reads, and below each landmark link, so
 an element nested in others of its kind copies its text once for each: `<dc:title>` nested 200
 deep round 100 KB of text copies 20 MB. The port refuses the book
-(`epub::Error::TooLarge`, "nested elements repeat more than the file's N bytes of text") when
+(`epub::Error::TooLarge`, "repeated text adds up to more than the file's N bytes") when
 the copies of one field (the Dublin Core title, creator, description, language, publisher or
 date; the EPUB 2 creators, languages or dates) or of the landmarks' titles add up to more than
 the OPF's or the nav's own bytes, before making them. Elements apart hold text apart, so only
@@ -409,8 +409,7 @@ nesting can pass it; text a DTD entity expands could too, in principle.
 The same bound holds for a document's `<style>` texts and for the titles of a contents page's
 links, against that document's own bytes. There entity text does pass it: a document whose
 DOCTYPE defines an entity of 1,020 bytes and names it 20 times in one `<style>`, or in one
-contents link, is refused, though nothing in it is nested (the message still names nested
-elements). Calibre reads it.
+contents link, is refused, though nothing in it is nested. Calibre reads it.
 
 Known gap: a tag the XML scan does not see is not counted when `html5ever` reads the file in the
 HTML fallback, and `html5ever` compares each attribute with the ones before it. A `<p>` of

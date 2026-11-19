@@ -38,5 +38,6 @@ mod generate_typography;
 mod generate_writing;
 mod load;
 mod oracle;
+mod run;
 mod support;
 mod whole_book;

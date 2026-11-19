@@ -25,7 +25,7 @@ const TEXT_BOOK_LIMIT: Duration = Duration::from_secs(2);
 /// How long the nine books may take together, in a release build.
 const CORPUS_LIMIT: Duration = Duration::from_secs(39);
 
-fn from_root(p: std::ffi::OsString) -> PathBuf {
+pub(crate) fn from_root(p: std::ffi::OsString) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(p)
 }
 

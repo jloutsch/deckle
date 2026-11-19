@@ -233,7 +233,8 @@ fn dom_is_html(dom: &Dom, n: NodeId, name: &str) -> bool {
 
 /// Counts the text `string()` of `n` copies (`itertext()` joined) against `copied`, the
 /// copies made of the document `file` so far; [`Error::TooLarge`] past `len`, its bytes, before
-/// the copy is made. Elements apart copy text apart, so only nesting can pass it.
+/// the copy is made. Elements apart copy text apart, so only nesting, or text a DTD entity
+/// expands, can pass it.
 fn charge_text(
     dom: &Dom,
     n: NodeId,
@@ -244,7 +245,7 @@ fn charge_text(
     *copied = copied.saturating_add(dom.itertext_len(n));
     if *copied > len {
         return Err(Error::TooLarge(format!(
-            "{file}: nested elements repeat more than the file's {len} bytes of text"
+            "{file}: repeated text adds up to more than the file's {len} bytes"
         )));
     }
     Ok(())

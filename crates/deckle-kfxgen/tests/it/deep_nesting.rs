@@ -454,7 +454,7 @@ fn the_tree_left_is_kfxgens() {
 
 /// A file of `levels` levels with `<html>` as 1, as the reader counts them: `<div>`s round a
 /// paragraph, in a book of its own at `dir`.
-fn nested_book(dir: &Path, levels: usize) -> PathBuf {
+pub(crate) fn nested_book(dir: &Path, levels: usize) -> PathBuf {
     let divs = levels - 3;
     let body = format!(
         "{}<p>DEEPWORD</p>{}",

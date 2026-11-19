@@ -678,9 +678,7 @@ fn nested_metadata_copies_its_text_at_most_the_opf_size() {
         match got {
             Err(Error::TooLarge(what)) => assert_eq!(
                 what,
-                format!(
-                    "content.opf: nested elements repeat more than the file's {len} bytes of text"
-                ),
+                format!("content.opf: repeated text adds up to more than the file's {len} bytes"),
                 "{tag}"
             ),
             other => panic!("{tag}: expected Error::TooLarge, got {other:?}"),
@@ -717,7 +715,7 @@ fn nested_landmarks_copy_their_text_at_most_the_nav_size() {
     match got {
         Err(Error::TooLarge(what)) => assert_eq!(
             what,
-            format!("nav.xhtml: nested elements repeat more than the file's {len} bytes of text")
+            format!("nav.xhtml: repeated text adds up to more than the file's {len} bytes")
         ),
         other => panic!("expected Error::TooLarge, got {other:?}"),
     }
@@ -760,7 +758,7 @@ fn nested_styles_copy_their_text_at_most_the_document_size() {
     match got {
         Err(Error::TooLarge(what)) => assert_eq!(
             what,
-            format!("c.xhtml: nested elements repeat more than the file's {len} bytes of text")
+            format!("c.xhtml: repeated text adds up to more than the file's {len} bytes")
         ),
         other => panic!("expected Error::TooLarge, got {other:?}"),
     }
@@ -800,7 +798,7 @@ fn nested_contents_page_links_copy_their_text_at_most_the_document_size() {
     match got {
         Err(Error::TooLarge(what)) => assert_eq!(
             what,
-            format!("toc.xhtml: nested elements repeat more than the file's {len} bytes of text")
+            format!("toc.xhtml: repeated text adds up to more than the file's {len} bytes")
         ),
         other => panic!("expected Error::TooLarge, got {other:?}"),
     }
