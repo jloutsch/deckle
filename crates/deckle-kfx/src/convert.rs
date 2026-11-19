@@ -101,8 +101,30 @@ pub fn kpf_to_kfx(kpf: &Path, opts: &ConvertOptions) -> Result<ConvertOutput, Co
 pub fn kfx_to_kfx(bytes: &[u8], opts: &ConvertOptions) -> Result<ConvertOutput, ConvertError> {
     let (container_id, creator) = identifiers(opts);
     let book = Book::from_kfx(bytes, &container_id)?;
+    // A KFX that reads but lacks one of these is damaged: the caller ships its fallback rather
+    // than a book without its text, positions or navigation. kfxgen writes each in every book.
+    for (ftype, what) in REQUIRED_FRAGMENTS {
+        if book.fragments.all(&ftype.into()).next().is_none() {
+            return Err(crate::container::ContainerError::Malformed(format!(
+                "the KFX has no {what} ({ftype})"
+            ))
+            .into());
+        }
+    }
     finish(book, opts, &container_id, creator, Write::HandOver)
 }
+
+/// The fragments [`kfx_to_kfx`] needs in a book, and what each is.
+const REQUIRED_FRAGMENTS: [(&str, &str); 8] = [
+    ("$538", "document data"),
+    ("$260", "sections"),
+    ("$259", "storylines"),
+    ("$145", "text"),
+    ("$264", "position map"),
+    ("$265", "position id map"),
+    ("$550", "location map"),
+    ("$389", "navigation"),
+];
 
 /// The container id and creator a conversion writes.
 fn identifiers(opts: &ConvertOptions) -> (String, String) {

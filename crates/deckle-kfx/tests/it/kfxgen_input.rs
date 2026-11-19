@@ -525,3 +525,26 @@ fn has_inline_text(doc: &KfxDoc) -> bool {
         .all(&Sym::new("$259"))
         .any(|f| any_inline(&f.value))
 }
+
+/// A KFX that reads but lacks a fragment no book works without is refused, so the caller ships
+/// its fallback: kfxgen writes each of these in every book.
+#[test]
+fn kfx_to_kfx_refuses_a_kfx_missing_a_fragment_a_book_needs() {
+    let (_, bytes) = goldens()
+        .into_iter()
+        .find(|(n, _)| n == "with_cover.kfx")
+        .unwrap();
+    let opts = ConvertOptions {
+        approximate_pages: Some(None),
+        ..ConvertOptions::default()
+    };
+    for ftype in [
+        "$538", "$260", "$259", "$145", "$264", "$265", "$550", "$389",
+    ] {
+        let mut doc = read_kfx(&bytes).unwrap();
+        doc.fragments.retain(|f| f.ftype.as_str() != ftype);
+        let damaged = write_kfx(&doc, &WriteOptions::from_doc(&doc)).unwrap();
+        let err = kfx_to_kfx(&damaged, &opts).expect_err(ftype).to_string();
+        assert!(err.contains(ftype), "{ftype}: {err}");
+    }
+}
