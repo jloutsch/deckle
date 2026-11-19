@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 
 use deckle_kfx::fragment::{Fragment, FragmentList};
 use deckle_kfx::ion::Value;
+use deckle_limits::MAX_BOOK_STYLES;
 use regex::Regex;
 
 use super::block_styles::Length;
@@ -19,6 +20,7 @@ use super::chapters::{Block, Chapter, first_writing_mode};
 use super::chunks::Chunk;
 use super::inline::{Anchors, Flag, Span};
 use super::page_scale::{column_px, em_percent, page_pt};
+use super::styles::too_many_styles;
 use super::table_styles::align_symbol;
 use super::{GenerateError, Generator, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
@@ -973,6 +975,11 @@ impl ImageStyles {
                 .unwrap()
         });
         floats.dedup();
+        // Each is a style of the book's (`Styles::within` counts them with the others): too
+        // many are refused before they are made.
+        if widths.len() + heights.len() + floats.len() + plains.len() > MAX_BOOK_STYLES {
+            return Err(too_many_styles());
+        }
         for (idx, key) in widths.into_iter().enumerate() {
             let name = format!("s_img_w{idx}");
             let f = build_fragment_157_image(g, &name, ('w', key.0), None, key.1.as_ref());
@@ -1098,6 +1105,11 @@ impl ImageStyles {
             Some(w) if w != 0.0 => ('w', py::round((w / column_px() * 100.0).min(100.0), 3)),
             _ => ('w', 100.0),
         })
+    }
+
+    /// How many styles were made.
+    pub(crate) fn len(&self) -> usize {
+        self.widths.len() + self.heights.len() + self.floats.len() + self.plains.len()
     }
 
     /// `_image_style_for` (:7108).

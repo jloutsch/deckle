@@ -44,6 +44,7 @@ pub use walk::{InlineSpans, inline_blocks_as_spans};
 use super::inline::Walk;
 use super::{Error, ItemError};
 use crate::generate::chapters::{BLOCK_KEYS, IGNORED_KEYS};
+use crate::generate::images::{IMG_TOKEN, only_pictures};
 use crate::pyvalue::PyValue;
 
 /// A block's identity, Python's `id(block)`: unique within one file's extraction.
@@ -114,10 +115,11 @@ impl Block {
     /// The run units the block holds: each entry of its `spans`, and of every `spans` below it
     /// (a box's blocks, a table's cells), counts 1, or [`deckle_limits::NOTE_MARKER_RUNS`]
     /// when it is a note marker (its flags hold `noteref`), whose note the generator makes a
-    /// pop-up of its own. The targets of its links go in `targets`, which the pass counts
-    /// [`deckle_limits::LINK_TARGET_RUNS`] each, once.
+    /// pop-up of its own; each picture among words [`deckle_limits::INLINE_PICTURE_RUNS`]
+    /// ([`Block::inline_pictures`]). The targets of its links go in `targets`, which the pass
+    /// counts [`deckle_limits::LINK_TARGET_RUNS`] each, once.
     pub(in crate::convert) fn run_units(&self, targets: &mut HashSet<String>) -> usize {
-        let mut units = 0;
+        let mut units = self.inline_pictures() * deckle_limits::INLINE_PICTURE_RUNS;
         self.each_span(&mut |flags| {
             let flags: &[PyValue] = match flags {
                 Some(PyValue::Set(f) | PyValue::List(f) | PyValue::Tuple(f)) => f,
@@ -141,6 +143,37 @@ impl Block {
             }
         });
         units
+    }
+
+    /// The pictures among words the block holds: each picture token in its `text` and in every
+    /// `text` below it (a box's blocks, a table's cells), but for a text of one picture and
+    /// spaces, which the generator makes as a block of its own.
+    fn inline_pictures(&self) -> usize {
+        fn in_text(text: &str) -> usize {
+            match IMG_TOKEN.find_iter(text).count() {
+                1 if only_pictures(text) => 0,
+                n => n,
+            }
+        }
+        fn in_value(v: &PyValue) -> usize {
+            match v {
+                PyValue::Dict(pairs) => (pairs.iter())
+                    .map(|(k, v)| match (k.as_str(), v) {
+                        (Some("text"), PyValue::Str(text)) => in_text(text),
+                        _ => in_value(v),
+                    })
+                    .sum(),
+                PyValue::List(items) | PyValue::Tuple(items) => items.iter().map(in_value).sum(),
+                _ => 0,
+            }
+        }
+        (self.fields.iter())
+            .map(|(k, v)| match v {
+                Field::Py(PyValue::Str(text)) if *k == "text" => in_text(text),
+                Field::Py(v) => in_value(v),
+                Field::Blocks(blocks) => blocks.iter().map(Block::inline_pictures).sum(),
+            })
+            .sum()
     }
 
     /// Calls `f` with the flags of each entry of the block's `spans`, and of every `spans`

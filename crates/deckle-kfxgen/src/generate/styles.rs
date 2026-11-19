@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use deckle_kfx::fragment::Fragment;
 use deckle_kfx::ion::Value;
+use deckle_limits::MAX_BOOK_STYLES;
 
 use super::block_styles::Length;
 use super::boxes::{BoxStyle, RuleStyle, build_box_style_157, build_rule_style_157};
@@ -15,7 +16,7 @@ use super::table_styles::{
 };
 use super::typography::{Typography, on_page};
 use super::writing::{BidiKeys, bidi_value, drop_default_left, rotate_margins};
-use super::{Generator, measure, py, st, sym};
+use super::{GenerateError, Generator, measure, py, st, sym};
 
 /// `_LINE_EM` (:1055): one line of space, in ems.
 pub(crate) const LINE_EM: f64 = 1.2;
@@ -148,9 +149,30 @@ pub(crate) struct Styles {
     pub rotation: Rotation,
     /// `open_fills`: the fill of each box and cell open around the styles written now (#383).
     pub fills: Vec<Option<i64>>,
+    /// The pictures' styles made so far (`ImageStyles`, `InlineStyles`), which count against
+    /// [`MAX_BOOK_STYLES`] with these.
+    pub pictures: usize,
+}
+
+/// [`GenerateError::TooLarge`]: the book makes more than [`MAX_BOOK_STYLES`] styles.
+pub(crate) fn too_many_styles() -> GenerateError {
+    GenerateError::TooLarge(format!(
+        "this book has more than {MAX_BOOK_STYLES} different styles of text and paragraphs"
+    ))
 }
 
 impl Styles {
+    /// [`too_many_styles`] once the book has made more than [`MAX_BOOK_STYLES`] styles, the
+    /// pictures' included. Checked before each entry and at the end; past the limit
+    /// [`Styles::allocate_in`] makes no more, so one entry of runs each styled its own way
+    /// holds no more than the limit's.
+    pub(crate) fn within(&self) -> Result<(), GenerateError> {
+        if self.cache.len() + self.pictures > MAX_BOOK_STYLES {
+            return Err(too_many_styles());
+        }
+        Ok(())
+    }
+
     pub(crate) fn allocate(
         &mut self,
         g: &mut Generator,
@@ -185,17 +207,27 @@ impl Styles {
         // entries that print as this one does are compared as kfxgen's dict compares them.
         let printed =
             format!("{kind} {style:?} {bidi:?} {:?}", self.rotation).replace("-0.0", "0.0");
-        let alike = self.index.entry(printed).or_default();
-        if let Some((.., name)) = alike
-            .iter()
+        let same = (self.index.get(&printed).into_iter().flatten())
             .map(|&i| &self.cache[i])
             .find(|(k, s, b, v, _)| {
                 *k == kind && *s == style && b[..] == *bidi && *v == self.rotation
-            })
-        {
+            });
+        if let Some((.., name)) = same {
             return name.clone();
         }
-        alike.push(self.cache.len());
+        if self.cache.len() + self.pictures > MAX_BOOK_STYLES {
+            // The book is refused at the next check ([`Styles::within`]): a name it never
+            // writes, and nothing kept.
+            return self
+                .cache
+                .last()
+                .map(|(.., n)| n.clone())
+                .unwrap_or_default();
+        }
+        self.index
+            .entry(printed)
+            .or_default()
+            .push(self.cache.len());
         let idx = match self.counts.iter_mut().find(|(k, _)| *k == kind) {
             Some((_, n)) => {
                 *n += 1;

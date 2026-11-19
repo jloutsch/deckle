@@ -878,6 +878,7 @@ impl Repeated {
 #[cfg(test)]
 mod tests {
     use deckle_kfx::fixtures;
+    use deckle_limits::INLINE_PICTURE_RUNS;
 
     use super::*;
 
@@ -1094,6 +1095,19 @@ mod tests {
         let marker = run_units_of(dir.path(), &page(r#"epub:type="noteref""#));
         let link = run_units_of(dir.path(), &page(""));
         assert_eq!(marker, link + 2);
+    }
+
+    /// A picture among words counts [`INLINE_PICTURE_RUNS`] each; a picture alone in its
+    /// paragraph, made as a block of its own, counts none.
+    #[test]
+    fn a_picture_among_words_counts_its_weight() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = r#"<img src="p.png" alt=""/>"#;
+        let words = run_units_of(dir.path(), "<p>a b</p>");
+        let among = run_units_of(dir.path(), &format!("<p>a {img} b {img}</p>"));
+        assert_eq!(among, words + 2 * INLINE_PICTURE_RUNS);
+        let alone = run_units_of(dir.path(), &format!("<p>{img}</p>"));
+        assert_eq!(alone, words);
     }
 
     /// Each place links lead to counts once: two links to one id count a unit less than two

@@ -62,17 +62,6 @@ pub(crate) struct ChapterData {
     pub key_positions: BTreeMap<String, (i64, i64)>,
 }
 
-/// [`GenerateError::TooLarge`] once `styles` holds more than [`MAX_BOOK_STYLES`]: checked
-/// before each entry, so a book is refused at most one paragraph's styles past it.
-fn styles_within(styles: &Styles) -> Result<(), GenerateError> {
-    if styles.cache.len() > MAX_BOOK_STYLES {
-        return Err(GenerateError::TooLarge(format!(
-            "this book has more than {MAX_BOOK_STYLES} different styles of text and paragraphs"
-        )));
-    }
-    Ok(())
-}
-
 /// `_build_chapter_content` (:5396).
 pub(crate) fn build_chapter_content(
     g: &mut Generator,
@@ -519,6 +508,8 @@ pub(crate) fn build_chapter_content(
         sizes.main_px(),
         &mut extra_style_names,
     )?;
+    styles.pictures = image_styles.len();
+    styles.within()?;
     let mut inline_styles = InlineStyles::new(images);
 
     // $259: a storyline per chapter (:7359).
@@ -540,7 +531,7 @@ pub(crate) fn build_chapter_content(
         let mut open = Containers::new(vertical);
         for chunk_idx in start..end {
             crate::cancel::check()?;
-            styles_within(&styles)?;
+            styles.within()?;
             let chunk = &chunks[chunk_idx];
             let around = open.around().cloned();
             let around = around.as_ref();
@@ -700,6 +691,9 @@ pub(crate) fn build_chapter_content(
                 turn.runs = runs;
             }
         }
+        // The pictures among words make their styles as the storyline is made.
+        inline_styles.room =
+            MAX_BOOK_STYLES.saturating_sub(styles.cache.len() + image_styles.len());
         let fragment = build_fragment_259(
             g,
             &entry_styles,
@@ -712,6 +706,7 @@ pub(crate) fn build_chapter_content(
             &popups,
             &mut inline_styles,
         )?;
+        styles.pictures = image_styles.len() + inline_styles.len();
         g.push(fragment);
         storyline_names.push(sl_name);
         if !readings.is_empty() {
@@ -741,7 +736,7 @@ pub(crate) fn build_chapter_content(
         story_names.retain(|n| !unused.contains(n));
         extra_style_names.retain(|n| !unused.contains(n));
     }
-    styles_within(&styles)?;
+    styles.within()?;
     let ruby_names = writing::build_ruby_fragments(g, &ruby_readings, &mut extra_style_names);
     // Pictures among words: their styles after the pruning (:8133).
     for (name, value) in inline_styles.into_styles() {

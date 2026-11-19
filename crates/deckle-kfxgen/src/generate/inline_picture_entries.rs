@@ -11,6 +11,7 @@ use regex::{Captures, Regex};
 use super::chunks::{AmongWords, Chunk};
 use super::images::{Dims, Images, SIZE_HINT};
 use super::page_scale::{column_px, page_pt};
+use super::styles::too_many_styles;
 use super::writing;
 use super::{GenerateError, Generator, measure, model_err, py, st, sym};
 
@@ -66,6 +67,9 @@ enum StyleKey {
 pub(crate) struct InlineStyles {
     dims: BTreeMap<String, Dims>,
     styles: Vec<(StyleKey, String, Value)>,
+    /// How many may be made before the book passes `MAX_BOOK_STYLES` with its other styles:
+    /// set before each storyline's entries are made.
+    pub(crate) room: usize,
 }
 
 /// `_INLINE_VALIGN_SYMBOLS` (:245).
@@ -343,6 +347,7 @@ impl InlineStyles {
         InlineStyles {
             dims: images.dims_by_resource(),
             styles: Vec::new(),
+            room: usize::MAX,
         }
     }
 
@@ -369,6 +374,9 @@ impl InlineStyles {
         let name = match self.styles.iter().find(|(k, ..)| *k == key) {
             Some((_, name, _)) => name.clone(),
             None => {
+                if self.styles.len() >= self.room {
+                    return Err(too_many_styles());
+                }
                 let name = format!("s_ipic{}", self.styles.len());
                 g.local(&name);
                 let value = style_value(&key, &name);
@@ -415,6 +423,11 @@ impl InlineStyles {
             out.push(Value::string(words));
         }
         Ok(Value::List(out))
+    }
+
+    /// How many styles have been made.
+    pub(crate) fn len(&self) -> usize {
+        self.styles.len()
     }
 
     /// The styles' `$157` fragments, in the order they were made.

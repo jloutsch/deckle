@@ -854,24 +854,33 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   costs about 6 KB while the KFX is made. Input: an `<svg>` of 499,900 `<image>`s (refused at
   698 MB in 9.5 s, release build); 149,900 `<p>x</p>` in 4 files convert; 400,000 one-word
   cells in tables of 20 columns are refused at 700 MB (149,900 convert). The nine Gutenberg
-  books make at most 3,450 blocks.
+  books make at most 3,498 blocks and cells (pg98, as the converter counts them).
 - A book whose generator makes more than 10,000 distinct styles (`deckle_limits::MAX_BOOK_STYLES`,
-  one `$157` each, for paragraphs, runs, tables and boxes) is refused while it makes them,
-  before the next paragraph (`GenerateError::TooLarge`, "this book has more than 10000
-  different styles of text and paragraphs"); kfxgen makes the book. A run of a style of its
-  own costs about 10.6 KB at the peak, a plain one 3.5 KB. Input: 10,001 words each in
-  a `<span>` of a colour and size of its own (9,900 convert). The fixtures make at most 74
-  styles and the nine Gutenberg books 46.
+  one `$157` each, for paragraphs, runs, tables and boxes, and for pictures: each size,
+  placing or float of a picture alone in its paragraph, each size of a picture among words)
+  is refused (`GenerateError::TooLarge`, "this book has more than 10000 different styles of
+  text and paragraphs"); kfxgen makes the book. Past the limit the generator makes no more
+  styles, and the book is refused before the next paragraph; the pictures' styles past it are
+  refused before they are made. A run of a style of its own costs about 10.6 KB at the peak, a
+  plain one 3.5 KB. Inputs: 10,001 words each in a `<span>` of a colour and size of its own
+  (9,900 convert); one paragraph of 10,001 words each in a language of its own; 149,000
+  pictures each of a width of its own (1,205 MB converted before they were counted); 20,000
+  pictures among words each of a width of its own. The fixtures make at most 74 styles and
+  the nine Gutenberg books 49 (pg76, 3 of them pictures').
 - A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
   entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when
-  its flags hold `noteref`, and each distinct link target in them `LINK_TARGET_RUNS`, 1, once)
+  its flags hold `noteref`; each picture among words, a picture token in a `text` that holds
+  more than that one picture, `INLINE_PICTURE_RUNS`, 2; and each distinct link target in them
+  `LINK_TARGET_RUNS`, 1, once)
   is refused at the end of the file that passes it (`Error::TooLarge`, "this book has more
   styled parts and notes than the built-in converter takes"); kfxgen makes the book. Each run
   costs about 3.5 KB while the KFX is made, a place a link leads to about 2.3 KB more, a note
   marker, whose note becomes a pop-up, about 8.6 KB. A marker whose target is not a footnote
   counts 3 too: the footnotes are found after the pass. Smallest inputs: 251 paragraphs of
   1,000 words in `<i>` (250 convert); 62,501 note markers each naming a note of its own in a
-  footnote aside (62,500 convert). The nine Gutenberg books hold at most 1,320 units (pg76).
+  footnote aside (62,500 convert); 125,001 pictures among words, 1,000 to a paragraph
+  (125,000 convert; 400,000 peaked at 1,625 MB before they were counted). The nine Gutenberg
+  books hold at most 1,410 units (pg76, as the converter counts them).
   Real books the weights can refuse: a study Bible whose 93,306 cross-reference links are
   marked `noteref` counts 279,918 units for its markers, and one more for each verse they lead
   to (up to 31,102), so about 311,000; the same links unmarked count about 155,000 with the

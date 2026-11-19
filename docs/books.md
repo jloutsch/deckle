@@ -85,15 +85,15 @@ about 2.8 GB of working memory (about 4.1 GB of the app's).
 |---|---|
 | EPUB, KPF, CBZ: one file inside the archive, unpacked | 256 MB |
 | EPUB, KPF: the whole archive, unpacked | 1 GB |
-| Text produced by a file's own entities | 16 MB |
+| Text produced by a file's own entities, however they are declared | 16 MiB |
 | EPUB to KFX: one document or XML file in the book (a chapter, the contents, the OPF, an XML item), before it is read | 16 MiB |
 | EPUB to KFX: all the documents and XML files a book reads, together, as their text comes to once read (at the limit: about 900 MB and 4 seconds) | 64 MiB per book |
 | EPUB to KFX: attributes in one tag, read as XML | 256 |
 | EPUB to KFX: elements and runs of text in one book file (read as HTML, attributes count too) | 500,000 |
 | EPUB to KFX: elements and attributes in all of a book's files together (every file is held until the book is styled; at the limit about 970 MB of working memory, up to 2.1 GB of the app's) | 2 million per book |
 | EPUB to KFX: text and styles copied or read while converting one book file (a table of about 125,000 one-word cells or 166,000 cells of any size, a paragraph of about a million characters inside 32 nested boxes, many note links in a file with a very long name), and in all of a book's files together | 32,000,000 bytes per file, 128,000,000 per book |
-| EPUB to KFX: styled parts and notes in all of a book's paragraphs together: a word in italics or a link counts once, a note marker (whose note becomes a pop-up) three times, and each place the links lead to once more (at the limit: about 910 MB and 7 seconds) | 250,000 per book |
-| EPUB to KFX: different styles of text and paragraphs in a book (each different mix of font, size, colour, margins and the like counts once; at the limit: about 950 MB and 8 seconds) | 10,000 per book |
+| EPUB to KFX: styled parts and notes in all of a book's paragraphs together: a word in italics or a link counts once, a picture among words twice, a note marker (whose note becomes a pop-up) three times, and each place the links lead to once more (at the limit: about 910 MB and 7 seconds) | 250,000 per book |
+| EPUB to KFX: different styles of text and paragraphs in a book (each different mix of font, size, colour, margins and the like counts once, and so does each different size or placing of a picture; at the limit: about 950 MB and 8 seconds) | 10,000 per book |
 | EPUB to KFX: paragraphs and other blocks in all of a book's files, each cell of a table laid out as a Kindle table counting as one (at the limit: about 870 MB and 10 seconds) | 150,000 per book |
 | EPUB to KFX: a picture (a JPEG needs more memory to decode: about 48.8 megapixels, 59.7 if grey; a 16-bit colour PNG about 48.8, 59.7 with no alpha), and all of a book's pictures together | 100 megapixels each, 10 gigapixels per book |
 | EPUB to KFX: the pictures a book keeps, together, as they go into the KFX (after any resizing) | 256 MiB per book |

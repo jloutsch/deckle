@@ -16,9 +16,9 @@ use std::time::Instant;
 use deckle_kfxgen::convert::ConvertOptions;
 use deckle_kfxgen::{Failure, Native, Refusal, epub_to_kfx};
 use deckle_limits::{
-    LINK_TARGET_RUNS, MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES, MAX_BOOK_DOM_NODES,
-    MAX_BOOK_IMAGE_BYTES, MAX_BOOK_RUNS, MAX_BOOK_STYLES, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES,
-    NOTE_MARKER_RUNS,
+    INLINE_PICTURE_RUNS, LINK_TARGET_RUNS, MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES,
+    MAX_BOOK_DOM_NODES, MAX_BOOK_IMAGE_BYTES, MAX_BOOK_RUNS, MAX_BOOK_STYLES,
+    MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES, NOTE_MARKER_RUNS,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -1129,4 +1129,178 @@ fn a_prefixed_page_of_nested_entity_names() {
     let path = dir.path().join("book.epub");
     write_epub(&path, &[Part::spine_doc("c.xhtml".into(), page)]);
     is_refused_under_200_mb("a 9 KB prefixed page of nested entity names", &path);
+}
+
+/// Pages of `pictures` pictures among words (`w<img/>`), 1,000 to a paragraph, 25 paragraphs
+/// to a page, each the same tiny PNG.
+fn pictures_among_words(pictures: usize) -> Vec<Part> {
+    let unit = r#"w<img src="a.png" alt=""/>"#;
+    let mut parts: Vec<Part> = (0..pictures.div_ceil(25_000))
+        .map(|f| {
+            let n = 25_000.min(pictures - f * 25_000);
+            let body: String = (0..n.div_ceil(1_000))
+                .map(|k| format!("<p>{}</p>", unit.repeat(1_000.min(n - k * 1_000))))
+                .collect();
+            Part::page(format!("f{f}.xhtml"), "", &body)
+        })
+        .collect();
+    parts.push(Part::item("a.png", "image/png", small_png()));
+    parts
+}
+
+/// Pictures among words to the run limit, each [`INLINE_PICTURE_RUNS`] units. Counted by no
+/// limit before, 400,000 peaked at 1,625 MB and were refused only when the KFX was read back.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn pictures_among_words_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(
+        &path,
+        &pictures_among_words(MAX_BOOK_RUNS / INLINE_PICTURE_RUNS),
+    );
+    converts_under_the_ceiling("pictures among words at the run limit", &path);
+}
+
+/// One picture among words more than the run limit holds is refused.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn pictures_among_words_past_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(
+        &path,
+        &pictures_among_words(MAX_BOOK_RUNS / INLINE_PICTURE_RUNS + 1),
+    );
+    is_refused_under_the_ceiling("pictures among words past the run limit", &path);
+}
+
+/// Pictures each alone in a paragraph, 12,000 to a page, each `n`th of them a width of its
+/// own (`A.BBB%`, 99,000 widths) and the others one shared width.
+fn pictures_of_widths(pictures: usize, distinct: usize) -> Vec<Part> {
+    let mut parts: Vec<Part> = (0..pictures.div_ceil(12_000))
+        .map(|f| {
+            let n = 12_000.min(pictures - f * 12_000);
+            let body: String = (f * 12_000..f * 12_000 + n)
+                .map(|i| {
+                    let w = if i < distinct { 1_000 + i } else { 500 };
+                    format!(
+                        r#"<p><img src="a.png" alt="" style="width: {}.{:03}%"/></p>"#,
+                        w / 1_000,
+                        w % 1_000
+                    )
+                })
+                .collect();
+            Part::page(format!("f{f}.xhtml"), "", &body)
+        })
+        .collect();
+    parts.push(Part::item("a.png", "image/png", small_png()));
+    parts
+}
+
+/// Pictures of as many widths of their own as the style limit holds, the rest of the block
+/// limit sharing one: each width is a style. Counted by no limit before, 149,000 of their own
+/// converted at 1,205 MB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn pictures_of_their_own_widths_at_the_style_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let pictures = MAX_BOOK_BLOCKS - SPARE_BLOCKS;
+    write_epub(&path, &pictures_of_widths(pictures, MAX_BOOK_STYLES - 100));
+    converts_under_the_ceiling("pictures of their own widths at the style limit", &path);
+}
+
+/// The same with every picture a width of its own: refused at the style limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn pictures_of_their_own_widths_past_the_style_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let pictures = 149_000;
+    write_epub(&path, &pictures_of_widths(pictures, pictures));
+    let (got, peak) = convert_measured("149,000 pictures of their own widths", &path);
+    match got {
+        Err(Failure {
+            refusal: Refusal::TooLarge { what },
+            ..
+        }) => assert_eq!(
+            what,
+            format!(
+                "this book has more than {MAX_BOOK_STYLES} different styles of text and paragraphs"
+            )
+        ),
+        Err(f) => panic!("refused: {}", f.refusal),
+        Ok(_) => panic!("converted"),
+    }
+    assert!(peak < CEILING, "{} MB", peak / 1_000_000);
+}
+
+/// One paragraph of 200,000 runs each in a language of its own, so each a style: past the
+/// style limit no style is made, so the paragraph holds no more than the limit's. Checked once
+/// a paragraph before, it peaked at 1,305 MB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn one_paragraph_of_runs_past_the_style_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let runs: String = (0..200_000)
+        .map(|i| format!(r#"<span lang="x-a{i}">w</span>"#))
+        .collect();
+    write_epub(
+        &path,
+        &[Part::page("f0.xhtml".into(), "", &format!("<p>{runs}</p>"))],
+    );
+    let (got, peak) =
+        convert_measured("one paragraph of 200,000 runs of their own language", &path);
+    match got {
+        Err(Failure {
+            refusal: Refusal::TooLarge { what },
+            ..
+        }) => assert!(what.contains("different styles"), "{what}"),
+        Err(f) => panic!("refused: {}", f.refusal),
+        Ok(_) => panic!("converted"),
+    }
+    assert!(peak < 300_000_000, "{} MB", peak / 1_000_000);
+}
+
+/// Pictures among words each of a width of its own, more than the style limit holds: each
+/// width is a style (`s_ipic`), refused as it is made.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn pictures_among_words_of_their_own_widths_past_the_style_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let pictures = 2 * MAX_BOOK_STYLES;
+    let body: String = (0..pictures / 1_000)
+        .map(|k| {
+            let words: String = (k * 1_000..(k + 1) * 1_000)
+                .map(|i| {
+                    format!(
+                        r#"w<img src="a.png" alt="" style="width: {}.{:03}em"/>"#,
+                        1 + i / 1_000,
+                        i % 1_000
+                    )
+                })
+                .collect();
+            format!("<p>{words}</p>")
+        })
+        .collect();
+    write_epub(
+        &path,
+        &[
+            Part::page("f0.xhtml".into(), "", &body),
+            Part::item("a.png", "image/png", small_png()),
+        ],
+    );
+    let (got, peak) = convert_measured("pictures among words of their own widths", &path);
+    match got {
+        Err(Failure {
+            refusal: Refusal::TooLarge { what },
+            ..
+        }) => assert!(what.contains("different styles"), "{what}"),
+        Err(f) => panic!("refused: {}", f.refusal),
+        Ok(_) => panic!("converted"),
+    }
+    assert!(peak < CEILING, "{} MB", peak / 1_000_000);
 }

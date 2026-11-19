@@ -1089,3 +1089,31 @@ fn note_markers_past_the_book_limit_are_refused() {
     book_of_note_markers(&path, notes + 1);
     assert_eq!(refusal(&path), TOO_MANY_RUNS);
 }
+
+/// One paragraph of runs each in a language of its own, so each its own style, one more than
+/// `MAX_BOOK_STYLES`: refused while the paragraph is made, not after it.
+#[test]
+fn one_paragraph_of_too_many_styles_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let runs: String = (0..=deckle_limits::MAX_BOOK_STYLES)
+        .map(|i| format!(r#"<span lang="x-a{i}">w</span>"#))
+        .collect();
+    book_of(
+        &path,
+        &[("a.xhtml".to_owned(), format!("<p>{runs}</p>"))],
+        &[],
+    );
+    match deckle_kfxgen::epub_to_kfx(&path, &ConvertOptions::default()) {
+        Err(f) => assert_eq!(
+            f.refusal,
+            deckle_kfxgen::Refusal::TooLarge {
+                what: format!(
+                    "this book has more than {} different styles of text and paragraphs",
+                    deckle_limits::MAX_BOOK_STYLES
+                )
+            }
+        ),
+        Ok(_) => panic!("converted"),
+    }
+}
