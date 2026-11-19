@@ -102,7 +102,9 @@ pub fn kfx_to_kfx(bytes: &[u8], opts: &ConvertOptions) -> Result<ConvertOutput, 
     let (container_id, creator) = identifiers(opts);
     let book = Book::from_kfx(bytes, &container_id)?;
     // A KFX that reads but lacks one of these is damaged: the caller ships its fallback rather
-    // than a book without its text, positions or navigation. kfxgen writes each in every book.
+    // than a book without its content, positions or navigation. kfxgen writes each in every
+    // book. Not `$145`: a book whose every paragraph holds an inline picture, or that is only
+    // pictures, keeps its text (if any) in the storylines' `$146` lists and has none.
     for (ftype, what) in REQUIRED_FRAGMENTS {
         if book.fragments.all(&ftype.into()).next().is_none() {
             return Err(crate::container::ContainerError::Malformed(format!(
@@ -115,11 +117,10 @@ pub fn kfx_to_kfx(bytes: &[u8], opts: &ConvertOptions) -> Result<ConvertOutput, 
 }
 
 /// The fragments [`kfx_to_kfx`] needs in a book, and what each is.
-const REQUIRED_FRAGMENTS: [(&str, &str); 8] = [
+const REQUIRED_FRAGMENTS: [(&str, &str); 7] = [
     ("$538", "document data"),
     ("$260", "sections"),
     ("$259", "storylines"),
-    ("$145", "text"),
     ("$264", "position map"),
     ("$265", "position id map"),
     ("$550", "location map"),

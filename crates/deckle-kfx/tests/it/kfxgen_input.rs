@@ -538,13 +538,200 @@ fn kfx_to_kfx_refuses_a_kfx_missing_a_fragment_a_book_needs() {
         approximate_pages: Some(None),
         ..ConvertOptions::default()
     };
-    for ftype in [
-        "$538", "$260", "$259", "$145", "$264", "$265", "$550", "$389",
-    ] {
+    for ftype in ["$538", "$260", "$259", "$264", "$265", "$550", "$389"] {
         let mut doc = read_kfx(&bytes).unwrap();
         doc.fragments.retain(|f| f.ftype.as_str() != ftype);
         let damaged = write_kfx(&doc, &WriteOptions::from_doc(&doc)).unwrap();
         let err = kfx_to_kfx(&damaged, &opts).expect_err(ftype).to_string();
         assert!(err.contains(ftype), "{ftype}: {err}");
     }
+}
+
+/// The storyline element `pick` chooses, found anywhere in the `$259` fragments.
+fn element_mut<'a>(
+    doc: &'a mut KfxDoc,
+    pick: &dyn Fn(&deckle_kfx::ion::Struct) -> bool,
+) -> Option<&'a mut deckle_kfx::ion::Struct> {
+    fn find<'a>(
+        v: &'a mut Value,
+        pick: &dyn Fn(&deckle_kfx::ion::Struct) -> bool,
+    ) -> Option<&'a mut deckle_kfx::ion::Struct> {
+        match v {
+            Value::Annotated { value, .. } => find(value, pick),
+            Value::List(items) => items.iter_mut().find_map(|i| find(i, pick)),
+            Value::Struct(s) => {
+                if pick(s) {
+                    return Some(s);
+                }
+                s.0.iter_mut().find_map(|(_, v)| find(v, pick))
+            }
+            _ => None,
+        }
+    }
+    doc.fragments
+        .iter_mut()
+        .filter(|f| f.ftype.as_str() == "$259")
+        .find_map(|f| find(&mut f.value, pick))
+}
+
+/// The golden with every text its storylines take from `$145` written into the element's
+/// `$146` list instead, and no `$145` left: the built-in converter writes a book this way when no
+/// paragraph holds plain text (one whose paragraphs all hold an inline picture).
+fn without_text_fragments(bytes: &[u8]) -> Vec<u8> {
+    let mut doc = read_kfx(bytes).unwrap();
+    let mut contents: HashMap<String, Vec<String>> = HashMap::new();
+    for f in doc.fragments.all(&Sym::new("$145")) {
+        let list = f
+            .value
+            .as_struct()
+            .unwrap()
+            .get("$146")
+            .unwrap()
+            .as_list()
+            .unwrap();
+        let strings = list.iter().map(|v| v.as_str().unwrap().to_owned());
+        contents.insert(
+            f.fid.clone().unwrap().as_str().to_owned(),
+            strings.collect(),
+        );
+    }
+    let has_text = |s: &deckle_kfx::ion::Struct| s.contains("$155") && s.contains("$145");
+    while let Some(el) = element_mut(&mut doc, &has_text) {
+        let r = el.remove("$145").unwrap();
+        let r = r.as_struct().unwrap();
+        let name = r.get("name").unwrap().as_sym().unwrap().as_str().to_owned();
+        let text = &contents[&name][r.get("$403").unwrap().as_int().unwrap() as usize];
+        el.insert("$146", Value::List(vec![Value::String(text.clone())]));
+    }
+    doc.fragments.retain(|f| f.ftype.as_str() != "$145");
+    write_kfx(&doc, &WriteOptions::from_doc(&doc)).unwrap()
+}
+
+/// A book with no `$145` finishes, its text read from the `$146` lists at the same positions.
+#[test]
+fn kfx_to_kfx_finishes_a_book_without_text_fragments() {
+    let opts = ConvertOptions {
+        approximate_pages: Some(None),
+        ..ConvertOptions::default()
+    };
+    for (name, bytes) in goldens() {
+        let crafted = without_text_fragments(&without_page_list(&bytes));
+        let out = kfx_to_kfx(&crafted, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (runs, end) = deckle_kfx::text::content_runs(&out.bytes).unwrap();
+        let (want, want_end) = deckle_kfx::text::content_runs(&bytes).unwrap();
+        assert_eq!(runs, want, "{name}");
+        assert_eq!(end, want_end, "{name}");
+        let (_, pages) = page_list(&read_kfx(&out.bytes).unwrap()).unwrap();
+        let (_, kfxgen) = page_list(&read_kfx(&bytes).unwrap()).unwrap();
+        assert_eq!(pages, kfxgen, "{name}");
+    }
+}
+
+/// `minimal.kfx` with its first text paragraph made `n` times "word " and an inline picture, as
+/// the built-in converter writes a paragraph that holds pictures: a `$146` list, a position-map
+/// entry for each string and picture.
+fn paragraph_of_inline_pictures(n: i64) -> Vec<u8> {
+    let bytes = std::fs::read(deckle_kfx::fixtures::kfxgen("golden/minimal.kfx")).unwrap();
+    let mut doc = read_kfx(&without_page_list(&bytes)).unwrap();
+    const FIRST_PICTURE: i64 = 1_000_000;
+    let el = element_mut(&mut doc, &|s| s.contains("$155") && s.contains("$145")).unwrap();
+    let eid = el.get("$155").unwrap().as_int().unwrap();
+    el.remove("$145");
+    let mut items = Vec::new();
+    for k in 0..n {
+        items.push(Value::string("word "));
+        let mut pic = deckle_kfx::ion::Struct::new();
+        pic.insert("$155", Value::Int(FIRST_PICTURE + k));
+        pic.insert("$159", Value::sym("$271"));
+        items.push(Value::Struct(pic));
+    }
+    el.insert("$146", Value::List(items));
+    let entry = |pid: i64, eid: i64, at: i64| {
+        let mut s = deckle_kfx::ion::Struct::new();
+        s.insert("$184", Value::Int(pid));
+        s.insert("$185", Value::Int(eid));
+        if at != 0 {
+            s.insert("$143", Value::Int(at));
+        }
+        Value::Struct(s)
+    };
+    let map = doc.fragments.get_single_mut(&Sym::new("$265")).unwrap();
+    let entries = map.value.as_list_mut().unwrap();
+    let i = entries
+        .iter()
+        .position(|e| e.as_struct().unwrap().get("$185").unwrap().as_int() == Some(eid))
+        .unwrap();
+    let pid = |e: &Value| {
+        e.as_struct()
+            .unwrap()
+            .get("$184")
+            .unwrap()
+            .as_int()
+            .unwrap()
+    };
+    let start = pid(&entries[i]);
+    let shift = 6 * n - (pid(&entries[i + 1]) - start);
+    for e in &mut entries[i + 1..] {
+        let p = pid(e);
+        e.as_struct_mut()
+            .unwrap()
+            .insert("$184", Value::Int(p + shift));
+    }
+    let mut made = Vec::new();
+    for k in 0..n {
+        let p = start + 6 * k;
+        made.push(entry(p, eid, 6 * k));
+        made.push(entry(p + 5, eid, 6 * k + 5));
+        made.push(entry(p + 5, FIRST_PICTURE + k, 0));
+    }
+    entries.splice(i..=i, made);
+    let sections = doc.fragments.get_single_mut(&Sym::new("$264")).unwrap();
+    for section in sections.value.as_list_mut().unwrap() {
+        let eids = section.as_struct_mut().unwrap().get_mut("$181").unwrap();
+        let eids = eids.as_list_mut().unwrap();
+        if let Some(at) = eids.iter().position(|e| e.as_int() == Some(eid)) {
+            let pictures = (0..n).map(|k| Value::Int(FIRST_PICTURE + k));
+            eids.splice(at + 1..at + 1, pictures);
+        }
+    }
+    write_kfx(&doc, &WriteOptions::from_doc(&doc)).unwrap()
+}
+
+/// Every "word " of a paragraph of 2,000 inline pictures is a run where the position map puts it,
+/// and the book finishes with its pages.
+#[test]
+fn a_paragraph_of_inline_pictures_is_read_and_finished() {
+    let bytes = paragraph_of_inline_pictures(2_000);
+    check_runs_against_position_map("2,000 pictures", &bytes);
+    let (runs, _) = deckle_kfx::text::content_runs(&bytes).unwrap();
+    assert!(runs.iter().filter(|r| r.text == "word ").count() == 2_000);
+    let opts = ConvertOptions {
+        approximate_pages: Some(None),
+        ..ConvertOptions::default()
+    };
+    let out = kfx_to_kfx(&bytes, &opts).unwrap();
+    assert!(out.pages.is_some_and(|p| p > 3), "{:?}", out.pages);
+    check_runs_against_position_map("2,000 pictures, finished", &out.bytes);
+}
+
+/// Reading a paragraph takes time in proportion to its pictures, not their square: 128,000
+/// took 27 s to finish when each position-map entry looked through the paragraph's strings.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_paragraph_of_128000_inline_pictures_is_read_in_linear_time() {
+    let bytes = paragraph_of_inline_pictures(128_000);
+    let limit = std::time::Duration::from_secs(5);
+    let start = std::time::Instant::now();
+    let (runs, _) = deckle_kfx::text::content_runs(&bytes).unwrap();
+    let read = start.elapsed();
+    assert_eq!(runs.iter().filter(|r| r.text == "word ").count(), 128_000);
+    let opts = ConvertOptions {
+        approximate_pages: Some(None),
+        ..ConvertOptions::default()
+    };
+    let start = std::time::Instant::now();
+    kfx_to_kfx(&bytes, &opts).unwrap();
+    let finished = start.elapsed();
+    eprintln!("128,000 inline pictures: content_runs {read:?}, kfx_to_kfx {finished:?}");
+    assert!(read < limit && finished < limit, "{read:?}, {finished:?}");
 }

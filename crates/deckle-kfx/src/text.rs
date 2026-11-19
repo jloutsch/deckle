@@ -177,10 +177,12 @@ fn runs_of(doc: &crate::container::KfxDoc) -> Result<(Vec<(i64, Run)>, i64), Tex
         }
         // The text from this entry's offset to the end of its string or the element's next
         // entry; none when the offset is an inline item's.
-        let Some((start, piece)) = texts
-            .get(&eid)
-            .and_then(|p| p.iter().rev().find(|(start, _)| *start <= at))
-        else {
+        let Some((start, piece)) = texts.get(&eid).and_then(|p| {
+            p.get(
+                p.partition_point(|(start, _)| *start <= at)
+                    .checked_sub(1)?,
+            )
+        }) else {
             continue;
         };
         let skip = (at - start) as usize;

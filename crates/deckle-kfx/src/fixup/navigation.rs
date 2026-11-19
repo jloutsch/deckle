@@ -313,8 +313,8 @@ impl<'a> CharCursor<'a> {
     }
 }
 
-/// The character at an offset in an element's text, a cursor per string. An offset between two
-/// strings is an inline item's, read as U+FFFC (not white space).
+/// The character at an offset in an element's text, a cursor per string. An inline item's
+/// offset holds none: kfxlib gives the item a chunk of its own, without text.
 struct ElementCursor<'a> {
     pieces: Vec<(usize, CharCursor<'a>)>,
 }
@@ -329,17 +329,11 @@ impl<'a> ElementCursor<'a> {
         }
     }
 
-    /// The character at offset `i`, `None` past the last string.
+    /// The character at offset `i`; `None` at an inline item and past the last string.
     fn get(&mut self, i: usize) -> Option<char> {
         let n = self.pieces.partition_point(|(start, _)| *start <= i);
-        let Some((start, cursor)) = n.checked_sub(1).map(|k| &mut self.pieces[k]) else {
-            return (!self.pieces.is_empty()).then_some('\u{fffc}');
-        };
-        match cursor.get(i - *start) {
-            Some(c) => Some(c),
-            None if n < self.pieces.len() => Some('\u{fffc}'),
-            None => None,
-        }
+        let (start, cursor) = &mut self.pieces[n.checked_sub(1)?];
+        cursor.get(i - *start)
     }
 }
 
@@ -353,6 +347,8 @@ fn determine_pages(
     let mut new_section_pages = 0usize;
     let mut next_page_pid = 0i64;
     let mut prev_section: Option<&Sym> = None;
+    // One cursor an element, kept across its chunks: building one takes a step a string.
+    let mut cursors: HashMap<i64, ElementCursor<'_>> = HashMap::new();
     for chunk in pos_info {
         if template_eids.contains(&chunk.eid) {
             continue;
@@ -364,7 +360,11 @@ fn determine_pages(
             new_section_pages += 1;
         }
         // kfxlib reads the chunk's own text: the element's from where the chunk starts in it.
-        let mut text = texts.get(&chunk.eid).map(ElementCursor::new);
+        let mut text = texts.get(&chunk.eid).map(|p| {
+            cursors
+                .entry(chunk.eid)
+                .or_insert_with(|| ElementCursor::new(p))
+        });
         let at = usize::try_from(chunk.eid_offset).unwrap_or(0);
         let mut min_chunk_offset = 0i64;
         loop {
@@ -701,6 +701,29 @@ mod tests {
     use super::*;
     use crate::fragment::FragmentList;
     use crate::symtab::SymbolTable;
+
+    /// An inline item's offset in an element holds no text, as kfxlib gives the item a chunk of
+    /// its own with none: between two strings, after an empty one, and before the first.
+    #[test]
+    fn element_cursor_reads_no_character_at_an_inline_item() {
+        let pieces: Pieces = vec![(1, "ab"), (4, "cd"), (7, ""), (8, "e")];
+        let mut c = ElementCursor::new(&pieces);
+        let got: Vec<Option<char>> = (0..10).map(|i| c.get(i)).collect();
+        let want = [
+            None,
+            Some('a'),
+            Some('b'),
+            None,
+            Some('c'),
+            Some('d'),
+            None,
+            None,
+            Some('e'),
+            None,
+        ];
+        assert_eq!(got, want);
+        assert_eq!(c.get(4), Some('c'), "moving back");
+    }
 
     /// The cursor gives what indexing a `Vec<char>` gave, moving either way, in any alphabet.
     #[test]
