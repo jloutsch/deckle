@@ -17,6 +17,7 @@ mod convert_toc;
 mod corpus;
 mod corpus_cascade;
 mod corpus_convert;
+mod corpus_finish;
 mod css_cascade;
 mod css_flatten;
 mod css_normalize;
