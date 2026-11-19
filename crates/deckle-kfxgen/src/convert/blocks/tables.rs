@@ -1404,7 +1404,7 @@ impl Walker<'_, '_, '_, '_> {
             (s("background"), self.fill(cell, css)?),
             (
                 s("paragraphs"),
-                PyValue::List(paragraphs.iter().map(Block::to_py).collect()),
+                PyValue::List(paragraphs.into_iter().map(Block::into_py).collect()),
             ),
         ])
     }

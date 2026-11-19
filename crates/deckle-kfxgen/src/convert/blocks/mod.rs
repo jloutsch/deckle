@@ -164,6 +164,25 @@ impl Block {
         self.get("type").and_then(PyValue::as_str)
     }
 
+    /// The dict as the model holds it, the blocks a box holds included, its values moved
+    /// into it: [`Block::to_py`] without the copy.
+    pub fn into_py(self) -> PyValue {
+        PyValue::Dict(
+            self.fields
+                .into_iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        Field::Py(p) => p,
+                        Field::Blocks(b) => {
+                            PyValue::List(b.into_iter().map(Block::into_py).collect())
+                        }
+                    };
+                    (PyValue::Str(k.to_owned()), v)
+                })
+                .collect(),
+        )
+    }
+
     /// The dict as the model holds it, the blocks a box holds included.
     pub fn to_py(&self) -> PyValue {
         PyValue::Dict(
@@ -220,6 +239,11 @@ pub struct ExtractOptions<'o> {
     pub link_targets: &'o HashSet<String>,
     /// Print contents listings as the book has them (the second pass).
     pub keep_nav_listings: bool,
+    /// The blocks this file may make before its pass holds more than `max_blocks`: the walk is
+    /// refused at the first element it enters past them.
+    pub blocks_left: usize,
+    /// A pass's limit on blocks (`MAX_BOOK_BLOCKS`, but in a test), which the refusal names.
+    pub max_blocks: usize,
 }
 
 impl ExtractOptions<'_> {

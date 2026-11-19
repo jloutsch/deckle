@@ -125,6 +125,8 @@ pub fn convert_into(
     let budgets = TextBudget::for_book(book.files.len());
     let footnotes =
         footnote_keys(&book, &budgets).map_err(|e| chapters::scan_refusal(e, &book, &budgets))?;
+    // Nothing reads the book from here: its trees and styles go before the model is built.
+    drop((book, opf, budgets));
 
     let bytes = |b: Vec<u8>| PyValue::Bytes(b.into());
     let mut arg = |key: &str| {
@@ -138,7 +140,7 @@ pub fn convert_into(
         ("author", arg("author")),
         (
             "chapters",
-            PyValue::List(chapters.iter().map(Chapter::to_py).collect()),
+            PyValue::List(chapters.into_iter().map(Chapter::into_py).collect()),
         ),
         ("asin", PyValue::None),
         ("cover_image", pictures.cover.map_or(PyValue::None, bytes)),

@@ -15,7 +15,7 @@ use deckle_limits::{MAX_WARNING_CHARS, MAX_WARNINGS};
 use crate::convert_args::sources;
 use crate::convert_images::compare;
 use crate::convert_support::model_diff;
-use crate::support::allocated_by;
+use crate::support::{allocated_by, peak_by};
 use crate::whole_book::NOT_PORTED;
 
 /// The arguments that hold pictures.
@@ -816,4 +816,53 @@ fn pages_keeping_a_listing_repeat_its_keys_up_to_a_limit() {
         refusal(&path),
         "the contents repeat more than 33554432 bytes of titles and keys"
     );
+}
+
+/// A book of `files` pages of `paragraphs` paragraphs each (`text(i)` the text of the `i`th),
+/// a contents entry naming each page; `convert`'s peak memory, and its time printed.
+fn convert_cost(what: &str, files: usize, paragraphs: usize, text: fn(usize) -> String) -> u64 {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let body: String = (0..paragraphs)
+        .map(|i| format!("<p>{}</p>", text(i)))
+        .collect();
+    let files: Vec<(String, String)> = (0..files)
+        .map(|i| (format!("f{i}.xhtml"), body.clone()))
+        .collect();
+    let points: Vec<(String, String)> = (0..files.len())
+        .map(|i| (format!("Chapter {i}"), format!("f{i}.xhtml")))
+        .collect();
+    book_of(&path, &files, &points);
+    drop((files, body));
+    let start = std::time::Instant::now();
+    let (got, peak) = peak_by(|| convert(&path, &ConvertOptions::default()).map(drop));
+    eprintln!(
+        "{what}: {} MB peak, {:?}",
+        peak / 1_000_000,
+        start.elapsed()
+    );
+    got.unwrap();
+    peak
+}
+
+/// The model is built by moving each chapter's values, not copying them, and the book read is
+/// let go first: 8 files of 20,000 paragraphs peak under 600 MB through `convert` (854 MB
+/// when the chapters were copied). Release build: `cargo test --release -p deckle-kfxgen
+/// --test it -- --ignored --exact convert_book::a_book_of_160000_paragraphs_peaks_under_600_mb`.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_book_of_160000_paragraphs_peaks_under_600_mb() {
+    let text = |i| format!("Paragraph {i} of the keeper's long night at the lamp.");
+    let peak = convert_cost("8 files of 20,000 paragraphs", 8, 20_000, text);
+    assert!(peak < 600_000_000, "{} MB", peak / 1_000_000);
+}
+
+/// The peak memory and time of a book just under `MAX_BOOK_BLOCKS`: 499,000 one-word
+/// paragraphs in 4 files, printed. Release build, as above, with
+/// `convert_book::a_book_just_under_the_block_limit_cost`.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_book_just_under_the_block_limit_cost() {
+    let word = |_| "w".to_owned();
+    convert_cost("499,000 one-word paragraphs in 4 files", 4, 124_750, word);
 }

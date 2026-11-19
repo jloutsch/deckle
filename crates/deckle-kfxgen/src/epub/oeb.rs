@@ -17,8 +17,8 @@ use deckle_limits::{
 use regex::Regex;
 
 use super::package::{
-    self, NCX_MIME, Opf, OpfItem, OpfItemref, OpfRef, abshref, dirname, is_linear, normpath,
-    posix_join, read_text, splitext, unquote, urldefrag, urlnormalize, urlquote,
+    self, NCX_MIME, Opf, OpfItem, OpfItemref, OpfRef, abshref, charge_copy, dirname, is_linear,
+    normpath, posix_join, read_text, splitext, unquote, urldefrag, urlnormalize, urlquote,
 };
 use super::toc::{self, NavPoint};
 use super::{Error, GuideRef, Item, Metadata, Oeb, Package, RewrittenOpf, SpineRef, TocNode};
@@ -841,10 +841,13 @@ impl Input {
         let nav_name = &nav_path[nav_path.rfind('/').map_or(0, |i| i + 1)..];
         let base = if nav_dir.is_empty() { "." } else { nav_dir };
         let nav_href = urlquote(nav_name);
-        // `landmarks_to_guide`: the accepted landmarks, (guide type, href, title).
-        let read = |doc: &Document| {
+        // `landmarks_to_guide`: the accepted landmarks, (guide type, href, title). Their titles
+        // are refused past the nav's bytes (`charge_copy`): links nested in links copy their
+        // text again.
+        let read = |doc: &Document| -> Result<_, Error> {
             let mut seen: BTreeSet<String> = BTreeSet::new();
             let mut found: Vec<(String, String, String)> = Vec::new();
+            let mut copied = 0;
             for lm in toc::landmarks(doc) {
                 let gtype = guide_type_for_epubtype(lm.epub_type);
                 if gtype == "cover" || seen.contains(&gtype) {
@@ -864,11 +867,12 @@ impl Input {
                 } else {
                     format!("{path}#{frag}")
                 };
+                charge_copy(&mut copied, &lm.node, nav_path, text.len())?;
                 found.push((gtype, href, lm.title()));
             }
-            (found, toc::nav_points(doc, nav_name))
+            Ok((found, toc::nav_points(doc, nav_name)))
         };
-        let Some((landmarks, points)) = read_xml(nav_path, text, read)? else {
+        let Some((landmarks, points)) = read_xml(nav_path, text, read)?.transpose()? else {
             return Ok(None);
         };
         let mut rank: BTreeMap<String, usize> = BTreeMap::new();

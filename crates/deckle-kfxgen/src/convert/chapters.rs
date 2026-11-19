@@ -222,6 +222,25 @@ impl Chapter {
         }
     }
 
+    /// The dict as the model holds it, its values moved into it: [`Chapter::to_py`] without
+    /// the copy.
+    pub fn into_py(self) -> PyValue {
+        PyValue::Dict(
+            self.fields
+                .into_iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        Field::Py(p) => p,
+                        Field::Blocks(b) => {
+                            PyValue::List(b.into_iter().map(Block::into_py).collect())
+                        }
+                    };
+                    (s(k), v)
+                })
+                .collect(),
+        )
+    }
+
     /// The dict as the model holds it.
     pub fn to_py(&self) -> PyValue {
         PyValue::Dict(
@@ -282,6 +301,13 @@ pub fn spine_items(
         warnings,
         max_blocks,
     )
+}
+
+/// The refusal of a pass of more than `max_blocks` blocks.
+pub(super) fn too_many_blocks(max_blocks: usize) -> Error {
+    Error::TooLarge {
+        what: format!("this book has more than {max_blocks} paragraphs and other blocks"),
+    }
 }
 
 /// The end of the warning for a file whose deep wrappers were unwrapped: the unwrapping lasts
@@ -392,6 +418,8 @@ fn items_within(
             note_ids: &note_ids,
             link_targets: &link_targets,
             keep_nav_listings,
+            blocks_left: max_blocks.saturating_sub(next_id),
+            max_blocks,
         };
         let walked = extract_blocks(&mut Walk::new(file, &resolver, serials), &extract)
             .and_then(|got| Ok((file_writing_mode(&file.dom, &resolver)?, got)));
@@ -415,9 +443,7 @@ fn items_within(
         let first_id = next_id;
         next_id = shift_ids(&mut got.blocks, first_id);
         if next_id > max_blocks {
-            return Err(Error::TooLarge {
-                what: format!("this book has more than {max_blocks} paragraphs and other blocks"),
-            });
+            return Err(too_many_blocks(max_blocks));
         }
         let text = joined_text(&got.blocks);
         // Each block carries its file's writing mode, so a chapter spanning files knows its
@@ -835,8 +861,9 @@ mod tests {
 
     const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
 
-    /// A book of three files of ten paragraphs each, read as `convert` reads it.
-    fn book_of_paragraphs(dir: &std::path::Path) -> Book {
+    /// A book of three files of ten paragraphs each, `last` after the last file's, read as
+    /// `convert` reads it.
+    fn book_of_paragraphs(dir: &std::path::Path, last: &str) -> Book {
         let mut items = String::new();
         let mut spine = String::new();
         let mut pages = Vec::new();
@@ -845,7 +872,10 @@ mod tests {
                 r#"<item id="f{i}" href="f{i}.xhtml" media-type="application/xhtml+xml"/>"#
             );
             spine += &format!(r#"<itemref idref="f{i}"/>"#);
-            let body = "<p>x</p>".repeat(10);
+            let mut body = "<p>x</p>".repeat(10);
+            if i == 2 {
+                body += last;
+            }
             pages.push((
                 format!("f{i}.xhtml"),
                 format!(
@@ -869,34 +899,66 @@ mod tests {
         book::read_book(&path).unwrap()
     }
 
-    /// A pass of more blocks than the book's limit is refused after the file that passes it;
-    /// one of as many as the limit is not. (The limit is set small here; `spine_items` passes
-    /// `MAX_BOOK_BLOCKS`.)
+    /// A pass of more blocks than the book's limit is refused, here at the end of the file that
+    /// passes it by one block; one of as many as the limit is not, on either pass. (The limit
+    /// is set small here; `spine_items` passes `MAX_BOOK_BLOCKS`.)
     #[test]
     fn a_pass_of_too_many_blocks_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let mut book = book_of_paragraphs(dir.path());
+        let mut book = book_of_paragraphs(dir.path(), "");
         let opf = CalibreOpf::new(&book).unwrap();
         let opts = ConvertOptions::default();
-        let mut pass = |max_blocks: usize| {
+        let mut pass = |max_blocks: usize, keep_nav_listings: bool| {
             let mut serials = Serials::default();
             items_within(
                 &mut book,
                 &opf,
                 &opts,
                 &mut serials,
-                false,
+                keep_nav_listings,
                 &mut Vec::new(),
                 max_blocks,
             )
         };
-        let (items, _) = pass(30).unwrap();
-        assert_eq!(items.iter().map(|i| i.blocks.len()).sum::<usize>(), 30);
-        match pass(29) {
+        // Each pass counts its own blocks: the second is not refused for the first's.
+        for keep_nav_listings in [false, true] {
+            let (items, _) = pass(30, keep_nav_listings).unwrap();
+            assert_eq!(items.iter().map(|i| i.blocks.len()).sum::<usize>(), 30);
+            match pass(29, keep_nav_listings) {
+                Err(Error::TooLarge { what }) => {
+                    assert_eq!(
+                        what,
+                        "this book has more than 29 paragraphs and other blocks"
+                    )
+                }
+                got => panic!("{got:?}"),
+            }
+        }
+    }
+
+    /// A pass is refused inside the file that passes its limit, having walked one block past
+    /// it: the walk never reaches the math (which the port refuses as `Unsupported`) two
+    /// paragraphs further on.
+    #[test]
+    fn a_pass_of_too_many_blocks_is_refused_inside_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut book = book_of_paragraphs(dir.path(), "<p><math/></p>");
+        let opf = CalibreOpf::new(&book).unwrap();
+        let mut serials = Serials::default();
+        let got = items_within(
+            &mut book,
+            &opf,
+            &ConvertOptions::default(),
+            &mut serials,
+            false,
+            &mut Vec::new(),
+            28,
+        );
+        match got {
             Err(Error::TooLarge { what }) => {
                 assert_eq!(
                     what,
-                    "this book has more than 29 paragraphs and other blocks"
+                    "this book has more than 28 paragraphs and other blocks"
                 )
             }
             got => panic!("{got:?}"),

@@ -15,6 +15,7 @@ use deckle_kfxgen::convert::{
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::pyvalue::PyValue;
+use deckle_limits::MAX_BOOK_BLOCKS;
 
 use crate::convert_resolver::{empty_page, file_of, page};
 use crate::convert_support::{dump, model_diff};
@@ -257,6 +258,8 @@ pub(crate) fn compare_blocks(name: &str, book: &mut Book, failures: &mut Vec<Str
                 note_ids: &HashSet::new(),
                 link_targets: &link_targets,
                 keep_nav_listings: args.get("keep_nav_listings") == Some(&PyValue::Bool(true)),
+                blocks_left: MAX_BOOK_BLOCKS,
+                max_blocks: MAX_BOOK_BLOCKS,
             };
             let budget = TextBudget::new();
             let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
@@ -340,6 +343,8 @@ fn extract(file: &deckle_kfxgen::book::File) -> Result<FileBlocks, ItemError> {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     extract_blocks(&mut Walk::new(file, &resolver, &mut serials), &opts)
 }
@@ -754,6 +759,8 @@ fn margins_carried_through_too_many_divs_are_refused() {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     let start = Instant::now();
     let got = extract_blocks(&mut Walk::new(&file, &resolver, &mut serials), &opts);
@@ -851,6 +858,8 @@ fn long_margins_kept_for_pictures_in_many_divs_are_refused() {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     let start = Instant::now();
     let got = extract_blocks(&mut Walk::new(&file, &resolver, &mut serials), &opts);
@@ -1051,6 +1060,8 @@ fn cost_of(file: &deckle_kfxgen::book::File) -> (usize, u64, Duration) {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     let start = Instant::now();
     let (got, bytes) =
@@ -1323,6 +1334,8 @@ fn before_spacing(body: &str, css: &str) -> Vec<Block> {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     blocks_before_spacing(&mut Walk::new(&file, &resolver, &mut serials), &opts)
         .unwrap()
@@ -1410,6 +1423,8 @@ fn walked_with(body: &str, css: &str, toc: &[&str]) -> BeforeSpacing {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     blocks_before_spacing(&mut Walk::new(&file, &resolver, &mut serials), &opts).unwrap()
 }
@@ -2105,6 +2120,8 @@ fn widths_repeated_by_col_spans_are_charged() {
         note_ids: &HashSet::new(),
         link_targets: &none,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     let start = Instant::now();
     let (got, bytes) =
@@ -2322,6 +2339,8 @@ fn tables_no_dump_holds_are_built_as_kfxgen_builds_them() {
         note_ids: &HashSet::new(),
         link_targets: &empty,
         keep_nav_listings: false,
+        blocks_left: MAX_BOOK_BLOCKS,
+        max_blocks: MAX_BOOK_BLOCKS,
     };
     let rows = extract_blocks(&mut Walk::new(&file, &resolver, &mut serials), &opts).unwrap();
     let b = &rows.blocks;
@@ -2892,6 +2911,8 @@ fn an_svg_s_id_copied_onto_each_picture_is_charged() {
             note_ids: &HashSet::new(),
             link_targets: &none,
             keep_nav_listings: false,
+            blocks_left: MAX_BOOK_BLOCKS,
+            max_blocks: MAX_BOOK_BLOCKS,
         };
         blocks_before_spacing(&mut Walk::new(&file, &resolver, &mut serials), &opts)
             .map(|b| b.blocks.len())

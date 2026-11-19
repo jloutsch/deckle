@@ -243,6 +243,41 @@ pub(crate) fn string_value(n: &Node) -> String {
         .collect()
 }
 
+/// Charges the copy of `n`'s text ([`string_value`]) to `copied`, the bytes a group of such
+/// copies has made, refusing it when they add up to more than `len`, the bytes of `file`, the
+/// XML file `n` is in. Elements apart hold text apart, so only copies of elements nested in one
+/// another can pass it. Nothing is copied here.
+pub(crate) fn charge_copy(
+    copied: &mut usize,
+    n: &Node,
+    file: &str,
+    len: usize,
+) -> Result<(), Error> {
+    let text = n
+        .descendants()
+        .filter(|d| d.is_text())
+        .filter_map(|d| d.text());
+    *copied = text.fold(*copied, |sum, t| sum.saturating_add(t.len()));
+    if *copied > len {
+        return Err(Error::TooLarge(format!(
+            "{file}: nested elements repeat more than the file's {len} bytes of text"
+        )));
+    }
+    Ok(())
+}
+
+/// [`charge_copy`] for each of `nodes`, a group of copies made together.
+fn check_copies<'a, 'i: 'a>(
+    nodes: impl IntoIterator<Item = &'a Node<'a, 'i>>,
+    file: &str,
+    len: usize,
+) -> Result<(), Error> {
+    let mut copied = 0;
+    nodes
+        .into_iter()
+        .try_for_each(|n| charge_copy(&mut copied, n, file, len))
+}
+
 /// lxml's `.text`: the text before the first child.
 fn direct_text(n: &Node) -> Option<String> {
     n.first_child()
@@ -301,13 +336,16 @@ impl Opf {
 
     /// Parses the OPF `text` at `file` (`reader.py` `_read_opf`).
     pub(crate) fn parse(text: &str, file: &str) -> Result<Opf, Error> {
-        parse_with(text, Opf::from_doc).map_err(|source| Error::Xml {
-            file: file.to_owned(),
-            source,
+        parse_with(text, |doc| Opf::from_doc(doc, file, text.len())).map_err(|source| {
+            Error::Xml {
+                file: file.to_owned(),
+                source,
+            }
         })?
     }
 
-    fn from_doc(doc: &Document) -> Result<Opf, Error> {
+    /// The OPF `doc`, `len` bytes of text at `file`.
+    fn from_doc(doc: &Document, file: &str, len: usize) -> Result<Opf, Error> {
         let root = doc.root_element();
         let ns = root.tag_name().namespace();
         if !opf_ns(ns) {
@@ -371,12 +409,12 @@ impl Opf {
                     && n.attribute("content").is_some()
             })
             .and_then(|n| attr(n, "content"));
-        let raw = raw_metadata(&meta);
+        let raw = raw_metadata(&meta, file, len)?;
         let prefixes = read_prefixes(&root);
         let calibre = if version >= 3.0 {
             opf3_metadata(&prefixes, &meta)
         } else {
-            opf2_metadata(&meta)
+            opf2_metadata(&meta, file, len)?
         };
         Ok(Opf {
             version,
@@ -399,26 +437,26 @@ impl Opf {
 }
 
 /// The metadata as written: each Dublin Core field's text, trimmed, and the `cover` meta.
-fn raw_metadata(meta: &[Node]) -> Metadata {
-    let field = |name: &str| -> Vec<String> {
-        meta.iter()
-            .filter(|n| is_dc(n, name))
-            .map(|n| string_value(n).trim().to_owned())
-            .collect()
+/// `file` and `len` as [`charge_copy`] takes them: a field's copies are refused past `len`.
+fn raw_metadata(meta: &[Node], file: &str, len: usize) -> Result<Metadata, Error> {
+    let field = |name: &str| -> Result<Vec<String>, Error> {
+        let named = || meta.iter().filter(|n| is_dc(n, name));
+        check_copies(named(), file, len)?;
+        Ok(named().map(|n| string_value(n).trim().to_owned()).collect())
     };
-    Metadata {
-        title: field("title"),
-        creator: field("creator"),
-        description: field("description"),
-        language: field("language"),
-        publisher: field("publisher"),
-        date: field("date"),
+    Ok(Metadata {
+        title: field("title")?,
+        creator: field("creator")?,
+        description: field("description")?,
+        language: field("language")?,
+        publisher: field("publisher")?,
+        date: field("date")?,
         cover: meta
             .iter()
             .filter(|n| is_opf(n, "meta") && n.attribute("name") == Some("cover"))
             .filter_map(|n| attr(n, "content"))
             .collect(),
-    }
+    })
 }
 
 /// `opf3.py` `normalize_whitespace`.
@@ -673,8 +711,10 @@ fn string_to_authors(raw: &str) -> Vec<String> {
 }
 
 /// `MetaInformation(opf)` for an EPUB 2 package (`opf2.py` `OPF`, `book/base.py`
-/// `smart_update`), for the fields `oeb.json` records.
-fn opf2_metadata(meta: &[Node]) -> CalibreMeta {
+/// `smart_update`), for the fields `oeb.json` records. `file` and `len` as [`charge_copy`]
+/// takes them: the creators', languages' and dates' copies are each refused past `len` (the
+/// title and the single fields copy one element's text).
+fn opf2_metadata(meta: &[Node], file: &str, len: usize) -> Result<CalibreMeta, Error> {
     let named = |part: &str| -> Vec<&Node> {
         meta.iter()
             .filter(|n| n.tag_name().name().to_lowercase().contains(part))
@@ -695,22 +735,21 @@ fn opf2_metadata(meta: &[Node]) -> CalibreMeta {
         }
     };
     let creators = named("creator");
-    let mut authors: Vec<String> = creators
-        .iter()
-        .filter(|n| role_is(n, Some("aut")) || role_is(n, None))
-        .flat_map(|n| string_to_authors(&opf2_text(n)))
-        .collect();
-    if authors.is_empty() {
-        authors = creators
-            .iter()
-            .filter(|n| role_is(n, Some("edt")))
+    let authors_of = |role: &dyn Fn(&Node) -> bool| -> Result<Vec<String>, Error> {
+        let chosen = || creators.iter().copied().filter(|n| role(n));
+        check_copies(chosen(), file, len)?;
+        Ok(chosen()
             .flat_map(|n| string_to_authors(&opf2_text(n)))
-            .collect();
+            .collect())
+    };
+    let mut authors = authors_of(&|n| role_is(n, Some("aut")) || role_is(n, None))?;
+    if authors.is_empty() {
+        authors = authors_of(&|n| role_is(n, Some("edt")))?;
     }
     // `OPF.languages`.
-    let languages = meta
-        .iter()
-        .filter(|n| n.tag_name().name() == "language")
+    let language = || meta.iter().filter(|n| n.tag_name().name() == "language");
+    check_copies(language(), file, len)?;
+    let languages = language()
         .filter_map(|n| {
             let t = opf2_text(n);
             canonicalize_lang(t.trim())
@@ -719,18 +758,20 @@ fn opf2_metadata(meta: &[Node]) -> CalibreMeta {
         .collect();
     // `OPF.pubdate`: the earliest date that parses; an empty one is the undefined date, which
     // Calibre keeps when it is the earliest (`package_more`'s `<dc:date/>`).
-    let pubdate = named("date")
+    let dates = named("date");
+    check_copies(dates.iter().copied(), file, len)?;
+    let pubdate = dates
         .into_iter()
         .filter_map(|n| parse_date(string_value(n).trim(), false))
         .min();
-    CalibreMeta {
+    Ok(CalibreMeta {
         title,
         authors,
         comments: opf2_field(meta, "description").filter(|c| !c.is_empty()),
         publisher: opf2_field(meta, "publisher").filter(|p| !p.is_empty()),
         languages,
         pubdate,
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1075,11 +1116,13 @@ pub(crate) fn read_text(zip: &mut EpubReader, name: &str) -> Result<Option<Strin
     }
 }
 
-/// Reads the package files of `zip`: the OPF, the EPUB 3 nav and the NCX. A nav or NCX that is
-/// not UTF-8 is read as missing.
+/// Reads the package files of `zip`: the OPF, the EPUB 3 nav and the NCX, each refused past
+/// `deckle_limits::MAX_CONTENT_FILE_BYTES` before it is parsed. A nav or NCX that is not UTF-8
+/// is read as missing.
 pub fn read_package(zip: &mut EpubReader) -> Result<Package, Error> {
     let opf_path = zip.opf_path.clone();
     let opf_text = zip.read_string(&opf_path)?;
+    super::check_size(&opf_path, opf_text.len())?;
     let opf = Opf::parse(&opf_text, &opf_path)?;
     let names: BTreeSet<String> = zip.names().into_iter().collect();
 

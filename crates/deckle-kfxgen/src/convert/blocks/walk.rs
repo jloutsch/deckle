@@ -29,6 +29,7 @@ use super::tables::{CellEnd, TableJob, Tables, add_ids, is_cell, is_non_text};
 use super::{Block, BlockId, ExtractOptions, Field, dedupe, dict_set, s, strs, unsupported};
 use crate::convert::block_bidi::{BlockBidi, start_end_align};
 use crate::convert::block_style::compute_block_style;
+use crate::convert::chapters::too_many_blocks;
 use crate::convert::initial::initial;
 use crate::convert::inline::{
     Walk, draws_as_block, epub_switch_branch, epub_types, is_body_block, is_non_rendered, keyword,
@@ -691,6 +692,9 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
 
     /// `_walk_element(elem)`, up to its container branch's `_walk_container`.
     pub(super) fn walk_element(&mut self, elem: NodeId, depth: usize) -> Result<(), ItemError> {
+        if self.next_id > self.opts.blocks_left {
+            return Err(ItemError::Error(too_many_blocks(self.opts.max_blocks)));
+        }
         let dom = self.dom;
         if dom.is_comment(elem) {
             // Markup between blocks, not a paragraph (#252).

@@ -599,3 +599,118 @@ fn opf_nested_past_256_levels_is_refused() {
         other => panic!("expected Error::Xml, got {:?}", other.map(|p| p.opf_path)),
     }
 }
+
+/// An OPF larger than `MAX_CONTENT_FILE_BYTES` is refused before it is parsed: this one, a
+/// 33 MiB description after elements nested 300 deep, would be refused by the parser
+/// (`opf_nested_past_256_levels_is_refused`).
+#[test]
+fn an_opf_past_the_file_limit_is_refused_before_it_is_parsed() {
+    let meta = format!(
+        "{}{}<dc:description>{}</dc:description>",
+        "<x>".repeat(300),
+        "</x>".repeat(300),
+        "d".repeat(33 << 20)
+    );
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        &meta,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+    let mut zip = EpubReader::open(f.path()).unwrap();
+    match read_package(&mut zip) {
+        Err(Error::TooLarge(what)) => {
+            assert_eq!(what, "content.opf: this file is larger than 32 MiB")
+        }
+        other => panic!(
+            "expected Error::TooLarge, got {:?}",
+            other.map(|p| p.opf_path)
+        ),
+    }
+}
+
+/// `f()` on a thread with room to parse 200 nested elements in a debug build (see
+/// `nested_landmark_navs_give_each_link_once`), and the bytes it allocated.
+fn deep<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> (T, u64) {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || crate::support::allocated_by(f))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Metadata elements nested 200 deep in others of their kind, round 100 KB of text: each
+/// would copy the text below it (Calibre's would), 20 MB for 100 KB of OPF. Copies that add
+/// up to more than the OPF's bytes are refused, before they are made: the read allocates under
+/// 10 times the OPF's size. A title, an EPUB 2 creator, language and date not in the Dublin
+/// Core namespace (read only by `opf2_metadata`), each nested.
+#[test]
+fn nested_metadata_copies_its_text_at_most_the_opf_size() {
+    let text = "t".repeat(100_000);
+    for tag in ["dc:title", "creator", "language", "date"] {
+        let nested = format!(
+            "{}{text}{}",
+            format!("<{tag}>").repeat(200),
+            format!("</{tag}>").repeat(200)
+        );
+        let opf = opf2(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            &nested,
+        );
+        let len = opf.len();
+        let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+        let path = f.path().to_owned();
+        let (got, bytes) = deep(move || {
+            let mut zip = EpubReader::open(&path).unwrap();
+            read_package(&mut zip).map(|p| p.opf_path)
+        });
+        match got {
+            Err(Error::TooLarge(what)) => assert_eq!(
+                what,
+                format!(
+                    "content.opf: nested elements repeat more than the file's {len} bytes of text"
+                ),
+                "{tag}"
+            ),
+            other => panic!("{tag}: expected Error::TooLarge, got {other:?}"),
+        }
+        assert!(bytes < 10 * len as u64, "{tag}: {bytes} bytes for {len}");
+    }
+}
+
+/// Landmark links nested 200 deep round 100 KB of text, each of a type of its own: each would
+/// copy the text below it into its title. Titles that add up to more than the nav's bytes are
+/// refused, before they are copied.
+#[test]
+fn nested_landmarks_copy_their_text_at_most_the_nav_size() {
+    let links: String = (0..200)
+        .map(|i| format!(r#"<a epub:type="t{i}" href="c.xhtml">"#))
+        .collect();
+    let nav = nav_doc(&format!(
+        r#"<nav epub:type="landmarks">{links}{}{}</nav>"#,
+        "t".repeat(100_000),
+        "</a>".repeat(200)
+    ));
+    let len = nav.len();
+    let opf = opf3(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "<dc:title>T</dc:title>",
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("nav.xhtml", &nav)]);
+    let path = f.path().to_owned();
+    let (got, bytes) = deep(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.guide.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!("nav.xhtml: nested elements repeat more than the file's {len} bytes of text")
+        ),
+        other => panic!("expected Error::TooLarge, got {other:?}"),
+    }
+    assert!(bytes < 10 * len as u64, "{bytes} bytes for {len}");
+}

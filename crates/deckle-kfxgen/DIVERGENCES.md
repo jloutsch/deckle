@@ -389,13 +389,22 @@ name 100 MB. The port refuses a file whose entities would make more than 16 MB
 ## Files too large to read
 
 Calibre reads every document and XML file of a book whatever its size. The port refuses the
-book (`book::Error::TooLarge`) when one it reads is larger than
+book (`book::Error::TooLarge`) when one it reads, the OPF included, is larger than
 `deckle_limits::MAX_CONTENT_FILE_BYTES` (32 MiB), holds more than `MAX_DOM_NODES` nodes, or has
 a start tag of more than `MAX_TAG_ATTRIBUTES` (256) attributes in the scan before the XML parse,
 and when the documents it reads hold more than `MAX_BOOK_DOM_NODES` elements and attributes or
 `MAX_BOOK_CONTENT_BYTES` (256 MiB) together. The nine Gutenberg books' largest file is 70 KB,
 their largest book holds 7,718 elements and attributes and reads 989 KB, and no tag has more than
 7 attributes.
+
+Calibre copies the text below each metadata element it reads, and below each landmark link, so
+an element nested in others of its kind copies its text once for each: `<dc:title>` nested 200
+deep round 100 KB of text copies 20 MB. The port refuses the book
+(`epub::Error::TooLarge`, "nested elements repeat more than the file's N bytes of text") when
+the copies of one field (the Dublin Core title, creator, description, language, publisher or
+date; the EPUB 2 creators, languages or dates) or of the landmarks' titles add up to more than
+the OPF's or the nav's own bytes, before making them. Elements apart hold text apart, so only
+nesting can pass it; text a DTD entity expands could too, in principle.
 
 Known gap: a tag the XML scan does not see is not counted when `html5ever` reads the file in the
 HTML fallback, and `html5ever` compares each attribute with the ones before it. A `<p>` of
@@ -808,11 +817,13 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   strings the port copies, makes the book. Smallest input: 20 files, each a link to an id of
   32,000 letters round 240 words in `<i>` (each word's run copies the target); 5 such files
   convert. The nine Gutenberg books charge at most 5,409 units in a pass.
-- A pass that makes more than 500,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`) is refused after
-  the file that passes it (`Error::TooLarge`, "this book has more than 500000 paragraphs and
-  other blocks"); kfxgen makes the book, however long it takes. Smallest input: 8 files of
-  125,000 `<p>x</p>` (refused after the fifth, in 34 s, release build). The nine Gutenberg books
-  make at most 3,450 blocks.
+- A pass that makes more than 500,000 blocks (`deckle_limits::MAX_BOOK_BLOCKS`) is refused
+  inside the file that passes it, at the first element its walk enters past the limit
+  (`Error::TooLarge`, "this book has more than 500000 paragraphs and other blocks"); kfxgen
+  makes the book, however long it takes. The walk counts the blocks it makes, so a book whose
+  last blocks past the limit would be dropped later is refused too. Smallest input: 8 files of
+  125,000 `<p>x</p>` (refused at the fifth file's second paragraph, in 31 s, release build). The
+  nine Gutenberg books make at most 3,450 blocks.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;
   kfxgen copies them without a limit. The port charges the copies to the same budget before
   making them, so `<svg id="(1 MiB)">` with 200 `<image href="a"/>` stops the file

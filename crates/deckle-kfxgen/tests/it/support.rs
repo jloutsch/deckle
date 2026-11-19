@@ -14,20 +14,33 @@ use deckle_kfxgen::epub::read_package;
 use serde_json::Value;
 
 /// The test binary's allocator: the system's, counting the bytes each thread asks for, so a
-/// cost test can bound the memory a call copies ([`allocated_by`]) without timing it.
+/// cost test can bound the memory a call copies ([`allocated_by`]) or holds at once
+/// ([`peak_by`]) without timing it.
 struct Counting;
 
 thread_local! {
     static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The bytes this thread holds: what it allocated less what it freed.
+    static LIVE: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    /// The most [`LIVE`] has been since [`peak_by`] last set it.
+    static PEAK: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
 }
 
 fn count(bytes: usize) {
     // `try_with`: a thread being torn down has no counter left; its bytes are not counted.
     let _ = ALLOCATED.try_with(|c| c.set(c.get().saturating_add(bytes as u64)));
+    let _ = LIVE.try_with(|live| {
+        live.set(live.get().saturating_add(bytes as i64));
+        let _ = PEAK.try_with(|peak| peak.set(peak.get().max(live.get())));
+    });
+}
+
+fn uncount(bytes: usize) {
+    let _ = LIVE.try_with(|live| live.set(live.get().saturating_sub(bytes as i64)));
 }
 
 // SAFETY: every call goes straight to `System` with the same arguments; counting touches only
-// a thread-local `Cell`, which does not allocate.
+// thread-local `Cell`s, which do not allocate.
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         count(layout.size());
@@ -43,11 +56,13 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new: usize) -> *mut u8 {
         count(new.saturating_sub(layout.size()));
+        uncount(layout.size().saturating_sub(new));
         // SAFETY: the caller's contract for `realloc`, passed on.
         unsafe { std::alloc::System.realloc(ptr, layout, new) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        uncount(layout.size());
         // SAFETY: the caller's contract for `dealloc`, passed on.
         unsafe { std::alloc::System.dealloc(ptr, layout) }
     }
@@ -61,6 +76,17 @@ pub fn allocated_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
     let before = ALLOCATED.with(std::cell::Cell::get);
     let got = f();
     (got, ALLOCATED.with(std::cell::Cell::get) - before)
+}
+
+/// `f()`, and the most bytes this thread held at once while it ran, above what it held before.
+/// Memory one thread allocates and another frees is counted against the one that frees it, so
+/// `f` should allocate and free on this thread (the converter does).
+pub fn peak_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    let before = LIVE.with(std::cell::Cell::get);
+    PEAK.with(|p| p.set(before));
+    let got = f();
+    let peak = PEAK.with(std::cell::Cell::get);
+    (got, u64::try_from(peak - before).unwrap_or(0))
 }
 
 /// Sources recorded and committed but left out of the walks over every source, with why.
