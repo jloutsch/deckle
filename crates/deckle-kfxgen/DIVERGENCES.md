@@ -842,6 +842,13 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   698 MB in 9.5 s, release build); 149,900 `<p>x</p>` in 4 files convert; 400,000 one-word
   cells in tables of 20 columns are refused at 700 MB (149,900 convert). The nine Gutenberg
   books make at most 3,450 blocks.
+- A book whose generator makes more than 10,000 distinct styles (`deckle_limits::MAX_BOOK_STYLES`,
+  one `$157` each, for paragraphs, runs, tables and boxes) is refused while it makes them,
+  before the next paragraph (`GenerateError::TooLarge`, "this book has more than 10000
+  different styles of text and paragraphs"); kfxgen makes the book. A run of a style of its
+  own costs about 10.6 KB at the peak, a plain one 3.5 KB. Input: 10,001 words each in
+  a `<span>` of a colour and size of its own (9,900 convert). The fixtures make at most 74
+  styles and the nine Gutenberg books 46.
 - A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
   entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when
   its flags hold `noteref`) is refused at the end of the file that passes it

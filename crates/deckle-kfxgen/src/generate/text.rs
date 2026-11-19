@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use deckle_kfx::fragment::Fragment;
+use deckle_limits::MAX_BOOK_STYLES;
 
 use super::block_styles::{
     BlockStyle, Containers, HeadingStyle, Sizes, heading_attrs, heading_style, text_entry_style,
@@ -59,6 +60,17 @@ pub(crate) struct ChapterData {
     pub ruby_names: Vec<String>,
     /// Where each contents entry's key lands, as (position, offset) (#363).
     pub key_positions: BTreeMap<String, (i64, i64)>,
+}
+
+/// [`GenerateError::TooLarge`] once `styles` holds more than [`MAX_BOOK_STYLES`]: checked
+/// before each entry, so a book is refused at most one paragraph's styles past it.
+fn styles_within(styles: &Styles) -> Result<(), GenerateError> {
+    if styles.cache.len() > MAX_BOOK_STYLES {
+        return Err(GenerateError::TooLarge(format!(
+            "this book has more than {MAX_BOOK_STYLES} different styles of text and paragraphs"
+        )));
+    }
+    Ok(())
 }
 
 /// `_build_chapter_content` (:5396).
@@ -528,6 +540,7 @@ pub(crate) fn build_chapter_content(
         let mut open = Containers::new(vertical);
         for chunk_idx in start..end {
             crate::cancel::check()?;
+            styles_within(&styles)?;
             let chunk = &chunks[chunk_idx];
             let around = open.around().cloned();
             let around = around.as_ref();
@@ -728,6 +741,7 @@ pub(crate) fn build_chapter_content(
         story_names.retain(|n| !unused.contains(n));
         extra_style_names.retain(|n| !unused.contains(n));
     }
+    styles_within(&styles)?;
     let ruby_names = writing::build_ruby_fragments(g, &ruby_readings, &mut extra_style_names);
     // Pictures among words: their styles after the pruning (:8133).
     for (name, value) in inline_styles.into_styles() {

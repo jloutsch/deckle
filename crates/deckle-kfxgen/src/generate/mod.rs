@@ -61,6 +61,9 @@ pub enum GenerateError {
     /// The conversion's deadline passed ([`crate::cancel`]).
     #[error("this book took too long to convert")]
     TimedOut,
+    /// The book passes a limit the generator counts, in plain words.
+    #[error("{0}")]
+    TooLarge(String),
 }
 
 impl From<crate::cancel::TimedOut> for GenerateError {

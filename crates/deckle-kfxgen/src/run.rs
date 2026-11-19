@@ -264,6 +264,7 @@ impl From<GenerateError> for Refusal {
                 file: String::new(),
             },
             E::TimedOut => Refusal::TimedOut,
+            E::TooLarge(what) => Refusal::TooLarge { what: bound(what) },
             // The converter's words, not the book's: [`failure`] keeps them in a warning.
             E::Model(_) | E::Container(_) => Refusal::Invalid(COULD_NOT.to_owned()),
         }

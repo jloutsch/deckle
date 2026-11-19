@@ -17,7 +17,7 @@ use deckle_kfxgen::convert::ConvertOptions;
 use deckle_kfxgen::{Failure, Native, Refusal, epub_to_kfx};
 use deckle_limits::{
     MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES, MAX_BOOK_DOM_NODES, MAX_BOOK_IMAGE_BYTES,
-    MAX_BOOK_RUNS, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES, NOTE_MARKER_RUNS,
+    MAX_BOOK_RUNS, MAX_BOOK_STYLES, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES, NOTE_MARKER_RUNS,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -330,6 +330,119 @@ fn italics_and_note_markers_at_the_run_limit() {
     let path = dir.path().join("book.epub");
     write_epub(&path, &parts);
     converts_under_the_ceiling("italics and note markers at the run limit", &path);
+}
+
+/// Words in a `<span>` of a style of its own (a colour and a size), `styled` of them, 1,000 to a
+/// paragraph and 20,000 to a page, then `plain` words in italics.
+fn styled_run_pages(styled: usize, plain: usize) -> Vec<Part> {
+    let per_file = 20_000;
+    let mut parts: Vec<Part> = (0..styled.div_ceil(per_file))
+        .map(|f| {
+            let k = per_file.min(styled - f * per_file);
+            let mut body = String::new();
+            for i in 0..k {
+                let g = f * per_file + i;
+                if i % 1_000 == 0 {
+                    body += "<p>";
+                }
+                body += &format!(
+                    r#"<span style="color: #{:06x}; font-size: {}.{:03}em">w</span> "#,
+                    g % 0xFF_FFFF,
+                    1 + g / 1000 % 3,
+                    g % 1000
+                );
+                if i % 1_000 == 999 || i == k - 1 {
+                    body += "</p>";
+                }
+            }
+            Part::page(format!("s{f}.xhtml"), "", &body)
+        })
+        .collect();
+    parts.extend(italic_pages(plain / 1_000));
+    parts
+}
+
+/// Paragraphs of a style of their own (a margin and a colour), `styled` of them, 20,000 to a
+/// page, then `plain` one-word paragraphs.
+fn styled_paragraph_pages(styled: usize, plain: usize) -> Vec<Part> {
+    let per_file = 20_000;
+    let mut parts: Vec<Part> = (0..styled.div_ceil(per_file))
+        .map(|f| {
+            let k = per_file.min(styled - f * per_file);
+            let body: String = (0..k)
+                .map(|i| {
+                    let g = f * per_file + i;
+                    format!(
+                        r#"<p style="margin-left: {a}.{b:03}em; color: #{c:06x}">w</p>"#,
+                        a = g / 1000 % 5,
+                        b = g % 1000,
+                        c = g % 0xFF_FFFF,
+                    )
+                })
+                .collect();
+            Part::page(format!("s{f}.xhtml"), "", &body)
+        })
+        .collect();
+    parts.extend(pages_of(plain, plain.div_ceil(4).max(1), "", "<p>w</p>"));
+    parts
+}
+
+/// Words each of a style of its own, to the run limit: refused by the style limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn runs_with_a_style_each_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &styled_run_pages(MAX_BOOK_RUNS, 0));
+    is_refused_under_the_ceiling("runs with a style each at the run limit", &path);
+}
+
+/// One word more of a style of its own than the style limit holds is refused.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn runs_with_a_style_each_past_the_style_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &styled_run_pages(MAX_BOOK_STYLES + 1, 0));
+    is_refused_under_the_ceiling("runs with a style each past the style limit", &path);
+}
+
+/// Paragraphs each of a style of its own, 120,000: refused by the style limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn paragraphs_with_a_style_each_near_the_block_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &styled_paragraph_pages(120_000, 0));
+    is_refused_under_the_ceiling("paragraphs with a style each near the block limit", &path);
+}
+
+/// Words of styles of their own to the style limit, the rest of the run limit in italics.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn styled_runs_at_the_style_and_run_limits() {
+    let styled = MAX_BOOK_STYLES - 100;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(
+        &path,
+        &styled_run_pages(styled, MAX_BOOK_RUNS - styled.next_multiple_of(1_000)),
+    );
+    converts_under_the_ceiling("styled runs at the style and run limits", &path);
+}
+
+/// Paragraphs of styles of their own to the style limit, the rest of the block limit plain.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn styled_paragraphs_at_the_style_and_block_limits() {
+    let styled = MAX_BOOK_STYLES - 100;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(
+        &path,
+        &styled_paragraph_pages(styled, MAX_BOOK_BLOCKS - SPARE_BLOCKS - styled),
+    );
+    converts_under_the_ceiling("styled paragraphs at the style and block limits", &path);
 }
 
 /// Pages of tables of `columns` one-word cells a row, `cells` cells in all, 100,000 to a page.
