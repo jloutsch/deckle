@@ -111,14 +111,33 @@ impl Block {
     }
 
     /// The blocks a box holds, under `blocks`.
-    /// The runs the block holds: the entries of its `spans`, and of every `spans` below it (a
-    /// box's blocks, a table's cells).
-    pub(in crate::convert) fn runs(&self) -> usize {
+    /// The run units the block holds: each entry of its `spans`, and of every `spans` below it
+    /// (a box's blocks, a table's cells), counts 1, or [`deckle_limits::NOTE_MARKER_RUNS`] when it is a note
+    /// marker (its flags hold `noteref`), whose note the generator makes a pop-up of its own.
+    pub(in crate::convert) fn run_units(&self) -> usize {
+        fn units(spans: &[PyValue]) -> usize {
+            (spans.iter())
+                .map(|span| match span {
+                    PyValue::Tuple(parts) if parts.get(2).is_some_and(is_note_marker) => {
+                        deckle_limits::NOTE_MARKER_RUNS
+                    }
+                    _ => 1,
+                })
+                .sum()
+        }
+        fn is_note_marker(flags: &PyValue) -> bool {
+            match flags {
+                PyValue::Set(f) | PyValue::List(f) | PyValue::Tuple(f) => f
+                    .iter()
+                    .any(|f| f.as_str() == Some(super::inline_style::NOTEREF_FLAG)),
+                _ => false,
+            }
+        }
         fn spans_in(v: &PyValue) -> usize {
             match v {
                 PyValue::Dict(pairs) => (pairs.iter())
                     .map(|(k, v)| match (k.as_str(), v) {
-                        (Some("spans"), PyValue::List(spans)) => spans.len(),
+                        (Some("spans"), PyValue::List(spans)) => units(spans),
                         _ => spans_in(v),
                     })
                     .sum(),
@@ -128,9 +147,9 @@ impl Block {
         }
         (self.fields.iter())
             .map(|(k, v)| match v {
-                Field::Py(PyValue::List(spans)) if *k == "spans" => spans.len(),
+                Field::Py(PyValue::List(spans)) if *k == "spans" => units(spans),
                 Field::Py(v) => spans_in(v),
-                Field::Blocks(blocks) => blocks.iter().map(Block::runs).sum(),
+                Field::Blocks(blocks) => blocks.iter().map(Block::run_units).sum(),
             })
             .sum()
     }

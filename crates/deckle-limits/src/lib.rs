@@ -192,14 +192,20 @@ pub const MAX_BOOK_DOM_NODES: usize = 2_000_000;
 /// (pg98).
 pub const MAX_BOOK_BLOCKS: usize = 150_000;
 
-/// EPUB to KFX: the runs (the styled parts of a paragraph's text: a word in italics, a link, a
-/// note mark) the blocks of one pass hold together, a table's cells included, counted after
-/// each file. A run costs about 3.5 KB at the peak and a note marker, whose note is a pop-up
-/// of its own, about 8 KB, almost all of it while the KFX is made: through `epub_to_kfx`,
-/// 98,000 note markers peaked at 844 MB in 3.3 s, 100,000 words in italics, 1,000 to a
-/// paragraph, at 354 MB in 1.1 s (live heap, release build). At 250,000, 122,500 note markers
-/// each with a link back peaked at 1.57 GB. The nine Gutenberg books hold at most 1,144 (pg76).
-pub const MAX_BOOK_RUNS: usize = 100_000;
+/// EPUB to KFX: the run units the blocks of one pass hold together, a table's cells included,
+/// counted after each file: a run (a styled part of a paragraph's text: a word in italics, a
+/// link) counts 1, a note marker [`NOTE_MARKER_RUNS`]. A run costs about 3.5 KB at the peak and
+/// a note marker, whose note is a pop-up of its own, about 8.6 KB, almost all of it while the
+/// KFX is made. Through `epub_to_kfx` at the limit: 250,000 words in italics, 1,000 to a
+/// paragraph, peaked at 877 MB in 2.7 s; 83,333 note markers at 798 MB in 2.7 s; 62,500 note
+/// markers whose notes each link back at 970 MB in 3.3 s; half words in italics and half note
+/// markers at 915 MB in 2.7 s (live heap, release build). Counting every run alike, 122,500
+/// note markers each with a link back peaked at 1.57 GB. The nine Gutenberg books hold at most 1,144
+/// runs (pg76).
+pub const MAX_BOOK_RUNS: usize = 250_000;
+
+/// EPUB to KFX: the units of [`MAX_BOOK_RUNS`] a note marker (a link marked `noteref`) counts.
+pub const NOTE_MARKER_RUNS: usize = 3;
 
 /// EPUB to KFX: one book file read as a document or as XML (a spine document, the OPF, the nav,
 /// the NCX, an XML manifest item), refused before it is parsed. It also bounds the copies of

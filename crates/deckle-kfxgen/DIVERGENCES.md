@@ -839,12 +839,15 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   costs about 6 KB while the KFX is made. Input: an `<svg>` of 499,900 `<image>`s (refused at
   698 MB in 9.5 s, release build); 149,900 `<p>x</p>` in 4 files convert. The nine Gutenberg
   books make at most 3,450 blocks.
-- A pass whose blocks hold more than 100,000 runs (`deckle_limits::MAX_BOOK_RUNS`: the
-  entries of every `spans`, a table's cells included) is refused at the end of the file that
-  passes it (`Error::TooLarge`, "this book has more than 100000 runs of styled text and links
-  in its paragraphs"); kfxgen makes the book. Each run costs about 3.5 KB while the KFX is
-  made, a note marker about 8 KB. Smallest input: 101 paragraphs of 1,000 words in `<i>` (100
-  convert). The nine Gutenberg books hold at most 1,144 runs.
+- A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
+  entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when
+  its flags hold `noteref`) is refused at the end of the file that passes it
+  (`Error::TooLarge`, "this book has more styled parts and notes than the built-in converter
+  takes"); kfxgen makes the book. Each run costs about 3.5 KB while the KFX is made, a note
+  marker, whose note becomes a pop-up, about 8.6 KB. A marker whose target is not a footnote
+  counts 3 too: the footnotes are found after the pass. Smallest inputs: 251 paragraphs of
+  1,000 words in `<i>` (250 convert); 83,334 note markers each naming a note of its own in a
+  footnote aside (83,333 convert). The nine Gutenberg books hold at most 1,144 runs.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;
   kfxgen copies them without a limit. The port charges the copies to the same budget before
   making them, so `<svg id="(1 MiB)">` with 200 `<image href="a"/>` stops the file

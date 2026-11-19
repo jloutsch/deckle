@@ -17,7 +17,7 @@ use deckle_kfxgen::convert::ConvertOptions;
 use deckle_kfxgen::{Failure, Native, Refusal, epub_to_kfx};
 use deckle_limits::{
     MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES, MAX_BOOK_DOM_NODES, MAX_BOOK_IMAGE_BYTES,
-    MAX_BOOK_RUNS, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES,
+    MAX_BOOK_RUNS, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES, NOTE_MARKER_RUNS,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -254,16 +254,82 @@ fn nodes_to_fill() -> usize {
     MAX_BOOK_DOM_NODES * 98 / 100
 }
 
+/// `paragraphs` paragraphs of 1,000 words in italics, each word a run, 50 to a page.
+fn italic_pages(paragraphs: usize) -> Vec<Part> {
+    let paragraph = format!("<p>{}</p>", "<i>w</i> ".repeat(1_000));
+    pages_of(paragraphs, 50, "", &paragraph)
+}
+
 /// Words in italics, each a run of its own, to the run limit: 1,000 to a paragraph.
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn runs_at_the_run_limit() {
-    let paragraph = format!("<p>{}</p>", "<i>w</i> ".repeat(1_000));
-    let paragraphs = MAX_BOOK_RUNS / 1_000;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    write_epub(&path, &pages_of(paragraphs, 50, "", &paragraph));
+    write_epub(&path, &italic_pages(MAX_BOOK_RUNS / 1_000));
     converts_under_the_ceiling("runs at the run limit", &path);
+}
+
+/// `notes` note markers, keys under 64 bytes (gate 2), each naming a note of its own in a
+/// footnote aside, which becomes a pop-up, at most 60,000 to a page,
+/// and when `back`, each note a link back to its marker.
+fn note_pages(notes: usize, back: bool) -> Vec<Part> {
+    let per_file = 60_000;
+    (0..notes.div_ceil(per_file))
+        .map(|f| {
+            let n = per_file.min(notes - f * per_file);
+            let markers: String = (0..n)
+                .map(|i| format!(r##" w <a id="r{i}" epub:type="noteref" href="#n{i}">{i}</a>"##))
+                .collect();
+            let notes: String = (0..n)
+                .map(|i| {
+                    if back {
+                        format!(r##"<span id="n{i}">N <a href="#r{i}">b</a></span>"##)
+                    } else {
+                        format!(r#"<span id="n{i}">N b</span>"#)
+                    }
+                })
+                .collect();
+            Part::page(
+                format!("n{f}.xhtml"),
+                "",
+                &format!(r#"<p>{markers}</p><aside epub:type="footnote"><p>{notes}</p></aside>"#),
+            )
+        })
+        .collect()
+}
+
+/// Note markers to the run limit, each counting [`NOTE_MARKER_RUNS`].
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn note_markers_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &note_pages(MAX_BOOK_RUNS / NOTE_MARKER_RUNS, false));
+    converts_under_the_ceiling("note markers at the run limit", &path);
+}
+
+/// Note markers whose notes each link back, a run more, to the run limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn note_markers_with_links_back_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let notes = MAX_BOOK_RUNS / (NOTE_MARKER_RUNS + 1);
+    write_epub(&path, &note_pages(notes, true));
+    converts_under_the_ceiling("note markers with links back at the run limit", &path);
+}
+
+/// Words in italics for half the run limit and note markers for the other half.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn italics_and_note_markers_at_the_run_limit() {
+    let mut parts = italic_pages(MAX_BOOK_RUNS / 2 / 1_000);
+    parts.extend(note_pages(MAX_BOOK_RUNS / 2 / NOTE_MARKER_RUNS, false));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    converts_under_the_ceiling("italics and note markers at the run limit", &path);
 }
 
 /// Anchors (empty elements with an id), each a key its block keeps, to the node limit: an
@@ -294,36 +360,6 @@ fn anchors_at_the_node_limit() {
     let path = dir.path().join("book.epub");
     write_epub(&path, &parts);
     converts_under_the_ceiling("anchors at the node limit", &path);
-}
-
-/// Note markers, each a run, keys under 64 bytes (gate 2), to the run limit: each marker's
-/// note a pop-up of its own. A marker costs more than a run in italics (about 8 KB), and more
-/// than a marker and its note's link back, which are 2 runs (49,000 of those: 783 MB).
-#[test]
-#[ignore = "a measurement, for a release build"]
-fn note_markers_at_the_run_limit() {
-    let notes = MAX_BOOK_RUNS * 98 / 100;
-    let files = notes.div_ceil(60_000);
-    let per = notes / files;
-    let parts: Vec<Part> = (0..files)
-        .map(|f| {
-            let markers: String = (0..per)
-                .map(|i| format!(r##" w <a id="r{i}" epub:type="noteref" href="#n{i}">{i}</a>"##))
-                .collect();
-            let notes: String = (0..per)
-                .map(|i| format!(r#"<span id="n{i}">N b</span>"#))
-                .collect();
-            Part::page(
-                format!("f{f}.xhtml"),
-                "",
-                &format!(r#"<p>{markers}</p><aside epub:type="footnote"><p>{notes}</p></aside>"#),
-            )
-        })
-        .collect();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("book.epub");
-    write_epub(&path, &parts);
-    converts_under_the_ceiling("note markers at the run limit", &path);
 }
 
 /// Vertical pages of hidden paragraphs to the node limit: each element gets the marks a
@@ -561,16 +597,21 @@ fn fonts_at_the_book_font_limit() {
 }
 
 /// The most a book built to sit at every limit at once may hold: it is not held under
-/// [`CEILING`], as a book at one limit is. 2,695 MB measured (24.8 s; 3.9 GB of the process's
+/// [`CEILING`], as a book at one limit is. 2,870 MB measured (26.1 s; 4.2 GB of the process's
 /// footprint).
-const AT_ONCE: u64 = 2_900_000_000;
+const AT_ONCE: u64 = 3_100_000_000;
 
-/// A book at every limit at once: the block, run, node and content limits in 5 pages of
-/// one-word-sized paragraphs (note markers, anchors and words), the book's cascade limit in
-/// pages keeping a sheet of rules, its pictures and its fonts at their limits.
-#[test]
-#[ignore = "a measurement, for a release build"]
-fn a_book_at_every_limit_at_once() {
+/// The share of `total` the `f`th of `files` takes.
+fn share(total: usize, files: usize, f: usize) -> usize {
+    total / files + usize::from(f < total % files)
+}
+
+/// A book at every limit at once, at `path`: `blocks` blocks and `runs` run units (half in note
+/// markers, half in words in italics) as the converter counts them, the node and content limits
+/// in 5 pages of one-word-sized paragraphs (the markers, the words in italics, anchors and
+/// words), the book's cascade limit in pages keeping a sheet of rules, its pictures and its
+/// fonts at their limits.
+fn book_at_every_limit(path: &Path, blocks: usize, runs: usize) {
     const FILES: usize = 5;
     let link = r#"<link rel="stylesheet" type="text/css" href="s.css"/>"#;
     let sheet: String = (0..45_000)
@@ -589,18 +630,25 @@ fn a_book_at_every_limit_at_once() {
     let ttf = crate::convert_fonts::ttf_of(50 << 20);
     let fonts = MAX_BOOK_FONT_BYTES / ttf.len();
 
-    let paragraphs = (MAX_BOOK_BLOCKS - SPARE_BLOCKS - pictures - sheet_pages) / FILES - 1;
-    let markers = MAX_BOOK_RUNS * 98 / 100 / FILES;
-    // A paragraph is 1 node, a marker 3, its note 2, an anchor 2.
-    let used = FILES * (paragraphs + 5 * markers) + 3 * pictures + 10 * sheet_pages;
-    let anchors = (nodes_to_fill() - used) / 2 / FILES;
+    // A block a picture, a sheet page and a page's aside of notes; the rest paragraphs.
+    let paragraphs = blocks - pictures - sheet_pages - FILES;
+    let markers = runs / 2 / NOTE_MARKER_RUNS;
+    let italics = runs - NOTE_MARKER_RUNS * markers;
+    // A paragraph is 1 node, a marker 3, its note 2, a word in italics 1, an anchor 2.
+    let used = paragraphs + 5 * markers + italics + 3 * pictures + 10 * sheet_pages;
+    let anchors = (nodes_to_fill() - used) / 2;
     let room = (usize::try_from(MAX_BOOK_CONTENT_BYTES).unwrap() - (2 << 20)) / FILES;
     let page = |f: usize| {
+        let (paragraphs, markers) = (share(paragraphs, FILES, f), share(markers, FILES, f));
+        let (italics, anchors) = (share(italics, FILES, f), share(anchors, FILES, f));
         let mut body = String::new();
         for j in 0..paragraphs {
             body += "<p>";
             if j < markers {
                 body += &format!(r##"<a epub:type="noteref" href="#n{j}">{j}</a>"##);
+            }
+            for _ in (j * italics / paragraphs)..((j + 1) * italics / paragraphs) {
+                body += "<i>w</i> ";
             }
             for a in (j * anchors / paragraphs)..((j + 1) * anchors / paragraphs) {
                 body += &format!(r#"<a id="a{a}"/>"#);
@@ -636,15 +684,49 @@ fn a_book_at_every_limit_at_once() {
         .extend((0..pictures).map(|i| Part::item(format!("p{i}.jpg"), "image/jpeg", jpeg.clone())));
     drop(jpeg);
     parts.extend(sheet_book(sheet_pages));
+    write_epub(path, &parts);
+}
+
+/// The book at every limit at once, its blocks and run units each at their limit.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_book_at_every_limit_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    write_epub(&path, &parts);
-    drop(parts);
+    book_at_every_limit(&path, MAX_BOOK_BLOCKS, MAX_BOOK_RUNS);
     let (got, peak) = convert_measured("a book at every limit at once", &path);
     if let Err(f) = &got {
         panic!("refused: {}", f.refusal);
     }
     assert!(peak < AT_ONCE, "{} MB", peak / 1_000_000);
+}
+
+/// The book at every limit at once with one block more, or one run more, is refused: it holds
+/// as many of each as the limits allow.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn one_more_block_or_run_than_the_book_at_every_limit_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    for (blocks, runs, refusal) in [
+        (
+            MAX_BOOK_BLOCKS + 1,
+            MAX_BOOK_RUNS,
+            format!("this book has more than {MAX_BOOK_BLOCKS} paragraphs and other blocks"),
+        ),
+        (
+            MAX_BOOK_BLOCKS,
+            MAX_BOOK_RUNS + 1,
+            "this book has more styled parts and notes than the built-in converter takes"
+                .to_owned(),
+        ),
+    ] {
+        book_at_every_limit(&path, blocks, runs);
+        match deckle_kfxgen::convert::convert(&path, &ConvertOptions::default()) {
+            Err(e) => assert_eq!(e.to_string(), refusal),
+            Ok(_) => panic!("{blocks} blocks and {runs} runs converted"),
+        }
+    }
 }
 
 /// The generator is handed the model and lets its chapters go once it has read them: 100,000

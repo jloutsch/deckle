@@ -1006,8 +1006,8 @@ fn book_of_italics(path: &Path, paragraphs: usize) {
     book_of(path, &files, &[]);
 }
 
-/// Runs count together across a book's files: as many as `MAX_BOOK_RUNS` convert, one
-/// paragraph more is refused. Release build: `cargo test --release -p deckle-kfxgen --test it
+/// Runs count together across a book's files: as many words in italics as `MAX_BOOK_RUNS`
+/// convert, one paragraph more is refused. Release build: `cargo test --release -p deckle-kfxgen --test it
 /// -- --ignored --exact convert_book::runs_past_the_book_limit_are_refused`.
 #[test]
 #[ignore = "the run limit: seconds in a release build, longer in a debug one"]
@@ -1019,11 +1019,47 @@ fn runs_past_the_book_limit_are_refused() {
     convert(&path, &ConvertOptions::default()).unwrap();
     let path = dir.path().join("over.epub");
     book_of_italics(&path, paragraphs + 1);
-    assert_eq!(
-        refusal(&path),
-        format!(
-            "this book has more than {} runs of styled text and links in its paragraphs",
-            deckle_limits::MAX_BOOK_RUNS
-        )
-    );
+    assert_eq!(refusal(&path), TOO_MANY_RUNS);
+}
+
+/// The refusal of a book past `MAX_BOOK_RUNS`.
+const TOO_MANY_RUNS: &str =
+    "this book has more styled parts and notes than the built-in converter takes";
+
+/// A book of `notes` note markers, 50,000 to a page, each naming a note of its own in a
+/// footnote aside.
+fn book_of_note_markers(path: &Path, notes: usize) {
+    const OPS: &str = r#"xmlns:epub="http://www.idpf.org/2007/ops""#;
+    let files: Vec<(String, String)> = (0..notes.div_ceil(50_000))
+        .map(|f| {
+            let n = 50_000.min(notes - f * 50_000);
+            let markers: String = (0..n)
+                .map(|i| format!(r##" w <a epub:type="noteref" href="#n{i}">{i}</a>"##))
+                .collect();
+            let notes: String = (0..n)
+                .map(|i| format!(r#"<span id="n{i}">N</span>"#))
+                .collect();
+            let body = format!(
+                r#"<p {OPS}>{markers}</p><aside {OPS} epub:type="footnote"><p>{notes}</p></aside>"#
+            );
+            (format!("f{f}.xhtml"), body)
+        })
+        .collect();
+    book_of(path, &files, &[]);
+}
+
+/// Note markers count `NOTE_MARKER_RUNS` each: as many as the run limit holds convert, one
+/// more is refused. Release build, as above, with
+/// `convert_book::note_markers_past_the_book_limit_are_refused`.
+#[test]
+#[ignore = "the run limit: seconds in a release build, longer in a debug one"]
+fn note_markers_past_the_book_limit_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = deckle_limits::MAX_BOOK_RUNS / deckle_limits::NOTE_MARKER_RUNS;
+    let path = dir.path().join("at.epub");
+    book_of_note_markers(&path, notes);
+    convert(&path, &ConvertOptions::default()).unwrap();
+    let path = dir.path().join("over.epub");
+    book_of_note_markers(&path, notes + 1);
+    assert_eq!(refusal(&path), TOO_MANY_RUNS);
 }

@@ -302,12 +302,11 @@ pub fn spine_items(
     )
 }
 
-/// The refusal of a pass whose blocks hold more than `max_runs` runs.
-fn too_many_runs(max_runs: usize) -> Error {
+/// The refusal of a pass whose blocks hold more than `max_runs` run units.
+fn too_many_runs() -> Error {
     Error::TooLarge {
-        what: format!(
-            "this book has more than {max_runs} runs of styled text and links in its paragraphs"
-        ),
+        what: "this book has more styled parts and notes than the built-in converter takes"
+            .to_owned(),
     }
 }
 
@@ -455,9 +454,9 @@ fn items_within(
         if next_id > max_blocks {
             return Err(too_many_blocks(max_blocks));
         }
-        runs = runs.saturating_add(got.blocks.iter().map(Block::runs).sum());
+        runs = runs.saturating_add(got.blocks.iter().map(Block::run_units).sum());
         if runs > max_runs {
-            return Err(too_many_runs(max_runs));
+            return Err(too_many_runs());
         }
         let text = joined_text(&got.blocks);
         // Each block carries its file's writing mode, so a chapter spanning files knows its
@@ -1015,6 +1014,41 @@ mod tests {
         }
     }
 
+    /// The run units of the blocks of one pass over the book of [`book_of_paragraphs`] with
+    /// `last`.
+    fn run_units_of(dir: &std::path::Path, last: &str) -> usize {
+        let mut book = book_of_paragraphs(dir, last);
+        let opf = CalibreOpf::new(&book).unwrap();
+        let mut serials = Serials::default();
+        let (items, _) = items_within(
+            &mut book,
+            &opf,
+            &ConvertOptions::default(),
+            &mut serials,
+            false,
+            &mut Vec::new(),
+            (MAX_BOOK_BLOCKS, MAX_BOOK_RUNS),
+        )
+        .unwrap();
+        (items.iter().flat_map(|i| &i.blocks))
+            .map(Block::run_units)
+            .sum()
+    }
+
+    /// A note marker counts as 3 runs, the same link without `epub:type="noteref"` as 1.
+    #[test]
+    fn a_note_marker_counts_as_three_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = |kind: &str| {
+            format!(
+                r##"<p>a <a xmlns:epub="http://www.idpf.org/2007/ops" {kind} href="#n1">1</a> b</p><aside xmlns:epub="http://www.idpf.org/2007/ops" epub:type="footnote" id="n1"><p>N</p></aside>"##
+            )
+        };
+        let marker = run_units_of(dir.path(), &page(r#"epub:type="noteref""#));
+        let link = run_units_of(dir.path(), &page(""));
+        assert_eq!(marker, link + 2);
+    }
+
     /// A pass whose blocks hold more runs than the book's limit is refused at the end of the
     /// file that passes it; one of as many as the limit is not, on either pass. A table's
     /// cells count their runs. (The limit is set small here; `spine_items` passes
@@ -1024,24 +1058,7 @@ mod tests {
         let styled = r#"<p>a <i>b</i> c <b>d</b> <a href="f0.xhtml">e</a></p>"#;
         let cell = r#"<table><tr><td><p><i>x</i> y <b>z</b></p></td></tr></table>"#;
         let dir = tempfile::tempdir().unwrap();
-        let runs = |last: &str| {
-            let mut book = book_of_paragraphs(dir.path(), last);
-            let opf = CalibreOpf::new(&book).unwrap();
-            let mut serials = Serials::default();
-            let (items, _) = items_within(
-                &mut book,
-                &opf,
-                &ConvertOptions::default(),
-                &mut serials,
-                false,
-                &mut Vec::new(),
-                (MAX_BOOK_BLOCKS, MAX_BOOK_RUNS),
-            )
-            .unwrap();
-            (items.iter().flat_map(|i| &i.blocks))
-                .map(Block::runs)
-                .sum::<usize>()
-        };
+        let runs = |last: &str| run_units_of(dir.path(), last);
         let plain = runs(styled);
         let total = runs(&format!("{styled}{cell}"));
         assert!(total > plain, "a cell's runs: {plain} then {total}");
@@ -1066,11 +1083,8 @@ mod tests {
             match pass(total - 1, keep_nav_listings) {
                 Err(Error::TooLarge { what }) => assert_eq!(
                     what,
-                    format!(
-                        "this book has more than {} runs of styled text and links in its \
-                         paragraphs",
-                        total - 1
-                    )
+                    "this book has more styled parts and notes than the built-in converter \
+                     takes"
                 ),
                 got => panic!("{got:?}"),
             }

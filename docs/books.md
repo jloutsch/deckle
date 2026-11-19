@@ -77,7 +77,7 @@ A file past one of these limits is refused, with an error that names the limit, 
 takes more memory than the limit allows. Real books are far inside them. EPUB to KFX also stops
 a book that takes longer than its time limit: a book built to come near the other limits can
 take a minute or more. In EPUB to KFX a book at any one limit peaks under 1 GB of memory; a
-book built to sit at every limit at once can reach about 2.7 GB.
+book built to sit at every limit at once can reach about 2.9 GB.
 
 | What | Limit |
 |---|---|
@@ -90,7 +90,7 @@ book built to sit at every limit at once can reach about 2.7 GB.
 | EPUB to KFX: elements and runs of text in one book file (read as HTML, attributes count too) | 500,000 |
 | EPUB to KFX: elements and attributes in all of a book's files together (every file is held until the book is styled; about 1.1 GB at the limit) | 2 million per book |
 | EPUB to KFX: text and styles copied or read while converting one book file (a table of about 125,000 one-word cells or 166,000 cells of any size, a paragraph of about a million characters inside 32 nested boxes, many note links in a file with a very long name), and in all of a book's files together | 32,000,000 bytes per file, 128,000,000 per book |
-| EPUB to KFX: runs of styled text in all of a book's paragraphs together (a word in italics, a link, a note mark each count once; at the limit: about 850 MB and 3 seconds) | 100,000 per book |
+| EPUB to KFX: styled parts and notes in all of a book's paragraphs together: a word in italics or a link counts once, a note marker (whose note becomes a pop-up) three times (at the limit: about 970 MB and 3 seconds) | 250,000 per book |
 | EPUB to KFX: paragraphs and other blocks in all of a book's files (at the limit: about 870 MB and 10 seconds) | 150,000 per book |
 | EPUB to KFX: a picture (a JPEG needs more memory to decode: about 48.8 megapixels, 59.7 if grey; a 16-bit colour PNG about 48.8, 59.7 with no alpha), and all of a book's pictures together | 100 megapixels each, 10 gigapixels per book |
 | EPUB to KFX: the pictures a book keeps, together, as they go into the KFX (after any resizing) | 256 MB per book |
