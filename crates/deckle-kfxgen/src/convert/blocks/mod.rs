@@ -111,6 +111,30 @@ impl Block {
     }
 
     /// The blocks a box holds, under `blocks`.
+    /// The runs the block holds: the entries of its `spans`, and of every `spans` below it (a
+    /// box's blocks, a table's cells).
+    pub(in crate::convert) fn runs(&self) -> usize {
+        fn spans_in(v: &PyValue) -> usize {
+            match v {
+                PyValue::Dict(pairs) => (pairs.iter())
+                    .map(|(k, v)| match (k.as_str(), v) {
+                        (Some("spans"), PyValue::List(spans)) => spans.len(),
+                        _ => spans_in(v),
+                    })
+                    .sum(),
+                PyValue::List(items) | PyValue::Tuple(items) => items.iter().map(spans_in).sum(),
+                _ => 0,
+            }
+        }
+        (self.fields.iter())
+            .map(|(k, v)| match v {
+                Field::Py(PyValue::List(spans)) if *k == "spans" => spans.len(),
+                Field::Py(v) => spans_in(v),
+                Field::Blocks(blocks) => blocks.iter().map(Block::runs).sum(),
+            })
+            .sum()
+    }
+
     pub(in crate::convert) fn blocks(&self) -> Option<&[Block]> {
         self.fields.iter().find_map(|(k, v)| match v {
             Field::Blocks(b) if *k == "blocks" => Some(b.as_slice()),

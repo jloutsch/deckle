@@ -983,3 +983,37 @@ fn a_book_just_under_the_block_limit_cost() {
     let word = |_| "w".to_owned();
     convert_cost("499,000 one-word paragraphs in 4 files", 4, 124_750, word);
 }
+
+/// A book of `paragraphs` paragraphs of 1,000 words in italics, each word a run.
+fn book_of_italics(path: &Path, paragraphs: usize) {
+    let paragraph = format!("<p>{}</p>", "<i>w</i> ".repeat(1_000));
+    let files: Vec<(String, String)> = (0..paragraphs.div_ceil(50))
+        .map(|f| {
+            let n = 50.min(paragraphs - f * 50);
+            (format!("f{f}.xhtml"), paragraph.repeat(n))
+        })
+        .collect();
+    book_of(path, &files, &[]);
+}
+
+/// Runs count together across a book's files: as many as `MAX_BOOK_RUNS` convert, one
+/// paragraph more is refused. Release build: `cargo test --release -p deckle-kfxgen --test it
+/// -- --ignored --exact convert_book::runs_past_the_book_limit_are_refused`.
+#[test]
+#[ignore = "250,000 runs: seconds in a release build, longer in a debug one"]
+fn runs_past_the_book_limit_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let paragraphs = deckle_limits::MAX_BOOK_RUNS / 1_000;
+    let path = dir.path().join("at.epub");
+    book_of_italics(&path, paragraphs);
+    convert(&path, &ConvertOptions::default()).unwrap();
+    let path = dir.path().join("over.epub");
+    book_of_italics(&path, paragraphs + 1);
+    assert_eq!(
+        refusal(&path),
+        format!(
+            "this book has more than {} runs of styled text and links in its paragraphs",
+            deckle_limits::MAX_BOOK_RUNS
+        )
+    );
+}

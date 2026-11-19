@@ -20,7 +20,7 @@
 use std::collections::{HashMap, HashSet};
 
 use deckle_limits::{
-    MAX_BOOK_BLOCKS, MAX_BOOK_TEXT_BUDGET, MAX_CASCADE_DECLS, MAX_CONTENT_FILE_BYTES,
+    MAX_BOOK_BLOCKS, MAX_BOOK_RUNS, MAX_BOOK_TEXT_BUDGET, MAX_CASCADE_DECLS, MAX_CONTENT_FILE_BYTES,
 };
 
 use super::args::is_vertical;
@@ -291,7 +291,6 @@ pub fn spine_items(
     keep_nav_listings: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<SpineItem>, Vec<TocEntry>), Error> {
-    let max_blocks = MAX_BOOK_BLOCKS;
     items_within(
         book,
         opf,
@@ -299,8 +298,17 @@ pub fn spine_items(
         serials,
         keep_nav_listings,
         warnings,
-        max_blocks,
+        (MAX_BOOK_BLOCKS, MAX_BOOK_RUNS),
     )
+}
+
+/// The refusal of a pass whose blocks hold more than `max_runs` runs.
+fn too_many_runs(max_runs: usize) -> Error {
+    Error::TooLarge {
+        what: format!(
+            "this book has more than {max_runs} runs of styled text and links in its paragraphs"
+        ),
+    }
 }
 
 /// The refusal of a pass of more than `max_blocks` blocks.
@@ -314,8 +322,8 @@ pub(super) fn too_many_blocks(max_blocks: usize) -> Error {
 /// into a second pass, which finds nothing more to unwrap, so its warning is kept from the first.
 pub(super) const UNWRAPPED: &str = ", their own styles lost";
 
-/// [`spine_items`], refusing a pass of more than `max_blocks` blocks (a test sets a small
-/// limit).
+/// [`spine_items`], refusing a pass of more than `max_blocks` blocks, or whose blocks hold more
+/// than `max_runs` runs, counted after each file (a test sets small limits).
 fn items_within(
     book: &mut Book,
     opf: &CalibreOpf,
@@ -323,8 +331,9 @@ fn items_within(
     serials: &mut Serials,
     keep_nav_listings: bool,
     warnings: &mut Vec<String>,
-    max_blocks: usize,
+    (max_blocks, max_runs): (usize, usize),
 ) -> Result<(Vec<SpineItem>, Vec<TocEntry>), Error> {
+    let mut runs = 0usize;
     let budgets = TextBudget::for_book(book.files.len());
     // Percentages are measured against a 480pt page in a vertical book, 384pt otherwise.
     let _page = page_width(if is_vertical(book) {
@@ -445,6 +454,10 @@ fn items_within(
         next_id = shift_ids(&mut got.blocks, first_id);
         if next_id > max_blocks {
             return Err(too_many_blocks(max_blocks));
+        }
+        runs = runs.saturating_add(got.blocks.iter().map(Block::runs).sum());
+        if runs > max_runs {
+            return Err(too_many_runs(max_runs));
         }
         let text = joined_text(&got.blocks);
         // Each block carries its file's writing mode, so a chapter spanning files knows its
@@ -919,7 +932,7 @@ mod tests {
                 &mut serials,
                 keep_nav_listings,
                 &mut Vec::new(),
-                max_blocks,
+                (max_blocks, MAX_BOOK_RUNS),
             )
         };
         // Each pass counts its own blocks: the second is not refused for the first's.
@@ -962,7 +975,7 @@ mod tests {
                 &mut serials,
                 false,
                 &mut Vec::new(),
-                30,
+                (30, MAX_BOOK_RUNS),
             );
             let made = crate::convert::blocks::BLOCKS_MADE.with(std::cell::Cell::get);
             assert!(
@@ -989,7 +1002,7 @@ mod tests {
             &mut serials,
             false,
             &mut Vec::new(),
-            29,
+            (29, MAX_BOOK_RUNS),
         );
         match got {
             Err(Error::TooLarge { what }) => {
@@ -999,6 +1012,68 @@ mod tests {
                 )
             }
             got => panic!("{got:?}"),
+        }
+    }
+
+    /// A pass whose blocks hold more runs than the book's limit is refused at the end of the
+    /// file that passes it; one of as many as the limit is not, on either pass. A table's
+    /// cells count their runs. (The limit is set small here; `spine_items` passes
+    /// `MAX_BOOK_RUNS`.)
+    #[test]
+    fn a_pass_of_too_many_runs_is_refused() {
+        let styled = r#"<p>a <i>b</i> c <b>d</b> <a href="f0.xhtml">e</a></p>"#;
+        let cell = r#"<table><tr><td><p><i>x</i> y <b>z</b></p></td></tr></table>"#;
+        let dir = tempfile::tempdir().unwrap();
+        let runs = |last: &str| {
+            let mut book = book_of_paragraphs(dir.path(), last);
+            let opf = CalibreOpf::new(&book).unwrap();
+            let mut serials = Serials::default();
+            let (items, _) = items_within(
+                &mut book,
+                &opf,
+                &ConvertOptions::default(),
+                &mut serials,
+                false,
+                &mut Vec::new(),
+                (MAX_BOOK_BLOCKS, MAX_BOOK_RUNS),
+            )
+            .unwrap();
+            (items.iter().flat_map(|i| &i.blocks))
+                .map(Block::runs)
+                .sum::<usize>()
+        };
+        let plain = runs(styled);
+        let total = runs(&format!("{styled}{cell}"));
+        assert!(total > plain, "a cell's runs: {plain} then {total}");
+
+        let mut book = book_of_paragraphs(dir.path(), &format!("{styled}{cell}"));
+        let opf = CalibreOpf::new(&book).unwrap();
+        let opts = ConvertOptions::default();
+        let mut pass = |max_runs: usize, keep_nav_listings: bool| {
+            let mut serials = Serials::default();
+            items_within(
+                &mut book,
+                &opf,
+                &opts,
+                &mut serials,
+                keep_nav_listings,
+                &mut Vec::new(),
+                (MAX_BOOK_BLOCKS, max_runs),
+            )
+        };
+        for keep_nav_listings in [false, true] {
+            pass(total, keep_nav_listings).unwrap();
+            match pass(total - 1, keep_nav_listings) {
+                Err(Error::TooLarge { what }) => assert_eq!(
+                    what,
+                    format!(
+                        "this book has more than {} runs of styled text and links in its \
+                         paragraphs",
+                        total - 1
+                    )
+                ),
+                got => panic!("{got:?}"),
+            }
         }
     }
 }

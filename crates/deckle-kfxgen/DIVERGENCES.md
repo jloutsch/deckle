@@ -838,6 +838,12 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   kfxgen leaves that file out ("Spine item N parse failed") and makes the book. Smallest input: 8 files of
   125,000 `<p>x</p>` (refused at the fifth file's second paragraph, in 31 s, release build). The
   nine Gutenberg books make at most 3,450 blocks.
+- A pass whose blocks hold more than 250,000 runs (`deckle_limits::MAX_BOOK_RUNS`: the
+  entries of every `spans`, a table's cells included) is refused at the end of the file that
+  passes it (`Error::TooLarge`, "this book has more than 250000 runs of styled text and links
+  in its paragraphs"); kfxgen makes the book. Each run costs about 3.5 KB while the KFX is
+  written. Smallest input: 251 paragraphs of 1,000 words in `<i>` (250 convert). The nine
+  Gutenberg books hold at most 1,144 runs.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;
   kfxgen copies them without a limit. The port charges the copies to the same budget before
   making them, so `<svg id="(1 MiB)">` with 200 `<image href="a"/>` stops the file

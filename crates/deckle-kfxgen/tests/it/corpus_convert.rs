@@ -76,13 +76,15 @@ fn corpus_matches_kfxgen() {
             _ => 0,
         };
         eprintln!(
-            "{name}: convert {converted:?}, generate {generated:?}, {pictures} pictures, {} \
-             chapters, {} model differences, KFX {kfx:?}, {} warnings",
+            "{name}: convert {converted:?}, generate {generated:?}, {pictures} pictures \
+             ({} bytes), {} chapters, {} runs, {} model differences, KFX {kfx:?}, {} warnings",
+            picture_bytes(&got.model.args),
             got.model
                 .args
                 .get("chapters")
                 .and_then(PyValue::as_list)
                 .map_or(0, <[_]>::len),
+            runs(&got.model.args),
             diffs.len(),
             got.warnings.len()
         );
@@ -104,4 +106,36 @@ fn corpus_matches_kfxgen() {
     if !cfg!(debug_assertions) {
         assert!(total < CORPUS_LIMIT, "all nine took {total:?}");
     }
+}
+
+/// The runs a model's blocks hold: the entries of every `spans` in it, as the converter's run
+/// limit counts them (`deckle_limits::MAX_BOOK_RUNS`).
+fn runs(v: &PyValue) -> usize {
+    match v {
+        PyValue::Dict(pairs) => (pairs.iter())
+            .map(|(k, v)| match (k.as_str(), v) {
+                (Some("spans"), PyValue::List(spans)) => spans.len(),
+                _ => runs(v),
+            })
+            .sum(),
+        PyValue::List(items) | PyValue::Tuple(items) => items.iter().map(runs).sum(),
+        _ => 0,
+    }
+}
+
+/// The bytes of the pictures a model keeps, its cover's too.
+fn picture_bytes(args: &PyValue) -> usize {
+    let images = match args.get("images") {
+        Some(PyValue::Dict(p)) => p
+            .iter()
+            .filter_map(|(_, b)| b.as_bytes())
+            .map(<[u8]>::len)
+            .sum(),
+        _ => 0,
+    };
+    images
+        + args
+            .get("cover_image")
+            .and_then(PyValue::as_bytes)
+            .map_or(0, <[u8]>::len)
 }

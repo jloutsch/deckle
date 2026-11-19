@@ -180,6 +180,13 @@ pub const MAX_BOOK_DOM_NODES: usize = 2_000_000;
 /// most 3,450 blocks (pg98).
 pub const MAX_BOOK_BLOCKS: usize = 500_000;
 
+/// EPUB to KFX: the runs (the styled parts of a paragraph's text: a word in italics, a link, a
+/// note mark) the blocks of one pass hold together, a table's cells included, counted after
+/// each file. Each costs about 3.5 KB at the peak, almost all of it while the KFX is written:
+/// 250,000 words in italics, 1,000 to a paragraph, peaked at 877 MB in 2.8 s (live heap,
+/// release build). The nine Gutenberg books hold at most 1,144 (pg76).
+pub const MAX_BOOK_RUNS: usize = 250_000;
+
 /// EPUB to KFX: one book file read as a document or as XML (a spine document, the OPF, the nav,
 /// the NCX, an XML manifest item), refused before it is parsed. The nine Gutenberg books' largest
 /// is 70 KB (pg23). At the limit a file of one paragraph of text peaked at 302 MB read as XML
