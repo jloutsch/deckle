@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use deckle_kfx::container::{KfxDoc, WriteOptions, read_kfx, write_kfx};
+use deckle_kfx::container::{KfxDoc, WriteOptions, read_kfx, write_kfx_owned};
 use deckle_kfx::fragment::{Fragment, FragmentList};
 use deckle_kfx::ion::{Decimal, Value};
 use deckle_kfx::symtab::SymbolTable;
@@ -429,8 +429,9 @@ fn full_book(args: &PyValue, mut taken: Taken) -> Result<GenerateOutput, Generat
         creator: String::new(),
         package_version: String::new(),
     };
-    let bytes = write_kfx(&doc, &WriteOptions::from_doc(&doc))?;
-    drop(doc);
+    let opts = WriteOptions::from_doc(&doc);
+    // Each fragment goes as it is written: the fragments and the KFX are not both held whole.
+    let bytes = write_kfx_owned(doc, &opts)?;
     let fragments: FragmentList = read_kfx(&bytes)?.fragments;
     Ok(GenerateOutput {
         bytes,

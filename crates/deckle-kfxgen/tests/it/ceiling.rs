@@ -15,6 +15,8 @@ use std::time::Instant;
 
 use deckle_kfxgen::convert::ConvertOptions;
 use deckle_kfxgen::{Failure, Native, epub_to_kfx};
+use image::codecs::jpeg::JpegEncoder;
+use image::{ExtendedColorType, ImageEncoder};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -39,6 +41,16 @@ impl Part {
                 r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>T</title>{head}</head><body>{body}</body></html>"#
             ),
         )
+    }
+
+    /// A manifest item the spine does not list.
+    fn item(href: impl Into<String>, media: &'static str, data: Vec<u8>) -> Part {
+        Part {
+            href: href.into(),
+            media,
+            data,
+            spine: false,
+        }
     }
 
     /// A spine document of the markup `doc`, as given.
@@ -129,6 +141,24 @@ fn pages_of(total: usize, per_file: usize, head: &str, unit: &str) -> Vec<Part> 
         .collect()
 }
 
+/// A JPEG of one white pixel padded with comments to about `len` bytes: kept as it is
+/// (within 1,920 px and 1 MiB), its pixel all it costs to decode.
+fn padded_jpeg(len: usize) -> Vec<u8> {
+    let mut one = Vec::new();
+    JpegEncoder::new(&mut one)
+        .write_image(&[255, 255, 255], 1, 1, ExtendedColorType::Rgb8)
+        .unwrap();
+    let mut out = one[..2].to_vec();
+    while out.len() + one.len() + 8 < len {
+        let n = (len - out.len() - one.len() - 4).min(65_533);
+        out.extend([0xFF, 0xFE]);
+        out.extend(u16::try_from(n + 2).unwrap().to_be_bytes());
+        out.resize(out.len() + n, b'x');
+    }
+    out.extend(&one[2..]);
+    out
+}
+
 /// The generator is handed the model and lets its chapters go once it has read them: 100,000
 /// one-word paragraphs peak under 650 MB (774 MB when the model was held to the end: 595 MB measured).
 #[test]
@@ -140,4 +170,30 @@ fn the_generator_lets_the_chapters_go() {
     let (got, peak) = convert_measured("100,000 one-word paragraphs", &path);
     got.unwrap();
     assert!(peak < 650_000_000, "{} MB", peak / 1_000_000);
+}
+
+/// Pictures are held at most about twice at once: as the KFX's entities and in the KFX as it
+/// is written, not also in the fragments and in a buffer that grows by doubling. 200 pictures
+/// of 1 MB peak under 2.5 times their bytes (3.3 times before: 690 MB for 208 MB).
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn pictures_are_held_about_twice() {
+    let jpeg = padded_jpeg(1_040_000);
+    let imgs: String = (0..200)
+        .map(|i| format!(r#"<p><img src="p{i}.jpg"/></p>"#))
+        .collect();
+    let mut parts = vec![Part::page("f0.xhtml".to_owned(), "", &imgs)];
+    parts.extend((0..200).map(|i| Part::item(format!("p{i}.jpg"), "image/jpeg", jpeg.clone())));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    let (got, peak) = convert_measured("200 pictures of 1 MB", &path);
+    got.unwrap();
+    let held = 200 * jpeg.len() as u64;
+    assert!(
+        peak < held * 5 / 2,
+        "{} MB for {} MB",
+        peak / 1_000_000,
+        held / 1_000_000
+    );
 }
