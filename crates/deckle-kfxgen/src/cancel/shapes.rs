@@ -15,10 +15,13 @@ use zip::{CompressionMethod, ZipWriter};
 use super::with_deadline;
 use crate::book::{self, read_book};
 use crate::convert::{
-    self, CalibreOpf, ConvertOptions, ItemError, Resolver, Serials, TextBudget, Walk, spine_items,
+    self, CalibreOpf, ConvertOptions, ItemError, Resolver, Serials, TextBudget, Walk,
+    inline_blocks_as_spans, spine_items,
 };
 use crate::css::DEFAULT_PROFILE;
-use crate::generate::{GenerateError, generate};
+use crate::generate::chapters::{Chapter, read_chapters};
+use crate::generate::{GenerateError, chapter_content, generate};
+use crate::pyvalue::PyValue;
 
 const DEADLINE: Duration = Duration::from_millis(50);
 const WITHIN: Duration = Duration::from_secs(2);
@@ -271,9 +274,60 @@ fn anchors_240000_in_a_paragraph(deadline: Option<Duration>) -> Outcome {
     )
 }
 
+/// `body`, its stylesheet `css`, through the search for blocks drawn inline alone (it runs
+/// before the walk, which checks too).
+fn search_for_inline_blocks(body: &str, css: &str, deadline: Option<Duration>) -> Outcome {
+    let dir = tempfile::tempdir().unwrap();
+    let book = read_book(&one_page(dir.path(), body, css)).unwrap();
+    let file = &book.files[0];
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let walk = Walk::new(file, &resolver, &mut serials);
+    run(
+        deadline,
+        || inline_blocks_as_spans(&walk).map(drop),
+        |e| matches!(e, ItemError::Error(convert::Error::TimedOut)),
+    )
+}
+
+/// 60,000 paragraphs, each a candidate the search resolves.
+fn paragraphs_60000_searched(deadline: Option<Duration>) -> Outcome {
+    let body = "<p>A short page of text.</p>".repeat(60_000);
+    search_for_inline_blocks(&body, "", deadline)
+}
+
+/// One `<div>` drawn inline round 60,000 spans, each looked through for a block.
+fn an_inline_div_of_60000_spans_searched(deadline: Option<Duration>) -> Outcome {
+    let body = format!("<div>{}</div>", "<span>x</span>".repeat(60_000));
+    search_for_inline_blocks(&body, "div { display: inline }", deadline)
+}
+
 fn rows_20000(deadline: Option<Duration>) -> Outcome {
     let rows = "<tr><td>a</td><td>b</td></tr>".repeat(20_000);
     walk_page(&format!("<table>{rows}</table>"), "", deadline)
+}
+
+/// A table of 20,000 rows through `_table_is_native` alone: the walk's checks before and after
+/// it would stop it first.
+fn rows_20000_searched_for_a_native_table(deadline: Option<Duration>) -> Outcome {
+    let rows = "<tr><td>a</td><td>b</td></tr>".repeat(20_000);
+    let body = format!("<table><tbody>{rows}</tbody></table>");
+    let dir = tempfile::tempdir().unwrap();
+    let book = read_book(&one_page(dir.path(), &body, "")).unwrap();
+    let file = &book.files[0];
+    let table = (file.dom.descendants())
+        .find(|&n| file.dom.tag(n) == "table")
+        .unwrap();
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(file, &resolver, &mut serials);
+    run(
+        deadline,
+        || convert::table_is_native_alone(&mut walk, table),
+        |e| matches!(e, ItemError::Error(convert::Error::TimedOut)),
+    )
 }
 
 /// 250 nested `<div>`s, each with a style of its own, round 5,000 paragraphs: each paragraph's
@@ -302,8 +356,23 @@ fn a_paragraph_of_240000_anchors_stops_in_the_inline_walk() {
 }
 
 #[test]
+fn paragraphs_stop_in_the_search_for_blocks_drawn_inline() {
+    stops(paragraphs_60000_searched);
+}
+
+#[test]
+fn an_inline_div_stops_while_it_is_looked_through() {
+    stops(an_inline_div_of_60000_spans_searched);
+}
+
+#[test]
 fn a_table_of_20000_rows_stops_in_the_walk() {
     stops(rows_20000);
+}
+
+#[test]
+fn a_table_of_20000_rows_stops_while_it_is_checked_for_a_native_one() {
+    stops(rows_20000_searched_for_a_native_table);
 }
 
 #[test]
@@ -507,6 +576,79 @@ fn a_book_of_2000_chapters_stops_in_the_generator() {
     stops(chapters_2000);
 }
 
+/// `v[key]`, `v` a dict holding it.
+fn field<'v>(v: &'v mut PyValue, key: &str) -> &'v mut PyValue {
+    let PyValue::Dict(pairs) = v else {
+        panic!("not a dict")
+    };
+    let (_, value) = (pairs.iter_mut())
+        .find(|(k, _)| k.as_str() == Some(key))
+        .unwrap();
+    value
+}
+
+/// The chapters a book of one page of `body` makes, its one chapter's blocks changed by
+/// `edit`, read as the generator reads them.
+fn chapters_of(body: &str, edit: impl FnOnce(&mut Vec<PyValue>)) -> Vec<Chapter> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = one_page(dir.path(), body, "");
+    let mut args = convert::convert(&path, &ConvertOptions::default())
+        .unwrap()
+        .model
+        .args;
+    let PyValue::List(chapters) = field(&mut args, "chapters") else {
+        panic!("chapters: not a list")
+    };
+    let PyValue::List(blocks) = field(&mut chapters[0], "blocks") else {
+        panic!("blocks: not a list")
+    };
+    edit(blocks);
+    read_chapters(field(&mut args, "chapters")).unwrap()
+}
+
+/// `_build_chapter_content` alone of one chapter of 200,000 blank paragraphs, which emit no
+/// entry: the loop over the chapter's entries after it has none to check.
+fn blank_paragraphs_200000(deadline: Option<Duration>) -> Outcome {
+    let chapters = chapters_of("<p>a</p><p>b</p>", |blocks| {
+        let mut blank = blocks[1].clone();
+        *field(&mut blank, "text") = PyValue::Str(" ".into());
+        *blocks = vec![blank; 200_000];
+    });
+    run(
+        deadline,
+        || chapter_content(&chapters),
+        |e| matches!(e, GenerateError::TimedOut),
+    )
+}
+
+/// `_build_chapter_content` alone of one chapter of one box of 40,000 paragraphs: one block,
+/// so the loop over blocks checks once, and 40,000 entries after it.
+fn a_box_of_40000_paragraphs(deadline: Option<Duration>) -> Outcome {
+    let body = r#"<div style="border: 1px solid black"><p>a</p><p>b</p></div>"#;
+    let chapters = chapters_of(body, |blocks| {
+        let PyValue::List(inner) = field(&mut blocks[0], "blocks") else {
+            panic!("a box's blocks: not a list")
+        };
+        let paragraph = inner[0].clone();
+        *inner = vec![paragraph; 40_000];
+    });
+    run(
+        deadline,
+        || chapter_content(&chapters),
+        |e| matches!(e, GenerateError::TimedOut),
+    )
+}
+
+#[test]
+fn blank_paragraphs_stop_in_the_generator_loop_over_blocks() {
+    stops(blank_paragraphs_200000);
+}
+
+#[test]
+fn a_box_of_many_paragraphs_stops_in_the_generator_loop_over_entries() {
+    stops(a_box_of_40000_paragraphs);
+}
+
 // ---------------------------------------------------------------------------------------
 // Without a deadline
 // ---------------------------------------------------------------------------------------
@@ -517,7 +659,7 @@ fn a_book_of_2000_chapters_stops_in_the_generator() {
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn slow_shapes_without_a_deadline() {
-    let shapes: [(&str, Shape); 13] = [
+    let shapes: [(&str, Shape); 18] = [
         ("30 MB of HTML", html_of_30_mb),
         ("256-attribute tags as HTML", |d| {
             tags_of_256_attributes(false, d)
@@ -535,12 +677,32 @@ fn slow_shapes_without_a_deadline() {
             "240,000 anchors in a paragraph",
             anchors_240000_in_a_paragraph,
         ),
+        (
+            "60,000 paragraphs searched for inline blocks",
+            paragraphs_60000_searched,
+        ),
+        (
+            "an inline div of 60,000 spans searched",
+            an_inline_div_of_60000_spans_searched,
+        ),
         ("20,000 rows", rows_20000),
+        (
+            "20,000 rows checked for a native table",
+            rows_20000_searched_for_a_native_table,
+        ),
         ("deep style chain", deep_style_chain),
         ("500 drawn pictures", drawn_pictures_500),
         ("60 fonts", fonts_60),
         ("2,000 chapters", chapters_2000),
         ("a chapter of 100,000 paragraphs", paragraphs_100000),
+        (
+            "200,000 blank paragraphs, generator alone",
+            blank_paragraphs_200000,
+        ),
+        (
+            "a box of 40,000 paragraphs, generator alone",
+            a_box_of_40000_paragraphs,
+        ),
     ];
     let on_thread = |shape: Shape, d: Option<Duration>| {
         std::thread::Builder::new()

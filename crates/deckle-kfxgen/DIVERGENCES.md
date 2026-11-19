@@ -1197,14 +1197,19 @@ kfxgen runs as long as a book takes. The port stops a conversion once it has run
 where kfxgen would finish it. The deadline belongs to the thread that converts
 (`src/cancel.rs`), and the loops a book controls check it: each file read and styled, each
 64 bytes of a file read as HTML and each pass over it before, the selector matching, each
-element of the block and inline walks, the note and link scans, each picture, each font, and
-each block and piece of text the generator writes. Smallest known input: about 180 PNGs of
+element of the search for blocks drawn inline (`inline_blocks_as_spans`) and of the block and
+inline walks, the note and link scans, each picture, each font, and each block and piece of
+text the generator writes. A deadline set inside another keeps the earlier of the two, and a
+stop seen inside ends the outer run too. Smallest known input: about 180 PNGs of
 1,920 × 1,920 pixels of 1-bit noise with a clear colour, each drawn onto white and written
 whole at the encoder's best level in 1.7 s (release build; worked out from the time of one,
 not run). The nine Gutenberg books convert in 2.7 s together.
 
-No check divides one picture's decode, drawing and encoding (1.6 s for the picture above,
+No check divides one picture's decode, drawing and encoding (1.63 s for the picture above,
 0.25 s for one of 100 megapixels fitted to 1,920 pixels), `roxmltree`'s parse of one XML file
-(0.8 s for a 31 MiB file of 256-attribute tags), or the KFX written and read back at the end
-(0.15 s for 100,000 paragraphs), so a conversion can run that long past its deadline (release
-build).
+(1.0 s for a 31 MiB file of 256-attribute tags, with the tree built from it), the generator's
+work on one block (0.80 s for one paragraph of 30 MB of text), or the KFX written and read
+back at the end (0.43 s for 240,000 paragraphs; 1.2 to 1.5 s for 480,000 in 8 files, a book
+the write then refuses as holding too many values), so a conversion can run that long past
+its deadline. The longest is the picture: a conversion stops at most about 1.7 s after its
+deadline, about 300 s plus 1.7 s in all (release build, measured).

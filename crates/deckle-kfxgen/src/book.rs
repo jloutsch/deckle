@@ -420,4 +420,40 @@ mod tests {
         let file = format!("c.xhtml: {}", css::Error::Cascade(1));
         assert_eq!(what(css::Error::Cascade(1)), file);
     }
+
+    /// The deadline stops the selector matching as its limit does: a file's style error after
+    /// a check saw it pass is the deadline's.
+    #[test]
+    fn matching_stopped_by_the_deadline_is_timed_out() {
+        use std::time::{Duration, Instant};
+        let css: String = (0..50_000)
+            .map(|i| format!("q{i} span {{ color: red }}\n"))
+            .collect();
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><body>{}</body></html>"#,
+            "<p><span>x</span></p>".repeat(2_000)
+        );
+        let mut dom = dom::parse(page.as_bytes()).unwrap();
+        prepare_body(&mut dom);
+        let sheet = css::parse_sheet(&css, Origin::Book, "s.css", 0, &mut |_| None).unwrap();
+        let start = Instant::now();
+        let got = cancel::with_deadline(Duration::from_millis(50), || {
+            cascade(&mut dom, "a.xhtml", vec![sheet], &DEFAULT_PROFILE)
+                .map(drop)
+                .map_err(|e| too_large_in("a.xhtml", e))
+        });
+        assert!(matches!(got, Err(Error::TimedOut)), "{got:?}");
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    /// The same for a style error no file is named in.
+    #[test]
+    fn a_style_error_after_the_deadline_passed_is_timed_out() {
+        let selectors = || css::Error::Selectors(css::TooLarge);
+        assert!(matches!(Error::from(selectors()), Error::TooLarge { .. }));
+        cancel::with_deadline(std::time::Duration::ZERO, || {
+            assert!(cancel::check_now().is_err());
+            assert!(matches!(Error::from(selectors()), Error::TimedOut));
+        });
+    }
 }

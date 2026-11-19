@@ -794,6 +794,26 @@ fn set_align(style: &mut PyValue, align: PyValue) {
     }
 }
 
+/// `_table_is_native` of `table` in `w`'s file, alone: for tests of its own check, which the
+/// walk's other checks would otherwise answer for.
+#[cfg(test)]
+pub(crate) fn table_is_native_alone(
+    w: &mut crate::convert::Walk,
+    table: NodeId,
+) -> Result<bool, ItemError> {
+    let none = HashSet::new();
+    let opts = super::ExtractOptions {
+        native_tables: true,
+        toc_targets: &none,
+        note_ids: &none,
+        link_targets: &none,
+        keep_nav_listings: false,
+        blocks_left: usize::MAX,
+        max_blocks: usize::MAX,
+    };
+    Walker::new(w, &opts).table_is_native(table)
+}
+
 impl Walker<'_, '_, '_, '_> {
     fn counts_of(&mut self, n: NodeId) -> Counts {
         counts(self.dom, &mut self.tables.counts, n)

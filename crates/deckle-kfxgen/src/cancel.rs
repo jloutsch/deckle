@@ -37,6 +37,10 @@ thread_local! {
 
 /// `f`, run with a deadline `d` from now on this thread; the deadline before (or none) is back
 /// when `f` returns or unwinds. A `d` too large for the clock sets none.
+///
+/// Nested, the earlier of the two deadlines holds inside, and a stop either has seen holds on
+/// both sides: a stop seen inside ends the outer run too. Past the outermost call nothing is
+/// kept, so the next conversion on the thread starts clear.
 #[cfg_attr(
     not(test),
     expect(
@@ -48,11 +52,23 @@ pub(crate) fn with_deadline<T>(d: Duration, f: impl FnOnce() -> T) -> T {
     struct Restore(State);
     impl Drop for Restore {
         fn drop(&mut self) {
-            STATE.with(|s| s.set(self.0));
+            STATE.with(|s| {
+                let mut outer = self.0;
+                if outer.deadline.is_some() {
+                    outer.passed |= s.get().passed;
+                }
+                s.set(outer);
+            });
         }
     }
+    let outer = STATE.with(Cell::get);
+    let own = Instant::now().checked_add(d);
     let state = State {
-        deadline: Instant::now().checked_add(d),
+        deadline: match (outer.deadline, own) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        },
+        passed: outer.passed,
         ..NONE
     };
     let _restore = Restore(STATE.with(|s| s.replace(state)));
@@ -127,9 +143,43 @@ mod tests {
     }
 
     #[test]
-    fn the_deadline_before_is_back_after_a_nested_one_and_after_a_panic() {
+    fn a_nested_deadline_keeps_the_earlier_of_the_two() {
+        for inner in [Duration::from_secs(3_600), Duration::MAX] {
+            with_deadline(Duration::ZERO, || {
+                with_deadline(inner, || assert_eq!(check_now(), Err(TimedOut)));
+            });
+        }
         with_deadline(Duration::from_secs(3_600), || {
             with_deadline(Duration::ZERO, || assert_eq!(check_now(), Err(TimedOut)));
+        });
+    }
+
+    #[test]
+    fn a_stop_seen_inside_a_nested_deadline_stays_seen_outside_it() {
+        with_deadline(Duration::from_secs(3_600), || {
+            with_deadline(Duration::ZERO, || assert_eq!(check_now(), Err(TimedOut)));
+            assert!(passed());
+            assert_eq!(check(), Err(TimedOut));
+            assert_eq!(check_now(), Err(TimedOut));
+        });
+        // And one seen outside is seen inside, by a `check` that reads no clock.
+        with_deadline(Duration::ZERO, || {
+            assert_eq!(check_now(), Err(TimedOut));
+            with_deadline(Duration::from_secs(3_600), || {
+                assert!(passed());
+                assert_eq!(check(), Err(TimedOut));
+            });
+        });
+        // Not past the outermost: the next conversion on the thread starts clear.
+        assert!(!passed());
+        assert_eq!(check_now(), Ok(()));
+    }
+
+    #[test]
+    fn the_deadline_before_is_back_after_a_nested_one_and_after_a_panic() {
+        with_deadline(Duration::from_secs(3_600), || {
+            // Passed, but no check saw it.
+            with_deadline(Duration::ZERO, || ());
             assert_eq!(check_now(), Ok(()));
             let unwound = std::panic::catch_unwind(|| {
                 with_deadline(Duration::ZERO, || panic!("stop"));

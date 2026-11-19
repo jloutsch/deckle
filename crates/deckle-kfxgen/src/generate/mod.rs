@@ -76,6 +76,15 @@ pub fn generate(model: &Model) -> Result<GenerateOutput, GenerateError> {
     Ok(out)
 }
 
+/// `_build_chapter_content` of `chapters` alone, with no pictures and no notes: for tests of
+/// its own checks, which `generate`'s other checks would otherwise answer for.
+#[cfg(test)]
+pub(crate) fn chapter_content(chapters: &[chapters::Chapter]) -> Result<(), GenerateError> {
+    let images = images::Images::default();
+    let notes = std::collections::BTreeSet::new();
+    text::build_chapter_content(&mut Generator::new(), chapters, &images, &notes, false).map(drop)
+}
+
 /// kfxgen's `NativeKFXGenerator` state: the fragments built so far and the symbol table their
 /// local symbols are created in.
 pub struct Generator {

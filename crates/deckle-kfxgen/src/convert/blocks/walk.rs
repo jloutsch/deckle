@@ -300,35 +300,8 @@ pub(super) fn walk(
     opts: &ExtractOptions,
     spans: &InlineSpans,
 ) -> Result<Walked, ItemError> {
-    let file = w.file();
-    let dom = &file.dom;
-    let resolver = w.resolver();
-    let body = find_body(dom);
-    let mut walker = Walker {
-        w,
-        dom,
-        resolver,
-        opts,
-        has_targets: opts.has_targets(),
-        blocks: Vec::new(),
-        next_id: 0,
-        pending_ids: Vec::new(),
-        rule_ids: HashSet::new(),
-        listing_ids: HashSet::new(),
-        listed: 0,
-        nav_listing_at: Vec::new(),
-        break_at: None,
-        clear_at: None,
-        bidi: BlockBidi::new(dom),
-        holds_block_tag: vec![Bit::Unknown; dom.node_count()],
-        holds_table: vec![Bit::Unknown; dom.node_count()],
-        shows: vec![Bit::Unknown; dom.node_count()],
-        stack: Vec::new(),
-        noted: Noted::new(dom),
-        lists: Lists::default(),
-        seen: HashMap::new(),
-        tables: Tables::default(),
-    };
+    let body = find_body(&w.file().dom);
+    let mut walker = Walker::new(w, opts);
     walker.walk_body(body, spans)?;
     // Each listing's index counts the space blocks before it, which `_space_between` takes
     // out.
@@ -462,6 +435,7 @@ pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, I
         .collect();
     let mut blocks: HashMap<NodeId, bool> = HashMap::new();
     'candidates: for elem in candidates.into_iter().rev() {
+        crate::cancel::check()?;
         let Some(css) = resolver.resolve(elem)? else {
             continue;
         };
@@ -472,6 +446,7 @@ pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, I
             continue;
         }
         for d in dom.subtree(elem).skip(1) {
+            crate::cancel::check()?;
             resolver.charge(TEXT_UNIT)?;
             // A `<br>` is a line break in the words whatever display it has.
             if dom.is_comment(d) || dom.tag(d) == "br" {
@@ -503,6 +478,37 @@ pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, I
 }
 
 impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
+    /// A walk of `w`'s file that has made nothing yet.
+    pub(super) fn new(w: &'w mut Walk<'a, 's>, opts: &'o ExtractOptions<'o>) -> Self {
+        let dom = &w.file().dom;
+        let resolver = w.resolver();
+        Walker {
+            w,
+            dom,
+            resolver,
+            opts,
+            has_targets: opts.has_targets(),
+            blocks: Vec::new(),
+            next_id: 0,
+            pending_ids: Vec::new(),
+            rule_ids: HashSet::new(),
+            listing_ids: HashSet::new(),
+            listed: 0,
+            nav_listing_at: Vec::new(),
+            break_at: None,
+            clear_at: None,
+            bidi: BlockBidi::new(dom),
+            holds_block_tag: vec![Bit::Unknown; dom.node_count()],
+            holds_table: vec![Bit::Unknown; dom.node_count()],
+            shows: vec![Bit::Unknown; dom.node_count()],
+            stack: Vec::new(),
+            noted: Noted::new(dom),
+            lists: Lists::default(),
+            seen: HashMap::new(),
+            tables: Tables::default(),
+        }
+    }
+
     pub(super) fn too_deep(&self) -> ItemError {
         ItemError::Error(Error::TooLarge {
             what: format!(

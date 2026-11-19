@@ -33,6 +33,8 @@ pub use crate::generate::page_scale::{HORIZONTAL_PT, PageWidth, VERTICAL_PT, pag
 pub use args::book_args;
 pub use assemble::assemble;
 pub use block_style::{StyleError, compute_block_style};
+#[cfg(test)]
+pub(crate) use blocks::table_is_native_alone;
 pub use blocks::{
     BeforeSpacing, Block, BlockId, ExtractOptions, Field, FileBlocks, InlineSpans,
     blocks_before_spacing, extract_blocks, flatten_deep_nesting, inline_blocks_as_spans,
