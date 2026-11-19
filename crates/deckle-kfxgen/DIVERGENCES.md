@@ -384,7 +384,11 @@ declares, or else by uchardet's guess (`base.py` `OEBBook.decode`, `chardet.py`
 Calibre replaces the entities a document's DOCTYPE defines with their text, however much text
 that makes (`parse_html`). A short value referenced many times multiplies: a 100 KB file can
 name 100 MB. The port refuses a file whose entities would make more than 16 MB
-(`deckle_limits::MAX_ENTITY_TEXT`, `dom::Error::EntityText`).
+(`deckle_limits::MAX_ENTITY_TEXT`, `dom::Error::EntityText`). The OPF, the nav, the NCX and an
+XML item, which lxml (and `roxmltree` in the port) parse with their DOCTYPE, are refused the
+same way before they are parsed, an entity naming others counted with theirs
+(`book::Error::TooLarge`, "content.opf: its entities make more than 16 MiB of text"): an OPF of
+900 KB naming an entity of 4,000 bytes 300,000 times peaked at 2.4 GB before.
 
 ## Files too large to read
 
@@ -393,9 +397,11 @@ book (`book::Error::TooLarge`) when one it reads, the OPF included, is larger th
 `deckle_limits::MAX_CONTENT_FILE_BYTES` (16 MiB), holds more than `MAX_DOM_NODES` nodes, or has
 a start tag of more than `MAX_TAG_ATTRIBUTES` (256) attributes in the scan before the XML parse,
 and when the documents it reads hold more than `MAX_BOOK_DOM_NODES` elements and attributes or
-`MAX_BOOK_CONTENT_BYTES` (64 MiB) together; a document's text that comes to more than its
-bytes, decoded from an encoding such as GBK or windows-1252 or expanded from a DTD entity,
-counts the difference against that limit too. The nine Gutenberg books' largest file is 70 KB,
+`MAX_BOOK_CONTENT_BYTES` (64 MiB) together; what a document's tree holds (its text, tails,
+attribute values, comments and processing instructions) past its bytes, decoded from an
+encoding such as GBK or windows-1252 or expanded from a DTD entity, counts the difference
+against that limit too (80 pages of 16 KB growing to 16 MB each in an attribute converted at
+1,350 MB before; they are refused at the fifth, at 89 MB). The nine Gutenberg books' largest file is 70 KB,
 their largest book holds 7,718 elements and attributes and reads 989 KB, and no tag has more than
 7 attributes.
 

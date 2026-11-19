@@ -626,6 +626,25 @@ fn entity_text_at_the_content_limit() {
     converts_under_the_ceiling("entity text at the content limit", &path);
 }
 
+/// 80 pages of 16 KB whose DTD entity grows to 16 MB inside an attribute's value: refused by
+/// the content limit at the fifth (1,350 MB converted before attributes were counted).
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn entity_text_in_attributes_past_the_content_limit() {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p title="{}">x</p></body></html>"#,
+        "word ".repeat(800),
+        "&e;".repeat(3_990)
+    );
+    let parts: Vec<Part> = (0..80)
+        .map(|f| Part::spine_doc(format!("f{f}.xhtml"), page.clone()))
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &parts);
+    is_refused_under_the_ceiling("entity text in attributes past the content limit", &path);
+}
+
 /// The style units of the book `parts` make, as `read_book` counts them.
 fn style_units(parts: &[Part]) -> usize {
     let dir = tempfile::tempdir().unwrap();

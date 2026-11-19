@@ -931,17 +931,14 @@ fn entity_text_in_a_style_or_a_contents_link_is_read() {
     assert_eq!(toc[0].title.len(), 20 * 1_020);
 }
 
-/// Text that grows as it is read counts against the book's content limit with the bytes:
-/// documents of 7 KB, each a DTD entity of 4,000 letters named 998 times in one `<style>`
-/// (4 MB as read), three more than the limit holds, are refused once their text passes it,
-/// before the last is read. Each document holds its `<style>` copy: 40 of 16 MB, all read,
-/// peaked at 1,162 MB.
-#[test]
-fn text_grown_by_entities_counts_against_the_book_content_limit() {
+/// Documents of 7 KB, each a DTD entity of 4,000 letters named 998 times (4 MB as read) where
+/// `place` puts the names, three more than the book's content limit holds: refused once what
+/// their trees hold passes it, before the last is read.
+fn entity_growth_is_refused(where_: &str, place: fn(&str) -> String) {
     let page = format!(
-        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title><style>/* {} */</style></head><body><p>Hi.</p></body></html>"#,
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{}<p>Hi.</p></body></html>"#,
         "a".repeat(4_000),
-        "&e;".repeat(998)
+        place(&"&e;".repeat(998))
     );
     let docs = usize::try_from(deckle_limits::MAX_BOOK_CONTENT_BYTES).unwrap() / 3_992_000 + 3;
     let names: Vec<String> = (0..docs).map(|i| format!("c{i}.xhtml")).collect();
@@ -961,19 +958,118 @@ fn text_grown_by_entities_counts_against_the_book_content_limit() {
     });
     let took = start.elapsed();
     eprintln!(
-        "{docs} documents of entity text: {} MB peak, {took:?}",
+        "{docs} documents of entity text in {where_}: {} MB peak, {took:?}",
         peak >> 20
     );
     match got {
         Err(Error::TooLarge(what)) => {
             assert!(
                 what.starts_with("this book's files are larger than"),
-                "{what}"
+                "{where_}: {what}"
             )
         }
-        other => panic!("{other:?}"),
+        other => panic!("{where_}: {other:?}"),
     }
     let limit = deckle_limits::MAX_BOOK_CONTENT_BYTES;
-    assert!(peak < 2 * limit, "{} MB", peak >> 20);
-    assert!(took < 4 * crate::support::COST_LIMIT, "{took:?}");
+    assert!(peak < 2 * limit, "{where_}: {} MB", peak >> 20);
+    assert!(took < 4 * crate::support::COST_LIMIT, "{where_}: {took:?}");
+}
+
+/// Text that grows as it is read counts against the book's content limit with the bytes, in
+/// text. Each document holds its copy: 40 of 16 MB in a `<style>`, all read, peaked at
+/// 1,162 MB.
+#[test]
+fn text_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("text", |refs| format!("<style>/* {refs} */</style>"));
+}
+
+/// The same in an attribute's value: 80 documents of 16 MB each in a `title` converted at
+/// 1,350 MB before it was counted.
+#[test]
+fn an_attribute_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("an attribute", |refs| format!(r#"<p title="{refs}">x</p>"#));
+}
+
+/// The same in a comment.
+#[test]
+fn a_comment_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("a comment", |refs| format!("<!-- {refs} -->"));
+}
+
+/// The same in a processing instruction.
+#[test]
+fn a_processing_instruction_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("a processing instruction", |refs| format!("<?pi {refs}?>"));
+}
+
+/// An OPF whose entities would make more than `MAX_ENTITY_TEXT` of text is refused before it
+/// is parsed: 100,000 names of an entity of 4,000 bytes (400 MB) peaked at 803 MB, and
+/// 300,000 at 2.4 GB, before refused as repeating more than its bytes.
+#[test]
+fn an_opf_whose_entities_make_too_much_text_is_refused_before_it_is_parsed() {
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        &format!("<dc:description>{}</dc:description>", "&e;".repeat(100_000)),
+    )
+    .replacen(
+        r#"<?xml version="1.0"?>"#,
+        &format!(
+            r#"<?xml version="1.0"?><!DOCTYPE package [<!ENTITY e "{}">]>"#,
+            "word ".repeat(800)
+        ),
+        1,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+    let path = f.path().to_owned();
+    let (got, peak) = deep_peak(move || {
+        let mut zip = EpubReader::open(&path).unwrap();
+        read_package(&mut zip).map(|p| p.opf_path)
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!(
+                "content.opf: its entities make more than {} MiB of text",
+                deckle_limits::MAX_ENTITY_TEXT >> 20
+            )
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert!(peak < 32 << 20, "{} MB", peak >> 20);
+}
+
+/// An entity naming others counts their text: an entity of 10 names of one of 10 names of
+/// one of 400,000 bytes, named 5 times, would make 200 MB.
+#[test]
+fn an_ncx_whose_nested_entities_make_too_much_text_is_refused() {
+    let ncx = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE ncx [<!ENTITY a "{}"><!ENTITY b "{}"><!ENTITY c "{}">]><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>&c;&c;&c;&c;&c;</text></docTitle><navMap><navPoint id="p"><navLabel><text>One</text></navLabel><content src="c.xhtml"/></navPoint></navMap></ncx>"#,
+        "x".repeat(400_000),
+        "&a;".repeat(10),
+        "&b;".repeat(10),
+    );
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replacen("<spine>", r#"<spine toc="ncx">"#, 1);
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("toc.ncx", &ncx)]);
+    let path = f.path().to_owned();
+    let (got, peak) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!(
+                "toc.ncx: its entities make more than {} MiB of text",
+                deckle_limits::MAX_ENTITY_TEXT >> 20
+            )
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert!(peak < 32 << 20, "{} MB", peak >> 20);
 }

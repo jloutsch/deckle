@@ -704,6 +704,19 @@ impl Dom {
         out
     }
 
+    /// The bytes of text the tree holds: every node's text and tail (a comment's or processing
+    /// instruction's content among them) and every attribute's value, detached nodes too.
+    pub fn held_text_len(&self) -> usize {
+        (self.nodes.iter())
+            .map(|e| {
+                (e.attrs.iter()).map(|a| a.value.len()).fold(
+                    e.text.len().saturating_add(e.tail.len()),
+                    usize::saturating_add,
+                )
+            })
+            .fold(0, usize::saturating_add)
+    }
+
     /// The bytes [`Dom::itertext`] of `n` would hold, counted without copying them.
     pub fn itertext_len(&self, n: NodeId) -> usize {
         if self.el(n).comment {

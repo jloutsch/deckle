@@ -5,6 +5,9 @@
 //! (`utils/localization.py`) and hrefs (`ebooks/oeb/base.py`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
 use deckle_kfx::epub_zip::{EpubReader, InspectError, percent_decode};
@@ -31,6 +34,88 @@ pub(crate) fn parse_options<'a>() -> ParsingOptions<'a> {
         nodes_limit: u32::try_from(MAX_DOM_NODES).unwrap_or(u32::MAX),
         ..Default::default()
     }
+}
+
+/// A general entity's name, as `&name;` names it.
+static ENTITY_REF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"&([A-Za-z_:][A-Za-z0-9_.:-]*);").expect("valid pattern"));
+/// An internal general entity's declaration: its name and quoted value.
+static ENTITY_DECL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"<!ENTITY\s+([A-Za-z_:][A-Za-z0-9_.:-]*)\s+(?:"([^"]*)"|'([^']*)')"#)
+        .expect("valid pattern")
+});
+
+/// [`Error::TooLarge`] when the general entities `text`'s DOCTYPE defines would make more than
+/// [`deckle_limits::MAX_ENTITY_TEXT`] of text where `text` names them: `roxmltree` expands each
+/// name in full (an entity naming others, theirs too) before anything counts the tree, so an
+/// OPF of 900 KB naming an entity of 4,000 bytes peaked at 2.4 GB. Checked before every
+/// `roxmltree` parse of a book file with a DOCTYPE (the OPF, the nav, the NCX, XML items).
+pub(crate) fn check_entity_text(file: &str, text: &str) -> Result<(), Error> {
+    if entity_text_len(text, deckle_limits::MAX_ENTITY_TEXT) > deckle_limits::MAX_ENTITY_TEXT {
+        return Err(Error::TooLarge(format!(
+            "{file}: its entities make more than {} MiB of text",
+            deckle_limits::MAX_ENTITY_TEXT >> 20
+        )));
+    }
+    Ok(())
+}
+
+/// The bytes the general entities `text` declares make where it names them, each expanded in
+/// full, counted to just past `limit`.
+fn entity_text_len(text: &str, limit: u64) -> u64 {
+    if !text.contains("<!ENTITY") {
+        return 0;
+    }
+    let mut values: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut subset_end = 0;
+    for c in ENTITY_DECL.captures_iter(text) {
+        let value = c.get(2).or_else(|| c.get(3)).map_or("", |m| m.as_str());
+        values
+            .entry(c.get(1).map_or("", |m| m.as_str()))
+            .or_insert(value);
+        subset_end = c.get(0).map_or(0, |m| m.end());
+    }
+    let mut sizes: BTreeMap<&str, u64> = BTreeMap::new();
+    // The bytes `name` expands to; past `limit` (or nested past 32 levels), `limit + 1`.
+    fn size<'t>(
+        name: &'t str,
+        values: &BTreeMap<&'t str, &'t str>,
+        sizes: &mut BTreeMap<&'t str, u64>,
+        limit: u64,
+        depth: usize,
+    ) -> u64 {
+        if let Some(&n) = sizes.get(name) {
+            return n;
+        }
+        let Some(value) = values.get(name) else {
+            return 0;
+        };
+        if depth > 32 {
+            return limit + 1;
+        }
+        let mut n = value.len() as u64;
+        for c in ENTITY_REF.captures_iter(value) {
+            let inner = size(
+                c.get(1).map_or("", |m| m.as_str()),
+                values,
+                sizes,
+                limit,
+                depth + 1,
+            );
+            n = n.saturating_add(inner).min(limit + 1);
+        }
+        sizes.insert(name, n);
+        n
+    }
+    let mut total: u64 = 0;
+    for c in ENTITY_REF.captures_iter(&text[subset_end..]) {
+        let name = c.get(1).map_or("", |m| m.as_str());
+        total = total.saturating_add(size(name, &values, &mut sizes, limit, 0));
+        if total > limit {
+            break;
+        }
+    }
+    total
 }
 
 /// `text` parsed through `deckle_limits::parse_xml` and handed to `f`. Calibre parses XML with
@@ -336,6 +421,7 @@ impl Opf {
 
     /// Parses the OPF `text` at `file` (`reader.py` `_read_opf`).
     pub(crate) fn parse(text: &str, file: &str) -> Result<Opf, Error> {
+        check_entity_text(file, text)?;
         parse_with(text, |doc| Opf::from_doc(doc, file, text.len())).map_err(|source| {
             Error::Xml {
                 file: file.to_owned(),

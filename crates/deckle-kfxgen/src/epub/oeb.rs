@@ -364,6 +364,7 @@ fn sheet_refs(text: &str) -> (Vec<String>, Vec<String>) {
 /// [`MAX_DOM_NODES`] nodes or a tag of more than `MAX_TAG_ATTRIBUTES` attributes.
 fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result<Option<R>, Error> {
     super::check_size(file, text.len())?;
+    package::check_entity_text(file, text)?;
     match package::parse_with(text, f) {
         Ok(r) => Ok(Some(r)),
         Err(XmlError::Parse(roxmltree::Error::NodesLimitReached)) => Err(Error::TooLarge(format!(
@@ -495,11 +496,13 @@ impl Book<'_> {
         Ok(())
     }
 
-    /// Counts against [`MAX_BOOK_CONTENT_BYTES`] what the text of `dom` came to past the `len`
-    /// bytes it was read from (decoded from GBK or Latin-1, or expanded from a DTD entity): a
-    /// document's copies may reach its text ([`copy_bound`]), so the book's are bounded too.
+    /// Counts against [`MAX_BOOK_CONTENT_BYTES`] what the text `dom` holds (its text, tails,
+    /// attribute values, comments and processing instructions) came to past the `len` bytes it
+    /// was read from (decoded from GBK or Latin-1, or expanded from a DTD entity): the trees are
+    /// held until the book is styled, and a document's copies may reach its text
+    /// ([`copy_bound`]), so the book's are bounded too.
     fn charge_growth(&mut self, dom: &Dom, len: usize) -> Result<(), Error> {
-        self.charge_bytes(dom.itertext_len(dom.root()).saturating_sub(len))
+        self.charge_bytes(dom.held_text_len().saturating_sub(len))
     }
 
     /// The links of the document at `href`, read the first time it is asked for: as a
