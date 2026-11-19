@@ -77,7 +77,7 @@ fn corpus_matches_kfxgen() {
         };
         eprintln!(
             "{name}: convert {converted:?}, generate {generated:?}, {pictures} pictures \
-             ({} bytes), {} chapters, {} runs, {} model differences, KFX {kfx:?}, {} warnings",
+             ({} bytes), {} chapters, {} run units, {} model differences, KFX {kfx:?}, {} warnings",
             picture_bytes(&got.model.args),
             got.model
                 .args
@@ -108,19 +108,50 @@ fn corpus_matches_kfxgen() {
     }
 }
 
-/// The runs a model's blocks hold: the entries of every `spans` in it, as the converter's run
-/// limit counts them (`deckle_limits::MAX_BOOK_RUNS`).
+/// The run units a model's blocks hold, as the converter's run limit counts them
+/// (`deckle_limits::MAX_BOOK_RUNS`): each entry of every `spans`, a note marker
+/// `NOTE_MARKER_RUNS`, and each place its links lead to `LINK_TARGET_RUNS` once.
 fn runs(v: &PyValue) -> usize {
-    match v {
-        PyValue::Dict(pairs) => (pairs.iter())
-            .map(|(k, v)| match (k.as_str(), v) {
-                (Some("spans"), PyValue::List(spans)) => spans.len(),
-                _ => runs(v),
-            })
-            .sum(),
-        PyValue::List(items) | PyValue::Tuple(items) => items.iter().map(runs).sum(),
-        _ => 0,
+    fn walk(v: &PyValue, targets: &mut std::collections::HashSet<String>) -> usize {
+        match v {
+            PyValue::Dict(pairs) => (pairs.iter())
+                .map(|(k, v)| match (k.as_str(), v) {
+                    (Some("spans"), PyValue::List(spans)) => (spans.iter())
+                        .map(|span| {
+                            let flags: &[PyValue] = match span {
+                                PyValue::Tuple(p) => match p.get(2) {
+                                    Some(PyValue::Set(f) | PyValue::List(f)) => f,
+                                    _ => &[],
+                                },
+                                _ => &[],
+                            };
+                            for f in flags {
+                                if let PyValue::Tuple(kv) = f
+                                    && let [k, PyValue::Str(t)] = &kv[..]
+                                    && k.as_str() == Some("link")
+                                {
+                                    targets.insert(t.clone());
+                                }
+                            }
+                            if flags.iter().any(|f| f.as_str() == Some("noteref")) {
+                                deckle_limits::NOTE_MARKER_RUNS
+                            } else {
+                                1
+                            }
+                        })
+                        .sum(),
+                    _ => walk(v, targets),
+                })
+                .sum(),
+            PyValue::List(items) | PyValue::Tuple(items) => {
+                items.iter().map(|v| walk(v, targets)).sum()
+            }
+            _ => 0,
+        }
     }
+    let mut targets = std::collections::HashSet::new();
+    let units = walk(v, &mut targets);
+    units + targets.len() * deckle_limits::LINK_TARGET_RUNS
 }
 
 /// The bytes of the pictures a model keeps, its cover's too.

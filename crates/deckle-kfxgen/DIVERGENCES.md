@@ -857,13 +857,19 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   styles and the nine Gutenberg books 46.
 - A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
   entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when
-  its flags hold `noteref`) is refused at the end of the file that passes it
-  (`Error::TooLarge`, "this book has more styled parts and notes than the built-in converter
-  takes"); kfxgen makes the book. Each run costs about 3.5 KB while the KFX is made, a note
+  its flags hold `noteref`, and each distinct link target in them `LINK_TARGET_RUNS`, 1, once)
+  is refused at the end of the file that passes it (`Error::TooLarge`, "this book has more
+  styled parts and notes than the built-in converter takes"); kfxgen makes the book. Each run
+  costs about 3.5 KB while the KFX is made, a place a link leads to about 2.3 KB more, a note
   marker, whose note becomes a pop-up, about 8.6 KB. A marker whose target is not a footnote
   counts 3 too: the footnotes are found after the pass. Smallest inputs: 251 paragraphs of
-  1,000 words in `<i>` (250 convert); 83,334 note markers each naming a note of its own in a
-  footnote aside (83,333 convert). The nine Gutenberg books hold at most 1,144 runs.
+  1,000 words in `<i>` (250 convert); 62,501 note markers each naming a note of its own in a
+  footnote aside (62,500 convert). The nine Gutenberg books hold at most 1,320 units (pg76).
+  Real books the weights can refuse: a study Bible whose 93,306 cross-reference links are
+  marked `noteref` counts 279,918 units for its markers, and one more for each verse they lead
+  to (up to 31,102), so about 311,000; the same links unmarked count about 155,000 with the
+  verse numbers (62%). An index or concordance of 200,000 links to 50,000 places counts
+  250,000 and is refused at one more.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;
   kfxgen copies them without a limit. The port charges the copies to the same budget before
   making them, so `<svg id="(1 MiB)">` with 200 `<image href="a"/>` stops the file

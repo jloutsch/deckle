@@ -16,8 +16,9 @@ use std::time::Instant;
 use deckle_kfxgen::convert::ConvertOptions;
 use deckle_kfxgen::{Failure, Native, Refusal, epub_to_kfx};
 use deckle_limits::{
-    MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES, MAX_BOOK_DOM_NODES, MAX_BOOK_IMAGE_BYTES,
-    MAX_BOOK_RUNS, MAX_BOOK_STYLES, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES, NOTE_MARKER_RUNS,
+    LINK_TARGET_RUNS, MAX_BOOK_BLOCKS, MAX_BOOK_CONTENT_BYTES, MAX_BOOK_DOM_NODES,
+    MAX_BOOK_IMAGE_BYTES, MAX_BOOK_RUNS, MAX_BOOK_STYLES, MAX_CONTENT_FILE_BYTES, MAX_DOM_NODES,
+    NOTE_MARKER_RUNS,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -299,23 +300,79 @@ fn note_pages(notes: usize, back: bool) -> Vec<Part> {
         .collect()
 }
 
-/// Note markers to the run limit, each counting [`NOTE_MARKER_RUNS`].
+/// `links` links, 100 to a paragraph and 50,000 to a page, each to an anchor of its own beside it
+/// when `own`, or all to the page's first.
+fn link_pages(links: usize, own: bool) -> Vec<Part> {
+    let per_file = 50_000;
+    (0..links.div_ceil(per_file))
+        .map(|f| {
+            let k = per_file.min(links - f * per_file);
+            let mut body = String::new();
+            for i in 0..k {
+                if i % 100 == 0 {
+                    body += "<p>";
+                }
+                if own {
+                    body += &format!(r##"<a href="#t{i}">w</a> <a id="t{i}"/>"##);
+                } else if i == 0 {
+                    body += r##"<a href="#t0">w</a> <a id="t0"/>"##;
+                } else {
+                    body += r##"<a href="#t0">w</a> "##;
+                }
+                if i % 100 == 99 || i == k - 1 {
+                    body += "</p>";
+                }
+            }
+            Part::page(format!("l{f}.xhtml"), "", &body)
+        })
+        .collect()
+}
+
+/// Links each to an anchor of its own, to the run limit: a link and its target each count.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn links_to_anchors_of_their_own_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(
+        &path,
+        &link_pages(MAX_BOOK_RUNS / (1 + LINK_TARGET_RUNS), true),
+    );
+    converts_under_the_ceiling("links to anchors of their own at the run limit", &path);
+}
+
+/// Links all to one anchor a page, to the run limit (5 pages, 5 places).
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn links_to_one_anchor_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(
+        &path,
+        &link_pages(MAX_BOOK_RUNS - 5 * LINK_TARGET_RUNS, false),
+    );
+    converts_under_the_ceiling("links to one anchor at the run limit", &path);
+}
+
+/// Note markers to the run limit, each counting [`NOTE_MARKER_RUNS`] and its note's place
+/// [`LINK_TARGET_RUNS`].
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn note_markers_at_the_run_limit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    write_epub(&path, &note_pages(MAX_BOOK_RUNS / NOTE_MARKER_RUNS, false));
+    let notes = MAX_BOOK_RUNS / (NOTE_MARKER_RUNS + LINK_TARGET_RUNS);
+    write_epub(&path, &note_pages(notes, false));
     converts_under_the_ceiling("note markers at the run limit", &path);
 }
 
-/// Note markers whose notes each link back, a run more, to the run limit.
+/// Note markers whose notes each link back, a run and a place more, to the run limit.
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn note_markers_with_links_back_at_the_run_limit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    let notes = MAX_BOOK_RUNS / (NOTE_MARKER_RUNS + 1);
+    let notes = MAX_BOOK_RUNS / (NOTE_MARKER_RUNS + 1 + 2 * LINK_TARGET_RUNS);
     write_epub(&path, &note_pages(notes, true));
     converts_under_the_ceiling("note markers with links back at the run limit", &path);
 }
@@ -325,7 +382,10 @@ fn note_markers_with_links_back_at_the_run_limit() {
 #[ignore = "a measurement, for a release build"]
 fn italics_and_note_markers_at_the_run_limit() {
     let mut parts = italic_pages(MAX_BOOK_RUNS / 2 / 1_000);
-    parts.extend(note_pages(MAX_BOOK_RUNS / 2 / NOTE_MARKER_RUNS, false));
+    parts.extend(note_pages(
+        MAX_BOOK_RUNS / 2 / (NOTE_MARKER_RUNS + LINK_TARGET_RUNS),
+        false,
+    ));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
     write_epub(&path, &parts);
@@ -809,8 +869,8 @@ fn book_at_every_limit(path: &Path, blocks: usize, runs: usize) {
 
     // A block a picture, a sheet page and a page's aside of notes; the rest paragraphs.
     let paragraphs = blocks - pictures - sheet_pages - FILES;
-    let markers = runs / 2 / NOTE_MARKER_RUNS;
-    let italics = runs - NOTE_MARKER_RUNS * markers;
+    let markers = runs / 2 / (NOTE_MARKER_RUNS + LINK_TARGET_RUNS);
+    let italics = runs - (NOTE_MARKER_RUNS + LINK_TARGET_RUNS) * markers;
     // A paragraph is 1 node, a marker 3, its note 2, a word in italics 1, an anchor 2.
     let used = paragraphs + 5 * markers + italics + 3 * pictures + 10 * sheet_pages;
     let anchors = (nodes_to_fill() - used) / 2;

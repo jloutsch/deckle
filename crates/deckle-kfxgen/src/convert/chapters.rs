@@ -20,7 +20,8 @@
 use std::collections::{HashMap, HashSet};
 
 use deckle_limits::{
-    MAX_BOOK_BLOCKS, MAX_BOOK_RUNS, MAX_BOOK_TEXT_BUDGET, MAX_CASCADE_DECLS, MAX_CONTENT_FILE_BYTES,
+    LINK_TARGET_RUNS, MAX_BOOK_BLOCKS, MAX_BOOK_RUNS, MAX_BOOK_TEXT_BUDGET, MAX_CASCADE_DECLS,
+    MAX_CONTENT_FILE_BYTES,
 };
 
 use super::args::is_vertical;
@@ -333,6 +334,8 @@ fn items_within(
     (max_blocks, max_runs): (usize, usize),
 ) -> Result<(Vec<SpineItem>, Vec<TocEntry>), Error> {
     let mut runs = 0usize;
+    // The places the pass's links lead to, each counted once as run units.
+    let mut link_targets_held: HashSet<String> = HashSet::new();
     // Native table cells, each counted as a block.
     let mut cells = 0usize;
     let budgets = TextBudget::for_book(book.files.len());
@@ -457,8 +460,11 @@ fn items_within(
         if next_id.saturating_add(cells) > max_blocks {
             return Err(too_many_blocks(max_blocks));
         }
-        runs = runs.saturating_add(got.blocks.iter().map(Block::run_units).sum());
-        if runs > max_runs {
+        for b in &got.blocks {
+            runs = runs.saturating_add(b.run_units(&mut link_targets_held));
+        }
+        let units = runs.saturating_add(link_targets_held.len().saturating_mul(LINK_TARGET_RUNS));
+        if units > max_runs {
             return Err(too_many_runs());
         }
         let text = joined_text(&got.blocks);
@@ -1069,9 +1075,11 @@ mod tests {
             (MAX_BOOK_BLOCKS, MAX_BOOK_RUNS),
         )
         .unwrap();
-        (items.iter().flat_map(|i| &i.blocks))
-            .map(Block::run_units)
-            .sum()
+        let mut targets = HashSet::new();
+        let runs: usize = (items.iter().flat_map(|i| &i.blocks))
+            .map(|b| b.run_units(&mut targets))
+            .sum();
+        runs + targets.len() * LINK_TARGET_RUNS
     }
 
     /// A note marker counts as 3 runs, the same link without `epub:type="noteref"` as 1.
@@ -1086,6 +1094,21 @@ mod tests {
         let marker = run_units_of(dir.path(), &page(r#"epub:type="noteref""#));
         let link = run_units_of(dir.path(), &page(""));
         assert_eq!(marker, link + 2);
+    }
+
+    /// Each place links lead to counts once: two links to one id count a unit less than two
+    /// links to two.
+    #[test]
+    fn a_link_target_counts_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = |second: &str| {
+            format!(
+                r##"<p><a href="#a">1</a> <a href="#{second}">2</a></p><p id="a">A</p><p id="b">B</p>"##
+            )
+        };
+        let one = run_units_of(dir.path(), &page("a"));
+        let two = run_units_of(dir.path(), &page("b"));
+        assert_eq!(two, one + LINK_TARGET_RUNS);
     }
 
     /// A pass whose blocks hold more runs than the book's limit is refused at the end of the

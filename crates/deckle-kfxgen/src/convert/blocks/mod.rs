@@ -112,46 +112,71 @@ impl Block {
 
     /// The blocks a box holds, under `blocks`.
     /// The run units the block holds: each entry of its `spans`, and of every `spans` below it
-    /// (a box's blocks, a table's cells), counts 1, or [`deckle_limits::NOTE_MARKER_RUNS`] when it is a note
-    /// marker (its flags hold `noteref`), whose note the generator makes a pop-up of its own.
-    pub(in crate::convert) fn run_units(&self) -> usize {
-        fn units(spans: &[PyValue]) -> usize {
-            (spans.iter())
-                .map(|span| match span {
-                    PyValue::Tuple(parts) if parts.get(2).is_some_and(is_note_marker) => {
-                        deckle_limits::NOTE_MARKER_RUNS
-                    }
-                    _ => 1,
-                })
-                .sum()
-        }
-        fn is_note_marker(flags: &PyValue) -> bool {
-            match flags {
-                PyValue::Set(f) | PyValue::List(f) | PyValue::Tuple(f) => f
-                    .iter()
-                    .any(|f| f.as_str() == Some(super::inline_style::NOTEREF_FLAG)),
-                _ => false,
+    /// (a box's blocks, a table's cells), counts 1, or [`deckle_limits::NOTE_MARKER_RUNS`]
+    /// when it is a note marker (its flags hold `noteref`), whose note the generator makes a
+    /// pop-up of its own. The targets of its links go in `targets`, which the pass counts
+    /// [`deckle_limits::LINK_TARGET_RUNS`] each, once.
+    pub(in crate::convert) fn run_units(&self, targets: &mut HashSet<String>) -> usize {
+        let mut units = 0;
+        self.each_span(&mut |flags| {
+            let flags: &[PyValue] = match flags {
+                Some(PyValue::Set(f) | PyValue::List(f) | PyValue::Tuple(f)) => f,
+                _ => &[],
+            };
+            let marker =
+                (flags.iter()).any(|f| f.as_str() == Some(super::inline_style::NOTEREF_FLAG));
+            units += if marker {
+                deckle_limits::NOTE_MARKER_RUNS
+            } else {
+                1
+            };
+            for f in flags {
+                if let PyValue::Tuple(kv) = f
+                    && let [k, PyValue::Str(target)] = &kv[..]
+                    && k.as_str() == Some(super::inline_style::LINK_FLAG)
+                    && !targets.contains(target)
+                {
+                    targets.insert(target.clone());
+                }
+            }
+        });
+        units
+    }
+
+    /// Calls `f` with the flags of each entry of the block's `spans`, and of every `spans`
+    /// below it.
+    fn each_span(&self, f: &mut impl FnMut(Option<&PyValue>)) {
+        fn spans(list: &[PyValue], f: &mut impl FnMut(Option<&PyValue>)) {
+            for span in list {
+                match span {
+                    PyValue::Tuple(parts) => f(parts.get(2)),
+                    _ => f(None),
+                }
             }
         }
-        fn spans_in(v: &PyValue) -> usize {
+        fn spans_in(v: &PyValue, f: &mut impl FnMut(Option<&PyValue>)) {
             match v {
-                PyValue::Dict(pairs) => (pairs.iter())
-                    .map(|(k, v)| match (k.as_str(), v) {
-                        (Some("spans"), PyValue::List(spans)) => units(spans),
-                        _ => spans_in(v),
-                    })
-                    .sum(),
-                PyValue::List(items) | PyValue::Tuple(items) => items.iter().map(spans_in).sum(),
-                _ => 0,
+                PyValue::Dict(pairs) => {
+                    for (k, v) in pairs {
+                        match (k.as_str(), v) {
+                            (Some("spans"), PyValue::List(list)) => spans(list, f),
+                            _ => spans_in(v, f),
+                        }
+                    }
+                }
+                PyValue::List(items) | PyValue::Tuple(items) => {
+                    items.iter().for_each(|v| spans_in(v, f));
+                }
+                _ => {}
             }
         }
-        (self.fields.iter())
-            .map(|(k, v)| match v {
-                Field::Py(PyValue::List(spans)) if *k == "spans" => units(spans),
-                Field::Py(v) => spans_in(v),
-                Field::Blocks(blocks) => blocks.iter().map(Block::run_units).sum(),
-            })
-            .sum()
+        for (k, v) in &self.fields {
+            match v {
+                Field::Py(PyValue::List(list)) if *k == "spans" => spans(list, f),
+                Field::Py(v) => spans_in(v, f),
+                Field::Blocks(blocks) => blocks.iter().for_each(|b| b.each_span(f)),
+            }
+        }
     }
 
     /// The cells of the native tables the block holds, each made like a block by the

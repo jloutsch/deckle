@@ -1048,14 +1048,15 @@ fn book_of_note_markers(path: &Path, notes: usize) {
     book_of(path, &files, &[]);
 }
 
-/// Note markers count `NOTE_MARKER_RUNS` each: as many as the run limit holds convert, one
-/// more is refused. Release build, as above, with
+/// Note markers count `NOTE_MARKER_RUNS` each and their notes' places `LINK_TARGET_RUNS`: as
+/// many as the run limit holds convert, one more is refused. Release build, as above, with
 /// `convert_book::note_markers_past_the_book_limit_are_refused`.
 #[test]
 #[ignore = "the run limit: seconds in a release build, longer in a debug one"]
 fn note_markers_past_the_book_limit_are_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let notes = deckle_limits::MAX_BOOK_RUNS / deckle_limits::NOTE_MARKER_RUNS;
+    let notes = deckle_limits::MAX_BOOK_RUNS
+        / (deckle_limits::NOTE_MARKER_RUNS + deckle_limits::LINK_TARGET_RUNS);
     let path = dir.path().join("at.epub");
     book_of_note_markers(&path, notes);
     convert(&path, &ConvertOptions::default()).unwrap();

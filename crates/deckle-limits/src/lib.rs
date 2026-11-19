@@ -197,18 +197,25 @@ pub const MAX_BOOK_BLOCKS: usize = 150_000;
 
 /// EPUB to KFX: the run units the blocks of one pass hold together, a table's cells included,
 /// counted after each file: a run (a styled part of a paragraph's text: a word in italics, a
-/// link) counts 1, a note marker [`NOTE_MARKER_RUNS`]. A run costs about 3.5 KB at the peak and
-/// a note marker, whose note is a pop-up of its own, about 8.6 KB, almost all of it while the
-/// KFX is made. Through `epub_to_kfx` at the limit: 250,000 words in italics, 1,000 to a
-/// paragraph, peaked at 877 MB in 2.7 s; 83,333 note markers at 798 MB in 2.7 s; 62,500 note
-/// markers whose notes each link back at 970 MB in 3.3 s; half words in italics and half note
-/// markers at 915 MB in 2.7 s (live heap, release build). Counting every run alike, 122,500
-/// note markers each with a link back peaked at 1.57 GB. The nine Gutenberg books hold at most 1,144
-/// runs (pg76).
+/// link) counts 1, a note marker [`NOTE_MARKER_RUNS`], and each place the links lead to
+/// [`LINK_TARGET_RUNS`] once. A run costs about 3.5 KB at the peak, a place a link leads to
+/// about 2.3 KB more (an anchor and a position), and a note marker, whose note is a pop-up of
+/// its own, about 8.6 KB, almost all of it while the KFX is made. Through `epub_to_kfx` at the
+/// limit (live heap, release build): 250,000 words in italics, 1,000 to a paragraph, peaked at
+/// 877 MB in 3.4 s; 249,995 links to one anchor a page at 908 MB in 6.7 s; 125,000 links each
+/// to an anchor of its own at 738 MB in 3.9 s (1,477 MB for 250,000 counted as runs alone);
+/// 62,500 note markers at 684 MB in 3.2 s; 41,666 markers whose notes each link back at 676 MB;
+/// half words in italics and half note markers at 784 MB. Counting every run alike, 122,500 note
+/// markers each with a link back peaked at 1.57 GB. The nine Gutenberg books hold at most 1,320
+/// units (pg76).
 pub const MAX_BOOK_RUNS: usize = 250_000;
 
 /// EPUB to KFX: the units of [`MAX_BOOK_RUNS`] a note marker (a link marked `noteref`) counts.
 pub const NOTE_MARKER_RUNS: usize = 3;
+
+/// EPUB to KFX: the units of [`MAX_BOOK_RUNS`] each place a book's links lead to counts, once
+/// however many links lead there: the generator makes an anchor and a position of each.
+pub const LINK_TARGET_RUNS: usize = 1;
 
 /// EPUB to KFX: the distinct styles the generator makes of a book's paragraphs, runs, tables
 /// and boxes (one `$157` each), refused while it makes them, before each paragraph. A run of a
