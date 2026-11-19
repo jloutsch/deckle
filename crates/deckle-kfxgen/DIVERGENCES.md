@@ -1172,9 +1172,14 @@ differ from it here:
 - The warnings are bounded where kfxgen logs every one in full: a title, file name or link
   from the book is cut at 200 characters (`MAX_WARNING_CHARS`), ending "…", and past 999
   warnings the 1,000th line (`MAX_WARNINGS`) only counts the rest ("and N more warnings").
-  Smallest input: a contents entry with a title of 201 characters naming a file kfxgen raises
-  on. Without the bounds a 20 MB NCX of such entries gave 70 MB of warnings
-  (`warnings_are_bounded_in_number_and_length`, `tests/it/convert_book.rs`).
+  Smallest input: a contents entry with a title of 201 characters naming a manifest document
+  left out of the spine (Calibre not run on it). Without the bounds a 20 MB NCX of such
+  entries gave 20 MB of warnings (`warnings_are_bounded_in_number_and_length`,
+  `tests/it/convert_book.rs`), 70 MB when the titles are combining marks, which `{:?}` writes
+  escaped. The 200 characters are counted before that escaping, so a kept line can reach about
+  1.8 KB. When the first pass of chapters gives more than 999 warnings and a second pass runs,
+  the first pass's warnings for unwrapped files past the cap are lost with its count, not
+  carried on.
 - kfxgen has logged its warnings by the time it raises. `convert_into` keeps those said
   before an error in the caller's list, but for the pictures' warnings when the pictures
   themselves are refused; `convert` drops them all with the error.

@@ -359,6 +359,123 @@ fn warnings_are_bounded_in_number_and_length() {
     );
 }
 
+/// A name of 300 characters: `c` repeated, then `.ext`.
+fn long_name(c: char, ext: &str) -> String {
+    format!("{}.{ext}", c.to_string().repeat(300 - 1 - ext.len()))
+}
+
+/// The `i`th picture of [`book_of_long_names`].
+fn long_picture(i: usize) -> String {
+    format!("{i:04}{}", &long_name('p', "png")[4..])
+}
+
+/// `name` as a warning shows it: its first 200 characters and "…".
+fn cut_name(name: &str) -> String {
+    format!("{}…", &name[..MAX_WARNING_CHARS])
+}
+
+/// A book whose names are all 300 characters long ([`long_name`]): a page `a…` showing
+/// `pictures` unreadable pictures ([`long_picture`]; bytes neither JPEG, PNG nor GIF) by
+/// `<img>` (Calibre drops a picture no page uses), a stylesheet `s…` listed in the spine, a page
+/// `f…` kfxgen raises on, and a contents entry naming an id `m…` the first page lacks.
+fn book_of_long_names(path: &Path, pictures: usize) {
+    let (page, sheet, failing) = (
+        long_name('a', "xhtml"),
+        long_name('s', "css"),
+        long_name('f', "xhtml"),
+    );
+    let fragment = "m".repeat(300);
+    let pics: Vec<String> = (0..pictures).map(long_picture).collect();
+    let imgs: String = pics
+        .iter()
+        .map(|p| format!(r#"<img src="{p}"/>"#))
+        .collect();
+    let mut items = format!(
+        r#"<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="a" href="{page}" media-type="application/xhtml+xml"/><item id="s" href="{sheet}" media-type="text/css"/><item id="f" href="{failing}" media-type="application/xhtml+xml"/>"#
+    );
+    for (i, p) in pics.iter().enumerate() {
+        items += &format!(r#"<item id="p{i}" href="{p}" media-type="image/png"/>"#);
+    }
+    let opf = format!(
+        r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine toc="ncx"><itemref idref="a"/><itemref idref="s"/><itemref idref="f"/></spine></package>"#
+    );
+    let ncx = format!(
+        r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="x"/></head><docTitle><text>T</text></docTitle><navMap><navPoint id="p0" playOrder="0"><navLabel><text>One</text></navLabel><content src="{page}#{fragment}"/></navPoint></navMap></ncx>"#
+    );
+    let xhtml = |head: &str, body: &str| {
+        format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title>{head}</head><body>{body}</body></html>"#
+        )
+    };
+    let a = xhtml("", &format!("<p>Text.</p>{imgs}"));
+    let f = xhtml(
+        "<style>.a { text-align: 5px }</style>",
+        r#"<p class="a">x</p>"#,
+    );
+    let mut entries: Vec<(&str, &[u8], u64)> = vec![
+        ("mimetype", b"application/epub+zip", 20),
+        ("META-INF/container.xml", CONTAINER, CONTAINER.len() as u64),
+        ("content.opf", opf.as_bytes(), opf.len() as u64),
+        ("toc.ncx", ncx.as_bytes(), ncx.len() as u64),
+        (&page, a.as_bytes(), a.len() as u64),
+        (&sheet, b"p {}", 4),
+        (&failing, f.as_bytes(), f.len() as u64),
+    ];
+    for p in &pics {
+        entries.push((p, b"not a picture", 13));
+    }
+    std::fs::write(path, fixtures::stored_zip(&entries)).unwrap();
+}
+
+/// Every kind of warning that names the book's files cuts the name at `MAX_WARNING_CHARS`:
+/// a stylesheet in the spine, unreadable pictures, a page kfxgen raises on, an entry naming a
+/// missing id. Past `MAX_WARNINGS` the pictures' own count is carried into the book's: 1,100
+/// pictures and the three others give 998 picture lines kept and 104 counted.
+#[test]
+fn warnings_of_every_kind_are_cut_and_counted() {
+    let picture = |i: usize| {
+        format!(
+            "  Skipping image {:?}: unsupported format (magic bytes 6e6f7420); only JPEG and \
+             PNG are emitted as KFX resources",
+            cut_name(&long_picture(i))
+        )
+    };
+    let sheet = format!(
+        "  Spine item {:?} is not a document: left out",
+        cut_name(&long_name('s', "css"))
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("few.epub");
+    book_of_long_names(&path, 2);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    let want = [
+        sheet.clone(),
+        picture(0),
+        picture(1),
+        format!(
+            "  Spine item 2 parse failed ({}): AttributeError: compute_block_style: a \
+             text-align Calibre reads as a number has no strip()",
+            cut_name(&long_name('f', "xhtml"))
+        ),
+        format!(
+            "  TOC anchor #{} not found in {}; snapping to block 0",
+            cut_name(&"m".repeat(300)),
+            cut_name(&long_name('a', "xhtml"))
+        ),
+    ];
+    assert_eq!(got.warnings, want);
+
+    let path = dir.path().join("many.epub");
+    book_of_long_names(&path, 1_100);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    assert_eq!(got.warnings.len(), MAX_WARNINGS);
+    assert_eq!(got.warnings[0], sheet);
+    for (i, w) in got.warnings[1..MAX_WARNINGS - 1].iter().enumerate() {
+        assert_eq!(w, &picture(i));
+    }
+    assert_eq!(got.warnings[MAX_WARNINGS - 1], "  and 104 more warnings");
+}
+
 /// An EPUB 2 book at `path` of the pages `files` (name, `<body>` content) in that spine
 /// order, with an NCX of `points` (label, src).
 pub(crate) fn book_of_pages(path: &Path, files: &[(&str, &str)], points: &[(&str, &str)]) {

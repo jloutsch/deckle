@@ -92,7 +92,9 @@ pub fn convert(path: &Path, opts: &ConvertOptions) -> Result<Converted, Error> {
 }
 
 /// [`convert`], its warnings put in `warnings`, those said before an error too. They are
-/// bounded as [`warn`] bounds them, counting those already in `warnings`.
+/// bounded as [`warn`] bounds them, counting those already in `warnings`. The caller passes a
+/// list of fewer than [`MAX_WARNINGS`] lines (normally empty); of a longer one, the lines past
+/// its first 999 are dropped, and the last line counts only the warnings added here.
 pub fn convert_into(
     path: &Path,
     opts: &ConvertOptions,

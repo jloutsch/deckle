@@ -203,12 +203,13 @@ pub const MAX_TAG_ATTRIBUTES: usize = 256;
 
 /// EPUB to KFX: the warnings kept for one book, the last of them saying how many more there
 /// were. Not a refusal: past it the book converts and only the count grows. A 20 MB NCX of
-/// contents entries naming no shown file gave 70 MB of warnings before it; real books give a
-/// handful.
+/// contents entries naming no shown file gave 20 MB of warnings before it (70 MB when the
+/// titles are combining marks, which a warning writes escaped); real books give a handful.
 pub const MAX_WARNINGS: usize = 1_000;
 /// EPUB to KFX: the characters of a title, name or link copied from the book into a warning;
-/// a longer one is cut there and ends "…". Together with [`MAX_WARNINGS`] it bounds what the
-/// warnings hold.
+/// a longer one is cut there and ends "…". They are counted before a title is escaped, which
+/// writes a character as up to 10 (`\u{10ffff}`), so a line can reach about 1.8 KB (2 KB at
+/// most). Together with [`MAX_WARNINGS`] it bounds what the warnings hold: about 2 MB.
 pub const MAX_WARNING_CHARS: usize = 200;
 
 /// Largest reservation made from a size a file declares (rule 1 of the size-limits design):
