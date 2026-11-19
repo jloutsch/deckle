@@ -304,15 +304,21 @@ fn as_dims(size: Option<(i64, i64)>) -> Dims {
     size.map_or((None, None), |(w, h)| (Some(w as f64), Some(h as f64)))
 }
 
-/// The cover's and the body's resources, in kfxgen's order (:4679–4849).
-pub(crate) fn build_resources(g: &mut Generator, args: &PyValue) -> Result<Images, GenerateError> {
+/// The cover's and the body's resources, in kfxgen's order (:4679–4849), of the model's
+/// `images` and `cover_image` arguments.
+pub(crate) fn build_resources(
+    g: &mut Generator,
+    args: &PyValue,
+    pictures: Option<&PyValue>,
+    cover: Option<&PyValue>,
+) -> Result<Images, GenerateError> {
     let mut images = Images {
         resolved_refs: args
             .get("resolved_image_refs")
             .is_some_and(PyValue::is_truthy),
         ..Images::default()
     };
-    let cover_image = match args.get("cover_image") {
+    let cover_image = match cover {
         None | Some(PyValue::None) => None,
         Some(PyValue::Bytes(b)) => Some(&b[..]).filter(|b| !b.is_empty()),
         Some(_) => return Err(model_err("args.cover_image: bytes or None")),
@@ -331,7 +337,7 @@ pub(crate) fn build_resources(g: &mut Generator, args: &PyValue) -> Result<Image
     }
 
     let mut cover_hrefs = Vec::new();
-    let mut entries: Vec<(&str, &[u8])> = match args.get("images") {
+    let mut entries: Vec<(&str, &[u8])> = match pictures {
         None | Some(PyValue::None) => Vec::new(),
         Some(PyValue::Dict(pairs)) => pairs
             .iter()

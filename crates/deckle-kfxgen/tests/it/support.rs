@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicI64;
+use std::sync::atomic::Ordering::Relaxed;
 
 use deckle_kfx::epub_zip::{EpubReader, percent_decode};
 use deckle_kfx::fixtures;
@@ -26,7 +28,16 @@ thread_local! {
     static PEAK: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
 }
 
+/// The bytes every thread holds together, and the most they have been since
+/// [`process_peak_by`] last set it: a conversion on a thread of its own is counted too.
+static ALL_LIVE: AtomicI64 = AtomicI64::new(0);
+static ALL_PEAK: AtomicI64 = AtomicI64::new(0);
+
 fn count(bytes: usize) {
+    let now = ALL_LIVE.fetch_add(bytes as i64, Relaxed) + bytes as i64;
+    if now > ALL_PEAK.load(Relaxed) {
+        ALL_PEAK.fetch_max(now, Relaxed);
+    }
     // `try_with`: a thread being torn down has no counter left; its bytes are not counted.
     let _ = ALLOCATED.try_with(|c| c.set(c.get().saturating_add(bytes as u64)));
     let _ = LIVE.try_with(|live| {
@@ -36,11 +47,12 @@ fn count(bytes: usize) {
 }
 
 fn uncount(bytes: usize) {
+    ALL_LIVE.fetch_sub(bytes as i64, Relaxed);
     let _ = LIVE.try_with(|live| live.set(live.get().saturating_sub(bytes as i64)));
 }
 
 // SAFETY: every call goes straight to `System` with the same arguments; counting touches only
-// thread-local `Cell`s, which do not allocate.
+// thread-local `Cell`s and two atomics, which do not allocate.
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         count(layout.size());
@@ -86,6 +98,18 @@ pub fn peak_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
     PEAK.with(|p| p.set(before));
     let got = f();
     let peak = PEAK.with(std::cell::Cell::get);
+    (got, u64::try_from(peak - before).unwrap_or(0))
+}
+
+/// `f()`, and the most bytes all the process's threads held at once while it ran, above what
+/// they held before: live heap bytes (allocated less freed), not resident memory. Other tests
+/// running at the same time are counted too, so a test that bounds this runs alone
+/// (`--test-threads=1`).
+pub fn process_peak_by<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    let before = ALL_LIVE.load(Relaxed);
+    ALL_PEAK.store(before, Relaxed);
+    let got = f();
+    let peak = ALL_PEAK.load(Relaxed);
     (got, u64::try_from(peak - before).unwrap_or(0))
 }
 

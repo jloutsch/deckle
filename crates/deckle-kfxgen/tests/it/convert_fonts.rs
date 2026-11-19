@@ -865,7 +865,7 @@ fn a_large_compressed_table_unpacks_as_stored_raw() {
 }
 
 /// A TrueType font of `len` bytes: the tables `_check_sfnt` asks for, then zeros.
-fn ttf_of(len: usize) -> Vec<u8> {
+pub(crate) fn ttf_of(len: usize) -> Vec<u8> {
     sfnt(&[], len - sfnt(&[], 0).len())
 }
 

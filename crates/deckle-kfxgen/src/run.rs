@@ -11,7 +11,7 @@ use std::time::Duration;
 use deckle_limits::{MAX_CONVERT_SECONDS, MAX_WARNING_CHARS, XmlError};
 
 use crate::convert::{self, ConvertOptions, cut, warn_all};
-use crate::generate::{GenerateError, generate};
+use crate::generate::{GenerateError, generate_owned};
 use crate::{book, cancel};
 
 /// The conversion thread's stack: a debug build's reader recurses about 10 KB a level of a
@@ -75,8 +75,9 @@ pub struct Failure {
     pub warnings: Vec<String>,
 }
 
-/// The EPUB at `epub` as a KFX: [`convert::convert_into`] then [`generate`], with `opts` as
-/// given but `disable_approximate_pages`, always on (the app adds pages later).
+/// The EPUB at `epub` as a KFX: [`convert::convert_into`] then
+/// [`generate`](crate::generate::generate), with `opts` as given but
+/// `disable_approximate_pages`, always on (the app adds pages later).
 ///
 /// The work runs on a new thread, its stack [`STACK`] bytes, which this call waits for: within
 /// [`MAX_CONVERT_SECONDS`] it stops at its next check with [`Refusal::TimedOut`] (a check can
@@ -122,9 +123,7 @@ fn run(epub: &Path, opts: &ConvertOptions) -> Result<Native, Failure> {
             });
         }
     };
-    let out = generate(&model);
-    drop(model);
-    match out {
+    match generate_owned(model) {
         Ok(out) => {
             warn_all(&mut warnings, out.warnings);
             Ok(Native {
@@ -223,6 +222,7 @@ impl From<GenerateError> for Refusal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::generate::generate;
 
     /// A book [`epub_to_kfx`] panics on, in tests, with a message of 300 characters.
     pub(super) const PANICS: &str = "deckle-kfxgen-panics-on-this.epub";

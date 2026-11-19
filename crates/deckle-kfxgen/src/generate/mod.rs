@@ -80,6 +80,14 @@ pub fn generate(model: &Model) -> Result<GenerateOutput, GenerateError> {
     Ok(out)
 }
 
+/// [`generate`], `model` handed over: its chapters, pictures and fonts are let go once the
+/// generator has read them, so the book is not held twice at the peak. The same KFX.
+pub(crate) fn generate_owned(model: Model) -> Result<GenerateOutput, GenerateError> {
+    let out = skeleton::generate_full_book_owned(model.args)?;
+    crate::cancel::check_now()?;
+    Ok(out)
+}
+
 /// `_build_chapter_content` of `chapters` alone, with no pictures and no notes: for tests of
 /// its own checks, which `generate`'s other checks would otherwise answer for.
 #[cfg(test)]

@@ -75,7 +75,48 @@ fn required_str<'a>(args: &'a PyValue, key: &str) -> Result<&'a str, GenerateErr
     str_arg(args, key, None)?.ok_or_else(|| model_err(format!("args.{key}: a string")))
 }
 
+/// The arguments that hold the book's text, pictures and fonts, taken out of the model so
+/// that the generator lets each go once it has read it: they are copied into the fragments,
+/// and holding them to the end held the book twice.
+#[derive(Default)]
+pub(crate) struct Taken {
+    chapters: Option<PyValue>,
+    images: Option<PyValue>,
+    cover_image: Option<PyValue>,
+    font_table: Option<PyValue>,
+}
+
+impl Taken {
+    /// The four out of `args`, each left `None` there.
+    fn from(args: &mut PyValue) -> Taken {
+        let mut take = |key: &str| match args {
+            PyValue::Dict(pairs) => (pairs.iter_mut())
+                .find(|(k, _)| k.as_str() == Some(key))
+                .map(|(_, v)| std::mem::replace(v, PyValue::None)),
+            _ => None,
+        };
+        Taken {
+            chapters: take("chapters"),
+            images: take("images"),
+            cover_image: take("cover_image"),
+            font_table: take("font_table"),
+        }
+    }
+}
+
+/// [`generate_full_book`], the model's arguments handed over: its chapters, pictures and fonts
+/// are let go as the generator reads them.
+pub(crate) fn generate_full_book_owned(mut args: PyValue) -> Result<GenerateOutput, GenerateError> {
+    let taken = Taken::from(&mut args);
+    full_book(&args, taken)
+}
+
 pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, GenerateError> {
+    full_book(args, Taken::default())
+}
+
+/// `generate_full_book`, its `taken` arguments read from `taken` when there, else from `args`.
+fn full_book(args: &PyValue, mut taken: Taken) -> Result<GenerateOutput, GenerateError> {
     let PyValue::Dict(pairs) = args else {
         return Err(model_err("args: a dict"));
     };
@@ -97,8 +138,8 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
     let issue_date = str_arg(args, "issue_date", None)?;
     let description = str_arg(args, "description", None)?;
     let writing_mode = str_arg(args, "writing_mode", Some("horizontal-tb"))?;
-    let chapters_arg = args
-        .get("chapters")
+    let chapters_arg = (taken.chapters.as_ref())
+        .or_else(|| args.get("chapters"))
         .ok_or_else(|| model_err("args.chapters: a list"))?;
     let chapter_count = chapters_arg
         .as_list()
@@ -141,13 +182,19 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
 
     let mut g = Generator::new();
     let mut chapters = read_chapters(chapters_arg)?;
+    taken.chapters = None;
     let footnote_keys = notes::read_footnote_keys(args.get("footnote_keys"))?;
     let table_version =
         tables::feature_version(chapters.iter().flat_map(|c| c.blocks.iter().flatten()));
     let f = build_fragment_585(&mut g, table_version);
     g.push(f);
-    let mut images = images::build_resources(&mut g, args)?;
-    let fonts = FontTable::read(args.get("font_table"))?;
+    let pictures = (taken.images.as_ref()).or_else(|| args.get("images"));
+    let cover = (taken.cover_image.as_ref()).or_else(|| args.get("cover_image"));
+    let mut images = images::build_resources(&mut g, args, pictures, cover)?;
+    (taken.images, taken.cover_image) = (None, None);
+    let mut fonts =
+        FontTable::read((taken.font_table.as_ref()).or_else(|| args.get("font_table")))?;
+    taken.font_table = None;
     fonts.build_fragments(&mut g);
     let override_kindle_font = !fonts.is_empty();
     g.fonts = fonts;

@@ -2,6 +2,7 @@
 //! All integration tests in one binary: one link instead of one per file.
 
 mod book;
+mod ceiling;
 mod convert_args;
 mod convert_blocks;
 mod convert_book;
