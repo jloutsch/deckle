@@ -399,17 +399,27 @@ pub fn prepare_with(
         inspect(&source),
         Err(Box::new(report))
     );
-    // Previewer is looked for once the book is known to be fixed layout or not, and missing it
-    // is an error only when the book needs it (before the network lookup and normalize).
+    // Previewer is looked for once the book is known to be fixed layout or not (before the
+    // network lookup and normalize). Only "not installed" counts as not found: a Previewer that
+    // is there but won't start is an error whenever the book would have gone to it.
     let located = previewer::locate(opts.previewer.as_deref());
-    let route = match route(opts.kindle_converter, info.fixed_layout, located.is_ok()) {
+    let missing = matches!(
+        located,
+        Err(previewer::ConvertError::PreviewerMissing { .. })
+    );
+    let route = match route(opts.kindle_converter, info.fixed_layout, !missing) {
         Ok(r) => r,
         Err(e) => {
-            let e = located.err().map_or(e, |l| l.to_string());
             report.error = Some(format!("previewer: {e}"));
             return Err(Box::new(report));
         }
     };
+    if route == Route::Previewer
+        && let Err(e) = &located
+    {
+        report.error = Some(format!("previewer: {e}"));
+        return Err(Box::new(report));
+    }
     // Fill-empty only: the book's own metadata always wins; a failed lookup is a warning.
     let fill = if opts.metadata_fill {
         on_stage("fill");
@@ -473,7 +483,7 @@ pub fn prepare_with(
             &normalized,
             &work_path,
             route,
-            located.as_ref().ok(),
+            &located,
             opts.kindle_converter == KindleConverter::Auto,
             info.fixed_layout,
             &mut report.warnings
@@ -491,41 +501,42 @@ pub fn prepare_with(
     })
 }
 
-/// The convert stage: the built-in converter's `book.kfx` in `work`, or Previewer's KPF in
-/// `work/previewer`, as `route` says. Under `auto`, a book the built-in converter refuses goes
-/// to Previewer when it was `found`. Each converter's warnings land in `warnings`, its name
-/// first.
+/// The convert stage: the built-in converter's `converted.kfx` in `work` (not `book.kfx`, the
+/// name [`finish`] keeps the finished book under), or Previewer's KPF in `work/previewer`, as
+/// `route` says. Under `auto`, a book the built-in converter refuses goes to the Previewer
+/// `located`, when there is one. Each converter's warnings land in `warnings`, its name first.
 fn convert(
     normalized: &Path,
     work: &Path,
     route: Route,
-    found: Option<&previewer::Previewer>,
+    located: &Result<previewer::Previewer, previewer::ConvertError>,
     auto: bool,
     fixed_layout: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(PathBuf, BookKind), String> {
     if route == Route::Native {
-        let kfx = work.join("book.kfx");
+        let kfx = work.join("converted.kfx");
         let failure = match built_in(normalized, &kfx) {
             Ok(said) => {
-                warnings.extend(said.iter().map(|w| said_by_converter(w)));
+                warnings.extend(converter_notes(&said));
                 return Ok((kfx, BookKind::Kfx));
             }
             Err(f) => f,
         };
-        warnings.extend(failure.warnings.iter().map(|w| said_by_converter(w)));
-        match found.filter(|_| auto) {
-            Some(_) => warnings.push(used_previewer(&failure.refusal)),
-            None => return Err(failure.refusal.to_string()),
+        warnings.extend(converter_notes(&failure.warnings));
+        match located {
+            Ok(_) if auto => warnings.push(used_previewer(&failure.refusal)),
+            Err(e) if auto && !matches!(e, previewer::ConvertError::PreviewerMissing { .. }) => {
+                warnings.push(format!(
+                    "convert: couldn't fall back to Kindle Previewer: {e}"
+                ));
+                return Err(failure.refusal.to_string());
+            }
+            _ => return Err(failure.refusal.to_string()),
         }
     }
-    // `route` gives `Previewer` only when it was found.
-    let previewer = found.ok_or_else(|| {
-        previewer::ConvertError::PreviewerMissing {
-            download_url: previewer::PREVIEWER_DOWNLOAD_URL,
-        }
-        .to_string()
-    })?;
+    // `prepare_with` stops before this stage when `route` is `Previewer` and it wasn't located.
+    let previewer = located.as_ref().map_err(ToString::to_string)?;
     let kpf = previewer::convert_as(previewer, normalized, &work.join("previewer"), fixed_layout)
         .map_err(|e| e.to_string())?;
     warnings.extend(
@@ -558,12 +569,57 @@ fn built_in(normalized: &Path, out: &Path) -> Result<Vec<String>, deckle_kfxgen:
 
 /// Runs `f` while no other built-in conversion runs in this process: the app, `watch` and a
 /// server can each start several books at once, and each conversion can use about 1 GiB.
+/// Process-wide on purpose: two processes may each run one (the lead's ruling, phase 4).
 fn one_at_a_time<T>(f: impl FnOnce() -> T) -> T {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(test)]
+    TURNS_TAKEN.with(|n| n.set(n.get() + 1));
     f()
+}
+
+// How many times this thread took `one_at_a_time`'s turn (tests).
+#[cfg(test)]
+thread_local! {
+    static TURNS_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The most of the built-in converter's warnings a run keeps; the rest are counted.
+const CONVERTER_NOTES: usize = 20;
+
+/// The built-in converter's warnings `said`, as run warnings: the first [`CONVERTER_NOTES`],
+/// then one line counting the rest, with what the converter's own last line counted.
+fn converter_notes(said: &[String]) -> Vec<String> {
+    // The converter keeps `MAX_WARNINGS` lines at most, the last one "  and N more warnings".
+    let (said, uncounted) = match said.split_last() {
+        Some((last, kept)) if said.len() == deckle_limits::MAX_WARNINGS => {
+            match last
+                .trim_start()
+                .strip_prefix("and ")
+                .and_then(|rest| rest.split(' ').next())
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                Some(n) => (kept, n),
+                None => (said, 0),
+            }
+        }
+        _ => (said, 0),
+    };
+    let mut notes: Vec<String> = said
+        .iter()
+        .take(CONVERTER_NOTES)
+        .map(|w| said_by_converter(w))
+        .collect();
+    let more = said.len().saturating_sub(CONVERTER_NOTES) + uncounted;
+    if more > 0 {
+        let s = if more == 1 { "" } else { "s" };
+        notes.push(format!(
+            "convert: and {more} more note{s} from the built-in converter"
+        ));
+    }
+    notes
 }
 
 /// A warning the built-in converter gave, as a run warning.
@@ -1431,6 +1487,41 @@ mod tests {
             t.join().unwrap();
         }
         assert_eq!(MOST.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_built_in_converter_waits_its_turn() {
+        let epub =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kfxgen/sources/links.epub");
+        let dir = tempfile::tempdir().unwrap();
+        let before = TURNS_TAKEN.with(std::cell::Cell::get);
+        built_in(&epub, &dir.path().join("converted.kfx")).unwrap();
+        assert_eq!(TURNS_TAKEN.with(std::cell::Cell::get), before + 1);
+    }
+
+    #[test]
+    fn the_converters_notes_are_cut_at_twenty_with_an_exact_count() {
+        let said = |n: usize| (0..n).map(|i| format!("  note {i}")).collect::<Vec<_>>();
+        let twenty = converter_notes(&said(20));
+        assert_eq!(twenty.len(), 20);
+        assert_eq!(twenty[0], "convert: note 0");
+        assert_eq!(twenty[19], "convert: note 19");
+        let more = |n: usize| format!("convert: and {n} more notes from the built-in converter");
+        let one_more = converter_notes(&said(21));
+        assert_eq!(one_more.len(), 21);
+        assert_eq!(one_more[19], "convert: note 19");
+        assert_eq!(
+            one_more[20],
+            "convert: and 1 more note from the built-in converter"
+        );
+        let full = converter_notes(&said(1_000));
+        assert_eq!(full.len(), 21);
+        assert_eq!(full[20], more(980));
+        // The converter's own last line counts what it didn't keep.
+        let mut counted = said(deckle_limits::MAX_WARNINGS - 1);
+        counted.push("  and 5 more warnings".into());
+        assert_eq!(converter_notes(&counted)[20], more(999 - 20 + 5));
+        assert!(converter_notes(&[]).is_empty());
     }
 
     #[test]

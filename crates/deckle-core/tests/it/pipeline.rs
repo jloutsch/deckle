@@ -1974,11 +1974,24 @@ fn no_previewer() -> PathBuf {
 
 /// A one-chapter EPUB 3 at `dir/name` whose chapter body is `body`.
 fn book_of(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
-    book_with_contents(dir, name, "c0.xhtml", body)
+    book_with_contents(dir, name, "c0.xhtml", &[body])
 }
 
-/// [`book_of`], its one contents entry leading to `entry`.
-fn book_with_contents(dir: &std::path::Path, name: &str, entry: &str, body: &str) -> PathBuf {
+/// An EPUB 3 at `dir/name` with a chapter `c<i>.xhtml` for each of `bodies`, its one contents
+/// entry leading to `entry`.
+fn book_with_contents(dir: &std::path::Path, name: &str, entry: &str, bodies: &[&str]) -> PathBuf {
+    book_parts(dir, name, entry, bodies, false)
+}
+
+/// [`book_with_contents`]; with `stylesheet_in_spine`, a stylesheet listed first in the spine,
+/// which the built-in converter leaves out with a warning.
+fn book_parts(
+    dir: &std::path::Path,
+    name: &str,
+    entry: &str,
+    bodies: &[&str],
+    stylesheet_in_spine: bool,
+) -> PathBuf {
     use std::io::Write;
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let stored =
@@ -1995,15 +2008,33 @@ fn book_with_contents(dir: &std::path::Path, name: &str, entry: &str, body: &str
          full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\
          </rootfiles></container>",
     );
+    let (css_item, css_ref) = if stylesheet_in_spine {
+        put("OEBPS/s.css", "p { margin: 0 }");
+        (
+            "<item id=\"s\" href=\"s.css\" media-type=\"text/css\"/>",
+            "<itemref idref=\"s\"/>",
+        )
+    } else {
+        ("", "")
+    };
+    let items: String = (0..bodies.len())
+        .map(|i| {
+            format!("<item id=\"c{i}\" href=\"c{i}.xhtml\" media-type=\"application/xhtml+xml\"/>")
+        })
+        .collect();
+    let spine: String = (0..bodies.len())
+        .map(|i| format!("<itemref idref=\"c{i}\"/>"))
+        .collect();
     put(
         "OEBPS/content.opf",
-        "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
+        &format!(
+            "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
          unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
          <dc:identifier id=\"id\">urn:uuid:converter-test</dc:identifier><dc:title>Sums</dc:title>\
          <dc:creator>Test Author</dc:creator><dc:language>en</dc:language></metadata><manifest>\
          <item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>\
-         <item id=\"c0\" href=\"c0.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>\
-         <spine><itemref idref=\"c0\"/></spine></package>",
+         {css_item}{items}</manifest><spine>{css_ref}{spine}</spine></package>"
+        ),
     );
     put(
         "OEBPS/nav.xhtml",
@@ -2014,13 +2045,15 @@ fn book_with_contents(dir: &std::path::Path, name: &str, entry: &str, body: &str
              </body></html>"
         ),
     );
-    put(
-        "OEBPS/c0.xhtml",
-        &format!(
-            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
-             <title>One</title></head><body>{body}</body></html>"
-        ),
-    );
+    for (i, body) in bodies.iter().enumerate() {
+        put(
+            &format!("OEBPS/c{i}.xhtml"),
+            &format!(
+                "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+                 <title>One</title></head><body>{body}</body></html>"
+            ),
+        );
+    }
     let path = dir.join(name);
     std::fs::write(&path, z.finish().unwrap().into_inner()).unwrap();
     path
@@ -2046,7 +2079,7 @@ fn the_built_in_converter_prepares_a_kfx_without_previewer() {
         let opts = converter_opts(out.path(), c, no_previewer());
         let prepared = prepare(&epub, &opts, &mut |s| stages.push(s)).expect("prepared");
         assert_eq!(prepared.kind, BookKind::Kfx, "{c:?}");
-        assert_eq!(prepared.book.file_name().unwrap(), "book.kfx");
+        assert_eq!(prepared.book.file_name().unwrap(), "converted.kfx");
         assert!(std::fs::read(&prepared.book).unwrap().starts_with(b"CONT"));
         assert_eq!(prepared.report.kpf.as_ref(), Some(&prepared.book));
         assert_eq!(stages, ["inspect", "normalize", "convert"]);
@@ -2063,7 +2096,7 @@ fn the_built_in_converters_warnings_reach_the_report_prefixed() {
         dir.path(),
         "anchor.epub",
         "c0.xhtml#nowhere",
-        "<h1>One</h1><p>Text.</p>",
+        &["<h1>One</h1><p>Text.</p>"],
     );
     let opts = converter_opts(dir.path(), KindleConverter::Native, no_previewer());
     let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
@@ -2195,4 +2228,126 @@ fn a_built_in_kfx_is_not_finished_or_queued_before_it_can_be() {
         .add_prepared_with(&prepared, b"fallback", "Links.kfx", None)
         .unwrap_err();
     assert!(e.to_string().contains("built-in converter"), "{e}");
+}
+
+/// A Previewer path that is a file but won't run (no execute bit): `locate`'s "could not be
+/// started", not "not installed".
+#[cfg(unix)]
+fn unlaunchable_previewer(dir: &std::path::Path) -> PathBuf {
+    let path = dir.join("not-a-program");
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    path
+}
+
+#[test]
+#[cfg(unix)]
+fn a_previewer_that_wont_start_keeps_todays_error_under_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let pv = unlaunchable_previewer(dir.path());
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    let report = run(
+        &epub,
+        &converter_opts(&out, KindleConverter::Previewer, pv.clone()),
+    );
+    let want = format!(
+        "previewer: {}",
+        deckle_core::previewer::locate(Some(&pv)).unwrap_err()
+    );
+    assert!(want.contains("could not be started"), "{want}");
+    assert_eq!(report.error, Some(want));
+    assert_eq!(
+        report.stage_ms.keys().copied().collect::<Vec<_>>(),
+        ["inspect"]
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn under_auto_a_previewer_that_wont_start_is_no_fallback_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let pv = unlaunchable_previewer(dir.path());
+    let opts = converter_opts(dir.path(), KindleConverter::Auto, pv.clone());
+    // A book the built-in converter makes: Previewer isn't needed.
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+    assert_eq!(prepared.kind, BookKind::Kfx);
+    // A book it refuses: the refusal is the error, and one warning says why Previewer wasn't used.
+    let report = prepare(&math_book(dir.path()), &opts, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        report.error.as_deref(),
+        Some("convert: OEBPS/c0.xhtml: math cannot be converted")
+    );
+    let why = format!(
+        "convert: couldn't fall back to Kindle Previewer: {}",
+        deckle_core::previewer::locate(Some(&pv)).unwrap_err()
+    );
+    assert_eq!(
+        report.warnings.iter().filter(|w| **w == why).count(),
+        1,
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn the_built_in_book_is_not_where_finish_keeps_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    let mut opts = converter_opts(dir.path(), KindleConverter::Native, no_previewer());
+    opts.keep_work_dir = true;
+    let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+    let work = prepared.report.work_dir.clone().expect("kept");
+    assert_eq!(prepared.book, work.join("converted.kfx"));
+    let before = std::fs::read(&prepared.book).unwrap();
+    let _ = deckle_core::pipeline::fallback_kfx(&prepared);
+    let _ = deckle_core::pipeline::finish(
+        &prepared,
+        &mut deckle_core::deliver::Conn::new(&opts.target),
+        &opts,
+        &mut |_| {},
+    );
+    assert_eq!(std::fs::read(&prepared.book).unwrap(), before);
+    let _ = std::fs::remove_dir_all(work);
+}
+
+/// A book the built-in converter warns about (a stylesheet in the spine) and then refuses
+/// (math in its second chapter).
+fn warns_then_refused(dir: &std::path::Path) -> PathBuf {
+    let math = "<p>x</p><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>";
+    book_parts(dir, "warns.epub", "c0.xhtml", &["<p>One.</p>", math], true)
+}
+
+#[test]
+fn under_native_the_converters_warnings_stay_on_a_refused_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Native, no_previewer());
+    let report = prepare(&warns_then_refused(dir.path()), &opts, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        report.error.as_deref(),
+        Some("convert: OEBPS/c1.xhtml: math cannot be converted")
+    );
+    let said: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.starts_with("convert: "))
+        .collect();
+    assert_eq!(said.len(), 1, "{:?}", report.warnings);
+    assert!(said[0].contains("s.css"), "{said:?}");
+}
+
+#[test]
+#[cfg(unix)] // the fake Previewer is a shell script
+fn under_auto_the_converters_warnings_come_before_the_fallback_and_previewers() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Auto, fake("notice.sh"));
+    let prepared = prepare(&warns_then_refused(dir.path()), &opts, &mut |_| {}).expect("prepared");
+    let w = &prepared.report.warnings;
+    let at = |f: &dyn Fn(&String) -> bool| w.iter().position(f).unwrap_or_else(|| panic!("{w:?}"));
+    let nested = at(&|x| x.starts_with("convert: ") && x.contains("s.css"));
+    let fell_back =
+        at(&|x| x == "convert: the built-in converter can't do math yet; used Kindle Previewer");
+    let previewer = at(&|x| x.starts_with("previewer: "));
+    assert!(nested < fell_back && fell_back < previewer, "{w:?}");
 }
