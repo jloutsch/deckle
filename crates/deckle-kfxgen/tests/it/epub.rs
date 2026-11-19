@@ -873,6 +873,29 @@ fn contents_pages_whose_text_grows_when_decoded_are_read() {
     }
 }
 
+/// The same through the XML reader: a spine item of type `application/xml` whose root is
+/// `<html>` (read as XML, then put in the spine as XHTML) with a DTD entity named many times in
+/// one `<style>`. Only an entity can make an XML file's text grow there: one not in UTF-8 is
+/// read as missing.
+#[test]
+fn entity_text_in_a_style_of_an_xml_spine_item_is_read() {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title><style>/* {} */</style></head><body><p>Hi.</p></body></html>"#,
+        "x".repeat(1_020),
+        "&e;".repeat(20)
+    );
+    let opf = opf2(
+        r#"<item id="c" href="c.xml" media-type="application/xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    );
+    let f = epub_with(&opf, &[("c.xml", &page)]);
+    let (pkg, mut zip) = open(f.path());
+    let oeb = oeb_view(&pkg, &mut zip).unwrap();
+    assert_eq!(oeb.spine.len(), 1);
+    assert!(oeb.spine_left_out.is_empty(), "{:?}", oeb.spine_left_out);
+}
+
 /// A DTD entity named many times in one `<style>`, or in one contents link, copies its text
 /// once: nothing is nested, and the document is read.
 #[test]
