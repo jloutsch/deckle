@@ -4,6 +4,8 @@
 //! ignored `slow_shapes_without_a_deadline` measures them), and each test asserts the error,
 //! so none passes by finishing first. The book is read, or converted, before the deadline is
 //! set when the shape's work is in a later step, so the deadline passes in that step's loop.
+//! A step run alone whose release build takes under about 0.3 s gets [`STEP_DEADLINE`]
+//! instead, which its first clock read sees passed.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -24,6 +26,9 @@ use crate::generate::{GenerateError, chapter_content, generate};
 use crate::pyvalue::PyValue;
 
 const DEADLINE: Duration = Duration::from_millis(50);
+/// The deadline of a step run alone that is too quick for [`DEADLINE`] in a release build
+/// (200,000 blank paragraphs take 74 ms there): nothing else runs under it.
+const STEP_DEADLINE: Duration = Duration::from_millis(1);
 const WITHIN: Duration = Duration::from_secs(2);
 
 /// How a shape ended: whether with its step's `TimedOut`, what it gave, and how long it ran.
@@ -357,12 +362,12 @@ fn a_paragraph_of_240000_anchors_stops_in_the_inline_walk() {
 
 #[test]
 fn paragraphs_stop_in_the_search_for_blocks_drawn_inline() {
-    stops(paragraphs_60000_searched);
+    stops_after(paragraphs_60000_searched, STEP_DEADLINE);
 }
 
 #[test]
 fn an_inline_div_stops_while_it_is_looked_through() {
-    stops(an_inline_div_of_60000_spans_searched);
+    stops_after(an_inline_div_of_60000_spans_searched, STEP_DEADLINE);
 }
 
 #[test]
@@ -386,7 +391,7 @@ fn paragraphs_under_a_deep_style_chain_stop_in_the_walk() {
 
 /// A `side` × `side` grey PNG of 1 bit a pixel, its bits noise (from `seed`), its 1s clear:
 /// drawn onto white and written again at the encoder's best level.
-fn clear_noise(side: u32, mut seed: u32) -> Vec<u8> {
+pub(crate) fn clear_noise(side: u32, mut seed: u32) -> Vec<u8> {
     fn chunk(png: &mut Vec<u8>, kind: &[u8], body: &[u8]) {
         png.extend((body.len() as u32).to_be_bytes());
         png.extend(kind);
@@ -641,12 +646,12 @@ fn a_box_of_40000_paragraphs(deadline: Option<Duration>) -> Outcome {
 
 #[test]
 fn blank_paragraphs_stop_in_the_generator_loop_over_blocks() {
-    stops(blank_paragraphs_200000);
+    stops_after(blank_paragraphs_200000, STEP_DEADLINE);
 }
 
 #[test]
 fn a_box_of_many_paragraphs_stops_in_the_generator_loop_over_entries() {
-    stops(a_box_of_40000_paragraphs);
+    stops_after(a_box_of_40000_paragraphs, STEP_DEADLINE);
 }
 
 // ---------------------------------------------------------------------------------------

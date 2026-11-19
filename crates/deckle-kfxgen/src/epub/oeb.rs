@@ -232,9 +232,9 @@ fn dom_is_html(dom: &Dom, n: NodeId, name: &str) -> bool {
 }
 
 /// Counts the text `string()` of `n` copies (`itertext()` joined) against `copied`, the
-/// copies made of the document `file` so far; [`Error::TooLarge`] past `len`, its bytes, before
-/// the copy is made. Elements apart copy text apart, so only nesting, or text a DTD entity
-/// expands, can pass it.
+/// copies made of the document `file` so far; [`Error::TooLarge`] past `len`, before the copy
+/// is made. `len` is the larger of the file's bytes and its text as read ([`copy_bound`]), so
+/// elements apart, which copy text apart, never pass it: only nesting can.
 fn charge_text(
     dom: &Dom,
     n: NodeId,
@@ -245,15 +245,23 @@ fn charge_text(
     *copied = copied.saturating_add(dom.itertext_len(n));
     if *copied > len {
         return Err(Error::TooLarge(format!(
-            "{file}: repeated text adds up to more than the file's {len} bytes"
+            "{file}: nested elements repeat more than the file's {len} bytes of text"
         )));
     }
     Ok(())
 }
 
+/// What [`charge_text`] lets a document's copies come to: the larger of its `bytes` and the
+/// text of `dom` as read, which is larger when the text grows as it is decoded (GBK's two
+/// bytes a character are UTF-8's three) or a DTD entity expands. One pass over the tree.
+fn copy_bound(dom: &Dom, bytes: usize) -> usize {
+    bytes.max(dom.itertext_len(dom.root()))
+}
+
 /// The links, stylesheets and `<style>` texts of the document `file`, `len` bytes:
-/// [`Error::TooLarge`] when nested `<style>`s copy more than its bytes ([`charge_text`]).
+/// [`Error::TooLarge`] when nested `<style>`s copy more than its bytes or text ([`charge_text`]).
 fn doc_info(dom: &Dom, file: &str, len: usize) -> Result<DocInfo, Error> {
+    let len = copy_bound(dom, len);
     let root = dom.root();
     let mut info = DocInfo {
         html_root: dom.tag(root) == "html" && dom.namespace(root).is_some_and(|n| !n.is_empty()),
@@ -369,7 +377,7 @@ fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result
 
 /// `reader.py` `_toc_from_html`: the links under the fragment of the guide's `toc` document
 /// `dom` at `base`, `len` bytes, one entry per target, their texts joined.
-/// [`Error::TooLarge`] when nested links copy more than its bytes ([`charge_text`]).
+/// [`Error::TooLarge`] when nested links copy more than its bytes or text ([`charge_text`]).
 fn html_toc(
     dom: &Dom,
     base: &str,
@@ -377,6 +385,7 @@ fn html_toc(
     frag: &str,
     hrefs: &BTreeMap<String, usize>,
 ) -> Result<Vec<TocNode>, Error> {
+    let len = copy_bound(dom, len);
     let root = dom.root();
     let is_link = |a: NodeId| dom_is_html(dom, a, "a") && dom.attr(a, "href").is_some();
     let mut elem = root;

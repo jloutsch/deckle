@@ -179,6 +179,12 @@ pub(crate) fn check_oeb(got: &deckle_kfxgen::book::Book, dump: &Dump, tally: &mu
 
 /// An EPUB of `opf` (at `content.opf`) and `files`, written to a temp file.
 fn epub_with(opf: &str, files: &[(&str, &str)]) -> tempfile::NamedTempFile {
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_bytes())).collect();
+    epub_of_bytes(opf, &files)
+}
+
+/// [`epub_with`], of files given as bytes.
+fn epub_of_bytes(opf: &str, files: &[(&str, &[u8])]) -> tempfile::NamedTempFile {
     const CONTAINER: &str = r#"<?xml version="1.0"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
 <rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
@@ -193,7 +199,7 @@ fn epub_with(opf: &str, files: &[(&str, &str)]) -> tempfile::NamedTempFile {
         ("content.opf", opf.as_bytes(), opf.len() as u64),
     ];
     for (name, data) in files {
-        entries.push((name, data.as_bytes(), data.len() as u64));
+        entries.push((name, data, data.len() as u64));
     }
     let mut f = tempfile::NamedTempFile::new().unwrap();
     f.write_all(&fixtures::stored_zip(&entries)).unwrap();
@@ -758,7 +764,7 @@ fn nested_styles_copy_their_text_at_most_the_document_size() {
     match got {
         Err(Error::TooLarge(what)) => assert_eq!(
             what,
-            format!("c.xhtml: repeated text adds up to more than the file's {len} bytes")
+            format!("c.xhtml: nested elements repeat more than the file's {len} bytes of text")
         ),
         other => panic!("expected Error::TooLarge, got {other:?}"),
     }
@@ -798,7 +804,7 @@ fn nested_contents_page_links_copy_their_text_at_most_the_document_size() {
     match got {
         Err(Error::TooLarge(what)) => assert_eq!(
             what,
-            format!("toc.xhtml: repeated text adds up to more than the file's {len} bytes")
+            format!("toc.xhtml: nested elements repeat more than the file's {len} bytes of text")
         ),
         other => panic!("expected Error::TooLarge, got {other:?}"),
     }
@@ -806,4 +812,92 @@ fn nested_contents_page_links_copy_their_text_at_most_the_document_size() {
         bytes < 10 * len as u64,
         "{bytes} bytes at the peak for {len}"
     );
+}
+
+/// A book of `c.xhtml` whose guide names `toc.xhtml`, given as bytes, as its contents page.
+fn book_with_contents_page(toc: &[u8]) -> tempfile::NamedTempFile {
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="t" href="toc.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replace(
+        "</package>",
+        r#"<guide><reference type="toc" title="Contents" href="toc.xhtml"/></guide></package>"#,
+    );
+    epub_of_bytes(&opf, &[("c.xhtml", CHAPTER.as_bytes()), ("toc.xhtml", toc)])
+}
+
+/// Honest contents pages in an encoding whose text grows when decoded (GBK's two bytes a
+/// character become UTF-8's three, Latin-1's accented one byte two), with nothing nested:
+/// their titles come to more than the page's own bytes, and they are read.
+#[test]
+fn contents_pages_whose_text_grows_when_decoded_are_read() {
+    let gbk = |links: &str| {
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="gbk"/><title>T</title></head><body>{links}</body></html>"#
+        );
+        encoding_rs::GBK.encode(&page).0.into_owned()
+    };
+    let title = "第一章天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳云腾致雨露";
+    assert_eq!(title.chars().count(), 40);
+    let bare: String = (0..500)
+        .map(|n| format!(r#"<a href="c.xhtml#c{n}">{title}</a>"#))
+        .collect();
+    let listed: String = (0..500)
+        .map(|n| format!(r#"<li><a href="c.xhtml#c{n}">{title}</a></li>"#))
+        .collect();
+    let accented = "Été à côté: déité éphémère, réitérée à l'été, révélée; mémoire déçue, \
+                    rêverie égarée, épiée et élevée";
+    let latin1: String = (0..500)
+        .map(|n| format!(r#"<a href="c.xhtml#c{n}">{accented}</a>"#))
+        .collect();
+    let latin1 = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="iso-8859-1"/><title>T</title></head><body>{latin1}</body></html>"#
+    );
+    let latin1: Vec<u8> = latin1.chars().map(|c| u8::try_from(c).unwrap()).collect();
+    let pages = [
+        ("GBK", gbk(&bare), title.len()),
+        ("GBK list", gbk(&format!("<ul>{listed}</ul>")), title.len()),
+        ("Latin-1", latin1, accented.len()),
+    ];
+    for (name, page, title_len) in pages {
+        // The titles alone, decoded, come to more than the page's bytes.
+        assert!(500 * title_len > page.len(), "{name}");
+        let f = book_with_contents_page(&page);
+        let (pkg, mut zip) = open(f.path());
+        match oeb_view(&pkg, &mut zip) {
+            Ok(oeb) => assert_eq!(oeb.toc.len(), 500, "{name}"),
+            Err(e) => panic!("{name}: {e}"),
+        }
+    }
+}
+
+/// A DTD entity named many times in one `<style>`, or in one contents link, copies its text
+/// once: nothing is nested, and the document is read.
+#[test]
+fn entity_text_in_a_style_or_a_contents_link_is_read() {
+    let doctype = format!(r#"<!DOCTYPE html [<!ENTITY e "{}">]>"#, "x".repeat(1_020));
+    let page = |head: &str, body: &str| {
+        format!(
+            r#"<?xml version="1.0"?>{doctype}<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title>{head}</head><body>{body}</body></html>"#
+        )
+    };
+    let named = "&e;".repeat(20);
+    let styled = page(&format!("<style>/* {named} */</style>"), "<p>Hi.</p>");
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    );
+    let f = epub_with(&opf, &[("c.xhtml", &styled)]);
+    let (pkg, mut zip) = open(f.path());
+    assert_eq!(oeb_view(&pkg, &mut zip).map(|o| o.spine.len()).unwrap(), 1);
+
+    let linked = page("", &format!(r#"<a href="c.xhtml">{named}</a>"#));
+    let f = book_with_contents_page(linked.as_bytes());
+    let (pkg, mut zip) = open(f.path());
+    let toc = oeb_view(&pkg, &mut zip).map(|o| o.toc).unwrap();
+    assert_eq!(toc.len(), 1);
+    assert_eq!(toc[0].title.len(), 20 * 1_020);
 }

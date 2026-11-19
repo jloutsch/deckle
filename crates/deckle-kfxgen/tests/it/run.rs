@@ -141,6 +141,31 @@ fn math_is_unsupported_and_the_warnings_before_it_are_kept() {
     assert_eq!(got.warnings, said);
 }
 
+/// A book the generator refuses (`block_edges`' preformatted text, not ported yet) is
+/// `Unsupported`, named, with no file; the converter's warnings are kept.
+#[test]
+fn what_the_generator_refuses_is_unsupported_by_name() {
+    let path = fixtures::kfxgen("sources/block_edges.epub");
+    let opts = ConvertOptions {
+        disable_approximate_pages: true,
+        ..ConvertOptions::default()
+    };
+    let said = convert(&path, &opts).unwrap().warnings;
+    let got = epub_to_kfx(&path, &opts).map(drop).unwrap_err();
+    assert_eq!(
+        got.refusal,
+        Refusal::Unsupported {
+            feature: "preformatted text".to_owned(),
+            file: String::new()
+        }
+    );
+    assert_eq!(
+        got.refusal.to_string(),
+        "preformatted text cannot be converted"
+    );
+    assert_eq!(got.warnings, said);
+}
+
 /// A book whose files show nothing.
 #[test]
 fn a_book_that_shows_nothing_is_refused() {

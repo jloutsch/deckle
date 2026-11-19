@@ -397,19 +397,21 @@ and when the documents it reads hold more than `MAX_BOOK_DOM_NODES` elements and
 their largest book holds 7,718 elements and attributes and reads 989 KB, and no tag has more than
 7 attributes.
 
-Calibre copies the text below each metadata element it reads, and below each landmark link, so
-an element nested in others of its kind copies its text once for each: `<dc:title>` nested 200
-deep round 100 KB of text copies 20 MB. The port refuses the book
-(`epub::Error::TooLarge`, "repeated text adds up to more than the file's N bytes") when
-the copies of one field (the Dublin Core title, creator, description, language, publisher or
-date; the EPUB 2 creators, languages or dates) or of the landmarks' titles add up to more than
-the OPF's or the nav's own bytes, before making them. Elements apart hold text apart, so only
-nesting can pass it; text a DTD entity expands could too, in principle.
+Calibre copies the text below each metadata element it reads, below each landmark link, below
+each `<style>` of a document, and below each link of the guide's `toc` page, so an element
+nested in others of its kind copies its text once for each: `<dc:title>` nested 200 deep round
+100 KB of text copies 20 MB. The port refuses the book (`epub::Error::TooLarge`) before making
+the copies when they pass a bound:
 
-The same bound holds for a document's `<style>` texts and for the titles of a contents page's
-links, against that document's own bytes. There entity text does pass it: a document whose
-DOCTYPE defines an entity of 1,020 bytes and names it 20 times in one `<style>`, or in one
-contents link, is refused, though nothing in it is nested. Calibre reads it.
+- the copies of one field of the OPF (the Dublin Core title, creator, description, language,
+  publisher or date; the EPUB 2 title, creators, languages or dates), or of the nav's
+  landmarks' titles, past the OPF's or the nav's text as read ("repeated text adds up to more
+  than the file's N bytes"). Elements apart hold text apart, so only nesting can pass it; text
+  a DTD entity expands could too, in principle.
+- the `<style>` texts of one document, or the link titles of the `toc` page, past the larger
+  of the document's bytes and its text as read ("nested elements repeat more than the file's N
+  bytes of text"). Only nesting can pass it: a page in GBK or Latin-1, whose text grows as it
+  is decoded, and a DTD entity named many times in one `<style>` or link, are read.
 
 Known gap: a tag the XML scan does not see is not counted when `html5ever` reads the file in the
 HTML fallback, and `html5ever` compares each attribute with the ones before it. A `<p>` of
@@ -1205,7 +1207,7 @@ where kfxgen would finish it. The deadline belongs to the thread that converts
 element of the search for blocks drawn inline (`inline_blocks_as_spans`) and of the block and
 inline walks, the note and link scans, each picture, each font, and each block and piece of
 text the generator writes. A deadline set inside another keeps the earlier of the two, and a
-stop seen inside ends the outer run too. Smallest known input: about 180 PNGs of
+stop seen inside ends the outer run too, when the outer has a deadline. Smallest known input: about 180 PNGs of
 1,920 × 1,920 pixels of 1-bit noise with a clear colour, each drawn onto white and written
 whole at the encoder's best level in 1.7 s (release build; worked out from the time of one,
 not run). The nine Gutenberg books convert in 2.7 s together.

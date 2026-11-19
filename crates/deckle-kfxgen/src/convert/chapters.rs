@@ -938,34 +938,39 @@ mod tests {
         }
     }
 
-    /// One `<svg>` of 1,000 pictures in a file with 10 blocks left is refused at its second
-    /// picture, having made 11 blocks in that file (31 in the pass).
+    /// One `<svg>` of 1,000 pictures, or of 1,000 texts, in a file with 10 blocks left is
+    /// refused at its second picture or text, having made 11 blocks in that file (31 in the
+    /// pass).
     #[test]
     fn a_pass_of_too_many_blocks_is_refused_inside_an_svg() {
-        let dir = tempfile::tempdir().unwrap();
-        let images = r#"<image xlink:href="a.png"/>"#.repeat(1_000);
-        let svg = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">{images}</svg>"#
-        );
-        let mut book = book_of_paragraphs(dir.path(), &svg);
-        let opf = CalibreOpf::new(&book).unwrap();
-        let mut serials = Serials::default();
-        crate::convert::blocks::BLOCKS_MADE.with(|n| n.set(0));
-        let got = items_within(
-            &mut book,
-            &opf,
-            &ConvertOptions::default(),
-            &mut serials,
-            false,
-            &mut Vec::new(),
-            30,
-        );
-        let made = crate::convert::blocks::BLOCKS_MADE.with(std::cell::Cell::get);
-        assert!(
-            matches!(&got, Err(Error::TooLarge { what }) if what.contains("more than 30 paragraphs")),
-            "{got:?}"
-        );
-        assert!(made <= 31, "{made} blocks made");
+        for inside in [
+            r#"<image xlink:href="a.png"/>"#.repeat(1_000),
+            "<text>x</text>".repeat(1_000),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">{inside}</svg>"#
+            );
+            let mut book = book_of_paragraphs(dir.path(), &svg);
+            let opf = CalibreOpf::new(&book).unwrap();
+            let mut serials = Serials::default();
+            crate::convert::blocks::BLOCKS_MADE.with(|n| n.set(0));
+            let got = items_within(
+                &mut book,
+                &opf,
+                &ConvertOptions::default(),
+                &mut serials,
+                false,
+                &mut Vec::new(),
+                30,
+            );
+            let made = crate::convert::blocks::BLOCKS_MADE.with(std::cell::Cell::get);
+            assert!(
+                matches!(&got, Err(Error::TooLarge { what }) if what.contains("more than 30 paragraphs")),
+                "{got:?}"
+            );
+            assert!(made <= 31, "{made} blocks made");
+        }
     }
 
     /// A pass is refused inside the file that passes its limit, at the first element it enters
