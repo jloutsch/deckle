@@ -187,7 +187,9 @@ pub const MAX_BOOK_BLOCKS: usize = 500_000;
 pub const MAX_CONTENT_FILE_BYTES: u64 = 32 * MB;
 
 /// EPUB to KFX: the documents and XML files a book reads together (its spine documents, the
-/// files they link, the nav, the NCX, XML items), each counted once as it is read. The nine
+/// files they link, the nav, the NCX, XML items), each counted once as it is read, with what
+/// its text came to past its bytes (decoded from GBK or windows-1252, or expanded from a DTD
+/// entity). The nine
 /// Gutenberg books read at most 989 KB (pg98). Under the limit, 8 files of 31 MiB of text read
 /// to a 772 MB peak in 2.6 s as XML, and 1.85 GB in 4.2 s read as HTML (release build).
 pub const MAX_BOOK_CONTENT_BYTES: u64 = 256 * MB;

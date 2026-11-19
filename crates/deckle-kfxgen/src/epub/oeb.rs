@@ -495,6 +495,13 @@ impl Book<'_> {
         Ok(())
     }
 
+    /// Counts against [`MAX_BOOK_CONTENT_BYTES`] what the text of `dom` came to past the `len`
+    /// bytes it was read from (decoded from GBK or Latin-1, or expanded from a DTD entity): a
+    /// document's copies may reach its text ([`copy_bound`]), so the book's are bounded too.
+    fn charge_growth(&mut self, dom: &Dom, len: usize) -> Result<(), Error> {
+        self.charge_bytes(dom.itertext_len(dom.root()).saturating_sub(len))
+    }
+
     /// The links of the document at `href`, read the first time it is asked for: as a
     /// document (`html`, `base.py` `_parse_xhtml`: `dom::parse`, which reads HTML that is not
     /// XML), or as XML (`_parse_xml`). None when it cannot be read: `dom::parse` refuses it
@@ -514,7 +521,10 @@ impl Book<'_> {
                     super::check_size(&name, b.len())?;
                     self.charge_bytes(b.len())?;
                     match dom::parse(&b) {
-                        Ok(d) => Some((d.held(), doc_info(&d, &name, b.len())?)),
+                        Ok(d) => {
+                            self.charge_growth(&d, b.len())?;
+                            Some((d.held(), doc_info(&d, &name, b.len())?))
+                        }
                         Err(
                             e @ (dom::Error::TooLarge(_)
                             | dom::Error::TooManyNodes(_)
@@ -535,6 +545,7 @@ impl Book<'_> {
                     self.charge_bytes(text.len())?;
                     read_xml(&name, &text, |doc| {
                         let d = dom::from_xml(doc);
+                        self.charge_growth(&d, text.len())?;
                         Ok::<_, Error>((d.held(), doc_info(&d, &name, text.len())?))
                     })?
                     .transpose()?

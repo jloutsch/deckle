@@ -924,3 +924,50 @@ fn entity_text_in_a_style_or_a_contents_link_is_read() {
     assert_eq!(toc.len(), 1);
     assert_eq!(toc[0].title.len(), 20 * 1_020);
 }
+
+/// Text that grows as it is read counts against the book's content limit with the bytes:
+/// documents of 16 KB, each a DTD entity of 4,000 letters named 3,990 times in one `<style>`
+/// (16 MB as read), three more than the limit holds, are refused once their text passes it,
+/// before the last is read. Each document holds its `<style>` copy: 40 of them, all read,
+/// peaked at 1,162 MB.
+#[test]
+fn text_grown_by_entities_counts_against_the_book_content_limit() {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title><style>/* {} */</style></head><body><p>Hi.</p></body></html>"#,
+        "a".repeat(4_000),
+        "&e;".repeat(3_990)
+    );
+    let docs = usize::try_from(deckle_limits::MAX_BOOK_CONTENT_BYTES).unwrap() / 15_960_000 + 3;
+    let names: Vec<String> = (0..docs).map(|i| format!("c{i}.xhtml")).collect();
+    let manifest: String = (names.iter().enumerate())
+        .map(|(i, n)| format!(r#"<item id="c{i}" href="{n}" media-type="application/xhtml+xml"/>"#))
+        .collect();
+    let spine: String = (0..docs)
+        .map(|i| format!(r#"<itemref idref="c{i}"/>"#))
+        .collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), page.as_str())).collect();
+    let f = epub_with(&opf2(&manifest, &spine, ""), &files);
+    let path = f.path().to_owned();
+    let start = Instant::now();
+    let (got, peak) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+    });
+    let took = start.elapsed();
+    eprintln!(
+        "{docs} documents of entity text: {} MB peak, {took:?}",
+        peak >> 20
+    );
+    match got {
+        Err(Error::TooLarge(what)) => {
+            assert!(
+                what.starts_with("this book's files are larger than"),
+                "{what}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+    let limit = deckle_limits::MAX_BOOK_CONTENT_BYTES;
+    assert!(peak < 2 * limit, "{} MB", peak >> 20);
+    assert!(took < 4 * crate::support::COST_LIMIT, "{took:?}");
+}

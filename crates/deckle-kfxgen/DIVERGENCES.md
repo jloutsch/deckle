@@ -393,7 +393,9 @@ book (`book::Error::TooLarge`) when one it reads, the OPF included, is larger th
 `deckle_limits::MAX_CONTENT_FILE_BYTES` (32 MiB), holds more than `MAX_DOM_NODES` nodes, or has
 a start tag of more than `MAX_TAG_ATTRIBUTES` (256) attributes in the scan before the XML parse,
 and when the documents it reads hold more than `MAX_BOOK_DOM_NODES` elements and attributes or
-`MAX_BOOK_CONTENT_BYTES` (256 MiB) together. The nine Gutenberg books' largest file is 70 KB,
+`MAX_BOOK_CONTENT_BYTES` (256 MiB) together; a document's text that comes to more than its
+bytes, decoded from an encoding such as GBK or windows-1252 or expanded from a DTD entity,
+counts the difference against that limit too. The nine Gutenberg books' largest file is 70 KB,
 their largest book holds 7,718 elements and attributes and reads 989 KB, and no tag has more than
 7 attributes.
 
