@@ -532,7 +532,7 @@ fn convert(
         };
         warnings.extend(converter_notes(&failure.warnings));
         match located {
-            Ok(_) if auto => warnings.push(used_previewer(&failure.refusal)),
+            Ok(_) if auto => warnings.push(trying_previewer(&failure.refusal)),
             Err(e) if auto && !matches!(e, previewer::ConvertError::PreviewerMissing { .. }) => {
                 warnings.push(format!(
                     "convert: couldn't fall back to Kindle Previewer: {e}"
@@ -576,7 +576,7 @@ fn built_in(normalized: &Path, out: &Path) -> Result<Vec<String>, deckle_kfxgen:
 
 /// Runs `f` while no other built-in conversion runs in this process: the app, `watch` and a
 /// server can each start several books at once, and each conversion can use about 1 GiB.
-/// Process-wide on purpose: two processes may each run one (the lead's ruling, phase 4).
+/// Process-wide on purpose: two processes may each run one.
 fn one_at_a_time<T>(f: impl FnOnce() -> T) -> T {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = TURN
@@ -634,13 +634,14 @@ fn said_by_converter(w: &str) -> String {
     format!("convert: {}", w.trim_start())
 }
 
-/// The warning that Previewer made a book the built-in converter refused, and why.
-fn used_previewer(refusal: &deckle_kfxgen::Refusal) -> String {
+/// The warning, at the point of falling back, that Previewer is tried for a book the built-in
+/// converter refused, and why.
+fn trying_previewer(refusal: &deckle_kfxgen::Refusal) -> String {
     let reason = match refusal {
         deckle_kfxgen::Refusal::Unsupported { feature, .. } => format!("can't do {feature} yet"),
         other => format!("couldn't convert this book ({other})"),
     };
-    format!("convert: the built-in converter {reason}; used Kindle Previewer")
+    format!("convert: the built-in converter {reason}; trying Kindle Previewer")
 }
 
 /// A run's `error` is the built-in converter refusing content it can't do yet (math, say), which
@@ -1552,7 +1553,7 @@ mod tests {
     }
 
     #[test]
-    fn each_refusal_names_its_reason_when_previewer_takes_over() {
+    fn each_refusal_names_its_reason_when_previewer_is_tried() {
         use deckle_kfxgen::Refusal;
         let cases = [
             (
@@ -1583,8 +1584,8 @@ mod tests {
         ];
         for (refusal, reason) in cases {
             assert_eq!(
-                used_previewer(&refusal),
-                format!("convert: the built-in converter {reason}; used Kindle Previewer")
+                trying_previewer(&refusal),
+                format!("convert: the built-in converter {reason}; trying Kindle Previewer")
             );
         }
     }

@@ -2162,7 +2162,8 @@ fn under_auto_a_book_the_built_in_converter_refuses_goes_to_previewer() {
     assert_eq!(prepared.book.extension().unwrap(), "kpf");
     assert!(
         prepared.report.warnings.contains(
-            &"convert: the built-in converter can't do math yet; used Kindle Previewer".to_owned()
+            &"convert: the built-in converter can't do math yet; trying Kindle Previewer"
+                .to_owned()
         ),
         "{:?}",
         prepared.report.warnings
@@ -2182,7 +2183,7 @@ fn under_auto_a_book_that_shows_nothing_goes_to_previewer_with_the_reason() {
     assert!(
         prepared.report.warnings.contains(
             &"convert: the built-in converter couldn't convert this book (the book shows \
-              nothing); used Kindle Previewer"
+              nothing); trying Kindle Previewer"
                 .to_owned()
         ),
         "{:?}",
@@ -2672,7 +2673,7 @@ fn under_auto_the_converters_warnings_come_before_the_fallback_and_previewers() 
     let at = |f: &dyn Fn(&String) -> bool| w.iter().position(f).unwrap_or_else(|| panic!("{w:?}"));
     let nested = at(&|x| x.starts_with("convert: ") && x.contains("s.css"));
     let fell_back =
-        at(&|x| x == "convert: the built-in converter can't do math yet; used Kindle Previewer");
+        at(&|x| x == "convert: the built-in converter can't do math yet; trying Kindle Previewer");
     let previewer = at(&|x| x.starts_with("previewer: "));
     assert!(nested < fell_back && fell_back < previewer, "{w:?}");
 }

@@ -115,7 +115,7 @@ a refused book fails with the reason. When the reason is content it can't do yet
 isn't installed, the message adds "Kindle Previewer can convert this book if you install it."
 (not when the built-in converter is chosen, and in the app only on a Mac or PC). Under the
 third choice with Previewer installed, Previewer makes the book instead, and the run's notes say
-why, for example "convert: the built-in converter can't do math yet; used Kindle Previewer".
+why, for example "convert: the built-in converter can't do math yet; trying Kindle Previewer".
 
 ## Size limits
 
