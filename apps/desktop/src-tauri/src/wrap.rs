@@ -77,8 +77,9 @@ pub async fn morgue_show(date: String) -> Result<Option<Detail>, String> {
 }
 
 #[tauri::command]
-pub async fn morgue_send(date: String) -> Result<String, String> {
-    blocking(move || deckle_app::morgue::morgue_send(date, &current_exe()?)).await
+pub async fn morgue_send(app: AppHandle, date: String) -> Result<String, String> {
+    let settings = settings_file(&app);
+    blocking(move || deckle_app::morgue::morgue_send(date, &current_exe()?, &settings)).await
 }
 
 #[tauri::command]
@@ -591,7 +592,8 @@ pub fn edition_preview(paper: Option<String>) -> Option<Preview> {
 #[tauri::command]
 pub fn daily_run(app: AppHandle, send: bool, paper: Option<String>) -> Result<(), String> {
     let exe = current_exe()?;
-    deckle_app::daily::daily_run(Arc::new(TauriEvents(app)), exe, send, paper)
+    let settings = settings_file(&app);
+    deckle_app::daily::daily_run(Arc::new(TauriEvents(app)), exe, settings, send, paper)
 }
 
 #[tauri::command]

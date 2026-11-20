@@ -651,10 +651,12 @@ pub fn edition_preview(paper: Option<String>) -> Option<Preview> {
 }
 
 /// Builds (preview) or runs (send) the edition in a child process; emits `daily-finished`
-/// with a [`RunResult`]. `exe` is the app's own binary, which acts as the CLI.
+/// with a [`RunResult`]. `exe` is the app's own binary, which acts as the CLI, and converts as
+/// the settings in `settings_file` say.
 pub fn daily_run(
     events: Arc<dyn Events>,
     exe: PathBuf,
+    settings_file: PathBuf,
     send: bool,
     paper: Option<String>,
 ) -> Result<(), String> {
@@ -662,7 +664,10 @@ pub fn daily_run(
     std::fs::create_dir_all(&preview).map_err(|e| e.to_string())?;
     let args = run_args(send, &preview, paper.as_deref());
     std::thread::spawn(move || {
-        let result = match deckle_core::quiet::command(&exe).args(&args).output() {
+        let cli = crate::commands::cli_command(&exe, &settings_file)
+            .args(&args)
+            .output();
+        let result = match cli {
             Ok(out) => parse_run(out.status.success(), &out.stdout, &out.stderr),
             Err(e) => RunResult {
                 ok: false,
@@ -1207,7 +1212,14 @@ mod tests {
             events: Default::default(),
             done: std::sync::Mutex::new(Some(tx)),
         });
-        daily_run(rec.clone(), exe, false, None).unwrap();
+        daily_run(
+            rec.clone(),
+            exe,
+            dir.path().join("settings.json"),
+            false,
+            None,
+        )
+        .unwrap();
         rx.recv_timeout(std::time::Duration::from_secs(30))
             .expect("daily-finished");
         let events = rec.events.lock().unwrap();
@@ -1217,6 +1229,34 @@ mod tests {
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["report"]["title"], "The Morning Deckle");
         assert_eq!(result["log"], "inbox: saved 1");
+    }
+
+    /// The CLI the Daily starts converts as the app's setting says.
+    #[cfg(unix)]
+    #[test]
+    fn daily_run_tells_the_cli_the_kindle_converter() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("deckle");
+        std::fs::write(
+            &exe,
+            "#!/bin/sh\nprintf '{\"converter\":\"%s\"}\\n' \"$DECKLE_KINDLE_CONVERTER\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, br#"{"kindle_converter":"native"}"#).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rec = Arc::new(Recorded {
+            events: Default::default(),
+            done: std::sync::Mutex::new(Some(tx)),
+        });
+        daily_run(rec.clone(), exe, settings, false, None).unwrap();
+        // A script written a moment ago can take tens of seconds to start on a busy Mac.
+        rx.recv_timeout(std::time::Duration::from_secs(180))
+            .expect("daily-finished");
+        let events = rec.events.lock().unwrap();
+        assert_eq!(events[0].1["report"]["converter"], "native", "{events:?}");
     }
 
     #[test]

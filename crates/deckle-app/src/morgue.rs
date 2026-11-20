@@ -112,10 +112,10 @@ pub fn morgue_show(date: String) -> Result<Option<Detail>, String> {
 
 /// Queues the edition for the Kindle again, through the bundled CLI (as `daily_run` does), so
 /// the Previewer fallback lives in one place.
-/// `exe` is the app's own binary.
-pub fn morgue_send(date: String, exe: &Path) -> Result<String, String> {
+/// `exe` is the app's own binary; it converts as the settings in `settings_file` say.
+pub fn morgue_send(date: String, exe: &Path, settings_file: &Path) -> Result<String, String> {
     date_of(&date)?;
-    let out = deckle_core::quiet::command(exe)
+    let out = crate::commands::cli_command(exe, settings_file)
         .args(["digest", "--json", "morgue", "send", &date])
         .output()
         .map_err(|e| format!("couldn't start {}: {e}", exe.display()))?;
@@ -166,6 +166,27 @@ mod tests {
             },
             stem: format!("deckle-daily-{date}"),
         }
+    }
+
+    /// Send again starts the CLI, which converts as the app's setting says.
+    #[cfg(unix)]
+    #[test]
+    fn morgue_send_tells_the_cli_the_kindle_converter() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("deckle");
+        std::fs::write(
+            &exe,
+            "#!/bin/sh\nprintf '{\"queued\":\"%s\"}\\n' \"$DECKLE_KINDLE_CONVERTER\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, br#"{"kindle_converter":"auto"}"#).unwrap();
+        assert_eq!(
+            morgue_send("2026-10-21".into(), &exe, &settings),
+            Ok("auto".into())
+        );
     }
 
     #[test]

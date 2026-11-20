@@ -24,18 +24,19 @@ const REVIEWED: &[(&str, usize, &str)] = &[
     ),
     (
         "deckle-app/src/commands.rs",
-        4,
-        "previewer from settings.json (web keeps saved); open/explorer/xdg-open",
+        6,
+        "previewer from settings.json (web keeps saved); open/explorer/xdg-open; \
+         cli_command: the app's own binary, from its callers",
     ),
     (
         "deckle-app/src/daily.rs",
-        4,
-        "the app's own binary; open/explorer/xdg-open",
+        3,
+        "open/explorer/xdg-open (the CLI through cli_command)",
     ),
     (
         "deckle-app/src/morgue.rs",
-        4,
-        "the app's own binary; open/explorer/xdg-open",
+        3,
+        "open/explorer/xdg-open (the CLI through cli_command)",
     ),
     (
         "deckle-cli/src/calibre.rs",
