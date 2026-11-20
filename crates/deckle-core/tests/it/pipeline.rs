@@ -2651,10 +2651,11 @@ fn under_auto_the_converters_warnings_come_before_the_fallback_and_previewers() 
 use deckle_kfx::container::KfxDoc;
 use deckle_kfx::ion::{Sym, Value};
 
-/// What the built-in route made of a book: the normalized EPUB's entries, the finished book
-/// and the report.
+/// What the built-in route made of a book: the normalized EPUB's entries, the book the
+/// converter wrote (before finishing), the finished book and the report.
 struct NativeRun {
     normalized: std::collections::BTreeMap<String, Vec<u8>>,
+    converted: Vec<u8>,
     kfx: Vec<u8>,
     report: RunReport,
 }
@@ -2673,6 +2674,7 @@ fn native_run(
     let prepared =
         deckle_core::pipeline::prepare_with(epub, &opts, &mut |_| {}, fetch).expect("prepared");
     assert_eq!(prepared.kind, BookKind::Kfx);
+    let converted = std::fs::read(&prepared.book).unwrap();
     let report = deckle_core::pipeline::finish(
         &prepared,
         &mut deckle_core::deliver::Conn::new(&opts.target),
@@ -2686,6 +2688,7 @@ fn native_run(
     let _ = std::fs::remove_dir_all(work);
     NativeRun {
         normalized,
+        converted,
         kfx,
         report,
     }
@@ -2883,6 +2886,8 @@ fn a_png_cover_normalize_makes_a_jpeg_is_the_built_in_books_cover() {
     assert!(r.report.normalize.cover_converted_to_jpeg);
     assert!(!r.normalized.contains_key("OEBPS/cover.png"));
     let jpeg = r.normalized.get("OEBPS/cover.jpg").expect("cover.jpg");
+    assert_eq!(jpeg[..3], [0xFF, 0xD8, 0xFF], "a JPEG");
+    assert_eq!(jpeg[2..4], [0xFF, 0xE0], "JFIF");
     let cover = deckle_core::inspect::inspect_kfx(&r.kfx)
         .unwrap()
         .cover
@@ -3010,7 +3015,8 @@ fn notes_normalize_writes_are_pop_up_notes_in_the_built_in_book() {
 }
 
 /// The book's own title and author reach the built-in book, and so do the ones the metadata
-/// fill adds to a book that has none.
+/// fill adds to a book that has none. The converter writes both (`author` as the display
+/// name); finishing then stamps the author in sort form, whichever converter made the book.
 #[test]
 fn the_title_and_author_reach_the_built_in_book_own_or_filled() {
     let dir = tempfile::tempdir().unwrap();
@@ -3026,9 +3032,11 @@ fn the_title_and_author_reach_the_built_in_book_own_or_filled() {
         files,
     );
     let r = native_run(&own, |_| {}, &mut no_fetch);
+    let c = deckle_core::inspect::inspect_kfx(&r.converted).unwrap();
+    assert_eq!(c.info.title, "Pairing");
+    assert_eq!(names(&c.info), ["Test Author"]);
     let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
     assert_eq!(k.info.title, "Pairing");
-    // Finishing stamps authors in sort form, whichever converter made the book.
     assert_eq!(names(&k.info), ["Author, Test"]);
 
     let bare = epub_of(
@@ -3052,6 +3060,9 @@ fn the_title_and_author_reach_the_built_in_book_own_or_filled() {
     );
     let opf = String::from_utf8(r.normalized["OEBPS/content.opf"].clone()).unwrap();
     assert!(opf.contains(">Filled Title</dc:title>"), "{opf}");
+    let c = deckle_core::inspect::inspect_kfx(&r.converted).unwrap();
+    assert_eq!(c.info.title, "Filled Title");
+    assert_eq!(names(&c.info), ["Filled Author"]);
     let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
     assert_eq!(k.info.title, "Filled Title");
     assert_eq!(names(&k.info), ["Author, Filled"]);
@@ -3084,7 +3095,10 @@ fn an_embedded_font_survives_normalize_and_is_embedded_in_the_built_in_book() {
     assert_eq!(faces, [font.as_slice()]);
 }
 
-/// A language tag `normalize` repairs (`en_GB` to `en-GB`) is the built-in book's language.
+/// A language tag `normalize` repairs (`de_AT` to `de-AT`): the repaired tag is in the OPF
+/// and on the chapter's root, the converter writes its primary language (`de`: like calibre it
+/// keeps only that, from `de_AT` as from `de-AT`, so it doesn't need the repair), and the
+/// finished book carries the whole tag, which finishing stamps from the book's details.
 #[test]
 fn the_language_normalize_repairs_is_the_built_in_books_language() {
     let dir = tempfile::tempdir().unwrap();
@@ -3092,18 +3106,29 @@ fn the_language_normalize_repairs_is_the_built_in_books_language() {
         dir.path(),
         "language.epub",
         "<dc:title>Pairing</dc:title><dc:creator>Test Author</dc:creator>\
-         <dc:language>en_GB</dc:language>",
+         <dc:language>de_AT</dc:language>",
         &format!("{NAV_ITEM}{C0_ITEM}"),
         "<itemref idref=\"c0\"/>",
         &[
             ("nav.xhtml", NAV),
-            ("c0.xhtml", &page("One", "<h1>One</h1><p>Colour.</p>")),
+            ("c0.xhtml", &page("Eins", "<h1>Eins</h1><p>Text.</p>")),
         ],
     );
     let r = native_run(&epub, |_| {}, &mut no_fetch);
     assert!(r.report.normalize.language_tags_fixed >= 1);
+    let c = deckle_core::inspect::inspect_kfx(&r.converted).unwrap();
+    assert_eq!(c.info.language, "de", "the converter's language");
     let opf = String::from_utf8(r.normalized["OEBPS/content.opf"].clone()).unwrap();
-    assert!(opf.contains(">en-GB</dc:language>"), "{opf}");
+    assert!(opf.contains(">de-AT</dc:language>"), "{opf}");
+    let c0 = String::from_utf8(r.normalized["OEBPS/c0.xhtml"].clone()).unwrap();
+    let doc = roxmltree::Document::parse(&c0).unwrap();
+    let root = doc.root_element();
+    assert_eq!(root.attribute("lang"), Some("de-AT"), "{c0}");
+    assert_eq!(
+        root.attribute(("http://www.w3.org/XML/1998/namespace", "lang")),
+        Some("de-AT"),
+        "{c0}"
+    );
     let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
-    assert_eq!(k.info.language, "en-GB");
+    assert_eq!(k.info.language, "de-AT");
 }
