@@ -190,6 +190,16 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Removes a half-written `part` folder an earlier try left. One that can't be removed is an
+/// error: what is left of it would go into the new entry (a stale `book.kfx` beside a new
+/// `book.kpf`, which `load_prepared` prefers).
+fn remove_leftover(part: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(part) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 impl Queue {
     /// `<cache dir>/outbox`.
     pub fn default_dir() -> PathBuf {
@@ -370,7 +380,7 @@ impl Queue {
         let stem = name.strip_suffix(".kfx").unwrap_or(name);
         // Written aside and renamed, so a `watch` never sees half an entry.
         let part = self.dir.join(format!("{stem}.{PREPARED_EXT}.part"));
-        let _ = std::fs::remove_dir_all(&part);
+        remove_leftover(&part)?;
         std::fs::create_dir_all(&part)?;
         std::fs::copy(&prepared.book, part.join(book_file(prepared.kind)))?;
         std::fs::write(part.join("fallback.kfx"), fallback)?;
@@ -415,7 +425,7 @@ impl Queue {
         part.push(".part");
         let part = self.dir.join(part);
         if entry.is_dir() {
-            let _ = std::fs::remove_dir_all(&part);
+            remove_leftover(&part)?;
             copy_dir(entry, &part)?;
         } else {
             std::fs::copy(entry, &part)?;
@@ -1179,6 +1189,49 @@ mod tests {
         entry
     }
 
+    /// A leftover `<name>.part` folder that can't be removed: it holds a stale `book.kfx` and
+    /// a non-empty folder with no write permission. Returns the folder to unlock afterwards.
+    #[cfg(unix)]
+    fn stuck_part(part: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = part.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(part.join("book.kfx"), b"stale").unwrap();
+        std::fs::write(locked.join("x"), b"x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        locked
+    }
+
+    /// Gives write permission back to `locked`, wherever the entry it was in now is.
+    #[cfg(unix)]
+    fn unlock(locked: &Path, dest: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        for dir in [locked.to_path_buf(), dest.join("locked")] {
+            if dir.exists() {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+    }
+
+    /// A leftover half-copy that can't be removed stops the adopt, so nothing stale from it
+    /// becomes part of the entry.
+    #[test]
+    #[cfg(unix)]
+    fn adopt_stops_on_a_leftover_part_it_cannot_remove() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = Queue::new(tmp.path().join("other"));
+        let q = Queue::new(tmp.path().join("outbox"));
+        let src = fake_prepared_entry(&other.dir, "kitchen-book", "one");
+        let locked = stuck_part(&q.dir.join("kitchen-book.book.part"));
+        let got = q.adopt_for(&src, "G000MOM");
+        unlock(&locked, &q.dir.join("kitchen-book.book"));
+        assert_eq!(
+            got.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        assert!(!q.dir.join("kitchen-book.book").exists());
+    }
+
     #[test]
     fn adopt_prepared_entry_keeps_name_and_owner() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1778,6 +1831,23 @@ mod tests {
             r.warnings
                 .iter()
                 .any(|w| w.contains("not finished for this Kindle"))
+        }
+
+        /// A leftover half-written entry that can't be removed stops the add: otherwise its
+        /// stale `book.kfx` would sit beside the new book and `load_prepared` would take it.
+        #[test]
+        #[cfg(unix)]
+        fn add_stops_on_a_leftover_part_it_cannot_remove() {
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let locked = stuck_part(&q.dir.join("Links.book.part"));
+            let got = q.add_prepared(&prepared_native(), NAME, None);
+            unlock(&locked, &q.dir.join("Links.book"));
+            assert_eq!(
+                got.unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+            assert!(!q.dir.join("Links.book").exists());
         }
 
         #[test]
