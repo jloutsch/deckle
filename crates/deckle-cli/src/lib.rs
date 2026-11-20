@@ -1272,8 +1272,9 @@ fn located_unless_native(
 
 /// What the command line adds to a book's report when Kindle Previewer isn't installed and the
 /// book reached the convert stage (so the built-in converter took it): once per process, that
-/// the default stood in for Previewer; and, under a book it refused, that Previewer can convert
-/// it (not under `native`, which never uses Previewer).
+/// the default stood in for Previewer, unless the book's own warning
+/// ([`deckle_core::pipeline::MADE_BY_BUILT_IN`]) says so already; and, under a book it refused,
+/// that Previewer can convert it (not under `native`, which never uses Previewer).
 pub(crate) fn converter_notes(r: &mut RunReport, opts: &RunOptions) {
     use deckle_core::pipeline::KindleConverter;
     if opts.kindle_converter == KindleConverter::Native
@@ -1285,7 +1286,12 @@ pub(crate) fn converter_notes(r: &mut RunReport, opts: &RunOptions) {
     {
         return;
     }
-    if opts.kindle_converter == KindleConverter::Previewer {
+    if opts.kindle_converter == KindleConverter::Previewer
+        && !r
+            .warnings
+            .iter()
+            .any(|w| w == deckle_core::pipeline::MADE_BY_BUILT_IN)
+    {
         static SAID: std::sync::Once = std::sync::Once::new();
         SAID.call_once(|| {
             eprintln!("Kindle Previewer is not installed; using the built-in converter.")

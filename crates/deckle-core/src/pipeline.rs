@@ -109,6 +109,12 @@ pub enum KindleConverter {
     Auto,
 }
 
+/// The warning on a book the built-in converter made because Kindle Previewer isn't installed,
+/// under the default setting (once per book; not under `native` or `auto`, which the owner
+/// chose).
+pub const MADE_BY_BUILT_IN: &str =
+    "convert: made by the built-in converter (beta); Kindle Previewer is not installed";
+
 /// What converts one book, as [`route`] picks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -487,6 +493,10 @@ pub fn prepare_with(
         ),
         Err(Box::new(report))
     );
+    // The default setting stood in for a missing Previewer: the book's row says so.
+    if missing && kind == BookKind::Kfx && opts.kindle_converter == KindleConverter::Previewer {
+        report.warnings.push(MADE_BY_BUILT_IN.to_owned());
+    }
     report.kpf = Some(book.clone());
     Ok(Prepared {
         report,

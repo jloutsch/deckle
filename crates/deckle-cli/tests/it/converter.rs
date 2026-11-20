@@ -6,6 +6,9 @@ use assert_cmd::Command;
 use std::path::{Path, PathBuf};
 
 const NOTE: &str = "Kindle Previewer is not installed; using the built-in converter.";
+/// A book's warning when the default setting stood in for a missing Previewer.
+const MADE: &str =
+    "convert: made by the built-in converter (beta); Kindle Previewer is not installed";
 const HINT: &str = "Kindle Previewer can convert this book if you install it.";
 
 /// `deckle` with its home, caches and configs in `home`, and no Previewer.
@@ -89,12 +92,20 @@ fn stderr(o: &std::process::Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
+/// The default stood in for a missing Previewer on each of `books` made: each book's warning
+/// says so, and the once-per-process note doesn't say it again.
+fn said_made_by_built_in(o: &std::process::Output, books: usize) {
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(out.matches(MADE).count(), books, "{out}");
+    assert!(!stderr(o).contains(NOTE), "{}", stderr(o));
+}
+
 #[test]
 fn run_without_previewer_writes_a_kfx_and_says_so_once() {
     let tmp = tempfile::tempdir().unwrap();
     let out = tmp.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
-    // Two books, one line: the note is per process.
+    // Two books, each with its warning, and no note besides.
     let second = tmp.path().join("second.epub");
     std::fs::copy(links(), &second).unwrap();
     let o = deckle(tmp.path())
@@ -113,7 +124,7 @@ fn run_without_previewer_writes_a_kfx_and_says_so_once() {
         assert_eq!(kfx.extension().unwrap(), "kfx");
         assert!(std::fs::read(&kfx).unwrap().starts_with(b"CONT"));
     }
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 2);
 }
 
 #[test]
@@ -130,7 +141,7 @@ fn converter_previewer_without_previewer_still_uses_the_built_in_converter() {
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(kfx_files(&out).len(), 1);
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
 }
 
 #[test]
@@ -167,7 +178,7 @@ fn convert_without_previewer_writes_a_kfx() {
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(std::fs::read(&out).unwrap().starts_with(b"CONT"));
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
 }
 
 #[test]
@@ -228,6 +239,10 @@ fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
             "{converter}: {text}"
         );
         assert_eq!(text.contains(HINT), hint, "{converter}: {text}");
+        // Nothing was made, so no book's warning: the default's note says what was used.
+        assert!(!text.contains(MADE), "{converter}: {text}");
+        let noted = usize::from(converter == "previewer");
+        assert_eq!(stderr(&o).matches(NOTE).count(), noted, "{converter}");
     }
 }
 
@@ -264,7 +279,7 @@ fn an_unknown_converter_in_the_environment_is_an_error_naming_the_three() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
 }
 
 #[test]
@@ -390,7 +405,7 @@ fn digest_run_without_previewer_makes_a_kindle_copy() {
     let kfx = kfx_files(&out);
     assert_eq!(kfx.len(), 1, "{kfx:?}");
     assert!(std::fs::read(&kfx[0]).unwrap().starts_with(b"CONT"));
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
 }
 
 /// No Previewer, default setting, export folders, and a Kindle this household has: named in
@@ -498,7 +513,7 @@ fn digest_run_with_nothing_set_up_and_no_previewer_makes_a_kindle_copy() {
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert!(v["run"]["error"].is_null(), "{}", v["run"]);
     assert_eq!(outbox_papers(&home).len(), 1);
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
 }
 
 /// A Kobo household with no Previewer that chose the built-in converter: the Kobo gets its
@@ -580,7 +595,7 @@ fn the_apps_saved_converter_applies_without_flag_or_variable() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
     // An unknown saved word is the default, not an error.
     std::fs::write(app.join("settings.json"), r#"{"kindle_converter":"bogus"}"#).unwrap();
     let o = deckle(&home)
@@ -591,7 +606,7 @@ fn the_apps_saved_converter_applies_without_flag_or_variable() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
-    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    said_made_by_built_in(&o, 1);
 }
 
 /// A book dropped in the Inbox of a Kobo household with no Previewer: under the default its

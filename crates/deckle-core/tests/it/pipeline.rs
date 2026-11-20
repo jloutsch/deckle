@@ -2088,6 +2088,39 @@ fn the_built_in_converter_prepares_a_kfx_without_previewer() {
     }
 }
 
+/// A book the built-in converter made because Previewer isn't installed, under the default
+/// setting: one warning on its report says so (the phase 4 review's I-2). Not under `native`
+/// or `auto`, which the owner chose, and not on a book it refused.
+#[test]
+fn a_book_made_without_previewer_under_the_default_says_so_once() {
+    use deckle_core::pipeline::MADE_BY_BUILT_IN;
+    assert_eq!(
+        MADE_BY_BUILT_IN,
+        "convert: made by the built-in converter (beta); Kindle Previewer is not installed"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    for (c, times) in [
+        (KindleConverter::Previewer, 1),
+        (KindleConverter::Native, 0),
+        (KindleConverter::Auto, 0),
+    ] {
+        let opts = converter_opts(dir.path(), c, no_previewer());
+        let r = run(&epub, &opts);
+        assert_eq!(r.error, None, "{c:?}");
+        let said = r.warnings.iter().filter(|w| *w == MADE_BY_BUILT_IN).count();
+        assert_eq!(said, times, "{c:?}: {:?}", r.warnings);
+    }
+    let opts = converter_opts(dir.path(), KindleConverter::Previewer, no_previewer());
+    let refused = prepare(&math_book(dir.path()), &opts, &mut |_| {}).unwrap_err();
+    assert!(refused.error.is_some());
+    assert!(
+        !refused.warnings.iter().any(|w| w == MADE_BY_BUILT_IN),
+        "{:?}",
+        refused.warnings
+    );
+}
+
 #[test]
 fn the_built_in_converters_warnings_reach_the_report_prefixed() {
     let dir = tempfile::tempdir().unwrap();
