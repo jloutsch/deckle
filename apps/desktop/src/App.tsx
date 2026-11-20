@@ -34,12 +34,14 @@ import { readsRtl, withDirection } from "./comicDirection";
 import Login from "./web/Login";
 import Unavailable from "./web/Unavailable";
 import { NO_DEVICE_REASON, PREVIEWER_REASON } from "./web/gates";
+import { needsPreviewer, previewerPill, sendNeedsPreviewer } from "./converter";
 import type { BookRow, BookState, CatalogView, CoverChoice, BookEdit, DeviceRow, LibraryStatus, ReaderRow, PlanRow, PreviewerStatus, RunTarget, Settings, UpgradeOf } from "./types";
 
 const DEFAULT_SETTINGS: Settings = {
   book_presets: {},
   book_directions: {},
   previewer_path: null,
+  kindle_converter: "previewer",
   cde: "auto",
   pages_auto: true,
   llm_provider: "off",
@@ -515,15 +517,14 @@ function Deckle() {
 
   const start = async (target: RunTarget) => {
     if (runnable.length === 0 || busy) return;
-    // A finished KFX is copied as is; only EPUBs need Kindle Previewer. A reMarkable gets EPUB
-    // or an image PDF, never KFX, so it needs no Previewer either.
-    if (!previewer?.found && target.kind !== "remarkable" && runnable.some((b) => b.mode !== "ready")) {
+    // The built-in converter makes every other book; a fixed-layout one needs Kindle Previewer.
+    if (sendNeedsPreviewer(previewer, target, runnable)) {
       // No Previewer to download on the server: say why, nothing to open.
       if (caps.web) {
         setNotice(PREVIEWER_REASON);
         return;
       }
-      setNotice("Kindle Previewer is not installed. Open Settings to download it or point Deckle at it.");
+      setNotice("Kindle Previewer is not installed, and comics and other fixed-layout books need it. Open Settings to download it or point Deckle at it.");
       openSettings("sending");
       return;
     }
@@ -679,7 +680,7 @@ function Deckle() {
               Devices
             </button>
           </div>
-          {!previewer?.found && previewer && !caps.web && (
+          {previewerPill(previewer, books, caps.web) && (
             <button className="pill warn" onClick={() => openSettings("sending")}>
               Kindle Previewer not found
             </button>
@@ -890,7 +891,7 @@ function Deckle() {
           )}
           </div>
           <div className="send-foot">
-            {caps.web && previewer && !previewer.found && <Unavailable reason={PREVIEWER_REASON} />}
+            {caps.web && previewer && !previewer.found && books.some(needsPreviewer) && <Unavailable reason={PREVIEWER_REASON} />}
             {deviceControl}
             <button className="primary send" onClick={sendToKindle} disabled={busy || !device || runnable.length === 0}>
               {busy ? "Working…" : runnable.length === 0 ? "Send to Kindle" : `Send ${runnable.length === 1 ? "1 book" : `${runnable.length} books`} to Kindle`}

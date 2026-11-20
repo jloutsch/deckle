@@ -17,6 +17,8 @@ export interface BookRow {
   /** A comic (CBZ, CBR, page folder): whether it reads right to left before any choice in
    * settings. null: not a comic. */
   comic_rtl: boolean | null;
+  /** A comic or other fixed-layout book, which only Kindle Previewer converts. */
+  fixed_layout: boolean;
 }
 
 export interface BookState extends BookRow {
@@ -206,6 +208,8 @@ export interface Settings {
   /** A comic's reading order, set per book by its path (#280). */
   book_directions: Record<string, ReadingDirection>;
   previewer_path: string | null;
+  /** What makes the Kindle book: Kindle Previewer when found (else the built-in converter), the built-in converter, or the built-in converter with Previewer for books it can't do. */
+  kindle_converter: "previewer" | "native" | "auto";
   cde: "auto" | "pdoc" | "ebok";
   pages_auto: boolean;
   llm_provider: "off" | "anthropic" | "openai" | "ollama";
@@ -287,7 +291,7 @@ export const STAGES = ["inspect", "normalize", "convert", "repackage", "enrich",
 export const STAGE_LABEL: Record<string, string> = {
   inspect: "Reading",
   normalize: "Cleaning",
-  convert: "Kindle Previewer",
+  convert: "Converting",
   repackage: "Building KFX",
   enrich: "X-Ray & Word Wise",
   deliver: "Copying",

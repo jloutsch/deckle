@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useCapabilities } from "../capabilities";
+import { CONVERTERS, PREVIEWER_MISSING } from "../converter";
 import Unavailable from "../web/Unavailable";
 import { PREVIEWER_REASON } from "../web/gates";
 import type { DeviceRow, PreviewerStatus, Settings } from "../types";
@@ -62,16 +63,30 @@ export default function Sending({ settings, set, previewer, onPickPreviewer, dev
         )}
       </fieldset>
 
+      <fieldset className="mode-cards">
+        <legend>What makes the Kindle book</legend>
+        <div className="mode-grid">
+          {CONVERTERS.map((c) => (
+            <label key={c.value} className={`mode-card ${settings.kindle_converter === c.value ? "on" : ""}`}>
+              <span className="mode-head">
+                <input type="radio" name="kindle-converter" checked={settings.kindle_converter === c.value} onChange={() => set("kindle_converter", c.value)} />
+                <strong>{c.label}</strong>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <section className="set-card set-pad" aria-label="Kindle Previewer">
         <div className="set-card-head">
-          <span className={`setup-mark ${previewer?.found ? "ok" : "todo"}`} aria-hidden="true">
-            {previewer?.found ? "✓" : "!"}
+          <span className={`setup-mark ${previewer?.found ? "ok" : "optional"}`} aria-hidden="true">
+            {previewer?.found ? "✓" : "–"}
           </span>
           <strong>{previewer?.found ? "Kindle Previewer is ready" : "Kindle Previewer wasn't found"}</strong>
           {previewer?.version && <span className="muted">version {previewer.version}</span>}
         </div>
         <p className="muted">
-          Amazon's free tool that turns a book into the Kindle's own format.{" "}
+          {previewer && !previewer.found ? PREVIEWER_MISSING : "Amazon's free tool that turns a book into the Kindle's own format."}{" "}
           {caps.web ? null : previewer?.found ? (
             "Deckle finds it by itself; choose it only if it lives somewhere unusual."
           ) : (

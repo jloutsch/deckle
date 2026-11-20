@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The one-line reasons a feature the web app can't offer gives in its place.
 
-export const PREVIEWER_REASON = "Kindle book conversion needs Kindle Previewer, which doesn't run on Linux.";
+export const PREVIEWER_REASON = "Fixed-layout books need Kindle Previewer, which doesn't run on Linux.";
 export const NO_DEVICE_REASON = "No e-reader is connected to this server.";
 export const REVEAL_REASON = "Show in folder isn't available in the web app.";
 export const UPDATER_REASON = "Updates come with a new image tag.";

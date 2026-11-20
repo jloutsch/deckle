@@ -102,7 +102,7 @@ export function FolderSettings({ e, onPatch, onRemove, onSetup }: { e: ExportCon
       <p className="muted small">
         {e.format === "kepub"
           ? "A Kobo linked to Dropbox fetches the paper from Apps/Rakuten Kobo when you tap Sync."
-          : "An EPUB opens in any reader; Kindle Previewer isn't needed for these."}
+          : "An EPUB opens in any reader."}
       </p>
       <button className="quiet" onClick={onRemove}>
         Stop putting the paper in {e.name}

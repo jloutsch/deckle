@@ -29,6 +29,7 @@ export interface Entry {
 
 export const INDEX: Entry[] = [
   { label: "Kindle Previewer", page: "sending", words: "previewer amazon convert kpf location path" },
+  { label: "What makes the Kindle book", page: "sending", words: "kindle converter built-in native beta kfx previewer auto" },
   { label: "Library folder", page: "library", words: "library folder keep copy" },
   { label: "Shelves from calibre", page: "library", words: "calibre shelves collections kobo koreader tags series author rules" },
   { label: "Reading data into calibre", page: "library", words: "calibre write back progress read finished last read rating stars columns calibredb content server" },
@@ -109,7 +110,7 @@ export function setupChecks(a: { previewer: PreviewerStatus | null; library: Lib
       ? { key: "previewer", title: "Kindle Previewer", state: "looking for it…", mark: "ok", page: "sending" }
       : a.previewer.found
         ? { key: "previewer", title: "Kindle Previewer", state: "found, so books can be converted", mark: "ok", page: "sending" }
-        : { key: "previewer", title: "Kindle Previewer", state: "not found: Deckle can't convert books without it", mark: "todo", fix: "Choose…", page: "sending" },
+        : { key: "previewer", title: "Kindle Previewer", state: "not found: only comics and other fixed-layout books need it", mark: "optional", fix: "Choose…", page: "sending" },
   );
   if (a.library)
     out.push(
