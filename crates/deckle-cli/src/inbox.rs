@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use deckle_core::deliver::{Target, device_filename};
-use deckle_core::pipeline::{RunOptions, XRayMode, prepare};
+use deckle_core::pipeline::{KindleConverter, RunOptions, XRayMode, prepare};
 use deckle_core::queue::Queue;
 use deckle_digest::inbox::{ScanReport, Skip, scan_for_kindles};
 use deckle_digest::reading::ReadingQueue;
@@ -56,19 +56,23 @@ fn send_later(
 
 /// The `deckle run` pipeline up to the KPF, queued as a prepared book named like `deckle run`
 /// names it. At push it gets the cover rule's choice for that Kindle, X-Ray and Word Wise at
-/// the default level (device-aware build §4.5). The converter is the one `DECKLE_KINDLE_CONVERTER`
-/// names, else the default; a book that needs Kindle Previewer (fixed layout, or the setting
-/// picks one that won't start) waits in the Inbox until it can be used.
-pub(crate) fn pipeline() -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
-    pipeline_with(None)
+/// the default level (device-aware build §4.5), by `kindle_converter` (the caller's
+/// `converter()`; its error makes every book wait). A book that needs Kindle Previewer (fixed
+/// layout, or the setting picks one that won't start) waits in the Inbox until it can be used.
+pub(crate) fn pipeline(
+    kindle_converter: Result<KindleConverter, String>,
+) -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
+    pipeline_with(None, kindle_converter)
 }
 
 /// [`pipeline`] with Kindle Previewer at `previewer` (else found as `deckle run` finds it).
 pub(crate) fn pipeline_with(
     previewer: Option<PathBuf>,
+    kindle_converter: Result<KindleConverter, String>,
 ) -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
     move |book, outbox, owner| {
-        let kindle_converter = crate::converter(None)
+        let kindle_converter = kindle_converter
+            .clone()
             .map_err(|e| Skip::Retry(format!("can't convert books yet: {e}")))?;
         let opts = RunOptions {
             kindle_converter,
@@ -419,7 +423,7 @@ mod tests {
             &s.outbox,
             later(),
             &[],
-            &mut pipeline_with(Some(missing)),
+            &mut pipeline_with(Some(missing), Ok(KindleConverter::Previewer)),
         );
         assert_eq!(r.sent.len(), 1, "{:?} {:?}", r.unreadable, r.retry);
         assert!(r.unreadable.is_empty(), "{:?}", r.unreadable);
@@ -453,7 +457,10 @@ mod tests {
             &s.outbox,
             later(),
             &[],
-            &mut pipeline_with(Some(crate::tests::fake_previewer())),
+            &mut pipeline_with(
+                Some(crate::tests::fake_previewer()),
+                Ok(KindleConverter::Previewer),
+            ),
         );
         assert_eq!(r.sent.len(), 1, "{:?} {:?}", r.unreadable, r.retry);
         assert_eq!(

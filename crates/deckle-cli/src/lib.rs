@@ -1186,7 +1186,7 @@ fn app_converter(path: &Path) -> Option<deckle_core::pipeline::KindleConverter> 
 
 /// Whether this household has, or sends to, a Kindle: the paper is bound to one, a Kindle has
 /// its own entry in `[sync.devices]` (a name or a setting), the desktop app has seen one
-/// (`devices.json`), or one is plugged in now.
+/// (`devices.json`, which holds Kindles only), or one is plugged in now.
 fn kindle_known(cfg: &deckle_digest::Config) -> bool {
     kindle_known_from(cfg, &deckle_core::devices::default_registry_file(), || {
         detect_kindle().is_some()
@@ -1199,10 +1199,19 @@ fn kindle_known_from(
     plugged_in: impl FnOnce() -> bool,
 ) -> bool {
     !cfg.kindle.trim().is_empty()
-        || !cfg.sync.devices.is_empty()
+        || cfg.sync.devices.keys().any(|id| is_kindle_id(id))
         || deckle_core::devices::DeviceRegistry::load(registry)
             .is_ok_and(|r| !r.profiles.is_empty())
         || plugged_in()
+}
+
+/// Whether a `[sync.devices]` key is a Kindle's: every key but an e-reader's, which are
+/// `kobo/<serial>`, `pocketbook/<volume>` (`Reader::id`) and `remarkable/usb|ssh`. A Kindle's is
+/// its serial, `<product>/mtp` or `<model>/<volume>[#serial]` (`sync::device_id`).
+fn is_kindle_id(id: &str) -> bool {
+    !["kobo/", "pocketbook/", "remarkable/"]
+        .iter()
+        .any(|reader| id.starts_with(reader))
 }
 
 /// Why `digest run` or the Inbox makes no Kindle copy of a reflowable book.
@@ -3480,7 +3489,7 @@ fn digest(
             let date = parse_date(date.as_deref())?;
             std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
             let now = deckle_digest::chrono::Utc::now();
-            scan_inbox(&cfg, false);
+            scan_inbox(&cfg, false, converter(None));
             let net = household_net(&path, &cfg);
             let built = deckle_digest::build_gathered(
                 &cfg,
@@ -3617,7 +3626,7 @@ fn digest(
             let converted = work.join("kfx");
             std::fs::create_dir_all(&converted).map_err(|e| e.to_string())?;
             let now = deckle_digest::chrono::Utc::now();
-            scan_inbox(&cfg, false);
+            scan_inbox(&cfg, false, Ok(kindle_converter));
             let net = household_net(&path, &cfg);
             let first = deckle_digest::build_gathered(
                 &cfg,
@@ -4276,19 +4285,21 @@ fn digest(
                 wireless.tick(&cfg, &path);
                 calibre_writer.tick();
                 shelves_publisher.tick();
-                scan_inbox(&cfg, true);
+                scan_inbox(&cfg, true, converter(None));
                 say_once(
                     "cookbook",
                     &mut build_error,
-                    cookbook_delivery::rebuild_if_dirty(&cookbook, None).map(|built| {
-                        if let Some(b) = built {
-                            eprintln!(
-                                "cookbook: rebuilt with {} {}, sent when each Kindle connects",
-                                b.recipes,
-                                if b.recipes == 1 { "recipe" } else { "recipes" }
-                            );
-                        }
-                    }),
+                    cookbook_delivery::rebuild_if_dirty(&cookbook, None, converter(None)).map(
+                        |built| {
+                            if let Some(b) = built {
+                                eprintln!(
+                                    "cookbook: rebuilt with {} {}, sent when each Kindle connects",
+                                    b.recipes,
+                                    if b.recipes == 1 { "recipe" } else { "recipes" }
+                                );
+                            }
+                        },
+                    ),
                 );
                 let kindle = detect_kindle();
                 let id = kindle.as_ref().map(deckle_core::sync::device_id);
@@ -7010,7 +7021,12 @@ fn reading_queue(cfg: &deckle_digest::Config) -> deckle_digest::reading::Reading
 /// Queues what was dropped in the Inbox folder: articles for the paper, books for the
 /// outbox (design §10). Says so when it found anything. Recipes for the cookbook are added
 /// only with `recipes` (the watcher): fetching a backlog of them must not hold up a build.
-fn scan_inbox(cfg: &deckle_digest::Config, recipes: bool) {
+/// `kindle_converter`: the run's `converter()` (`digest run`'s flag reaches the Inbox this way).
+fn scan_inbox(
+    cfg: &deckle_digest::Config,
+    recipes: bool,
+    kindle_converter: Result<deckle_core::pipeline::KindleConverter, String>,
+) {
     let dir = match deckle_digest::inbox::saved_path("[reading] inbox", &cfg.reading.inbox) {
         Ok(d) => d,
         Err(e) => {
@@ -7027,13 +7043,13 @@ fn scan_inbox(cfg: &deckle_digest::Config, recipes: bool) {
     let readers = reader_seen().then(epub_queue);
     // An e-reader takes the book, and with no Previewer and no Kindle known (default setting)
     // there is no Kindle copy, as before the built-in converter: the e-reader's copy is done.
-    let held = match (&readers, converter(None)) {
-        (Some(_), Ok(c)) => kindle_copy_held(c, None, || kindle_known(cfg))
+    let held = match (&readers, &kindle_converter) {
+        (Some(_), Ok(c)) => kindle_copy_held(*c, None, || kindle_known(cfg))
             .ok()
             .flatten(),
         _ => None,
     };
-    let mut pipeline = inbox::pipeline();
+    let mut pipeline = inbox::pipeline(kindle_converter);
     let kindle =
         move |book: &Path, outbox: &deckle_core::queue::Queue, owner: Option<&str>| match &held {
             Some(h) => Err(deckle_digest::inbox::Skip::Retry(format!(
@@ -7339,6 +7355,36 @@ mod tests {
             },
         );
         assert!(kindle_known_from(&named, &no_registry, || false));
+        // An e-reader's entry is not a Kindle's: `kobo/<serial>`, `pocketbook/<volume>`,
+        // `remarkable/usb|ssh` (`Reader::id`, `Remarkable::id`).
+        let mut readers = deckle_digest::Config::default();
+        for id in [
+            "kobo/N4181",
+            "pocketbook/PB632",
+            "remarkable/usb",
+            "remarkable/ssh",
+        ] {
+            readers.sync.devices.insert(
+                id.into(),
+                deckle_digest::config::DeviceSync {
+                    prune: Some(false),
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(!kindle_known_from(&readers, &no_registry, || false));
+        // A Kindle's, in each form `sync::device_id` gives, with only a setting.
+        for id in ["G0001", "Kindle/mtp", "Kindle Paperwhite/Kindle#G0002"] {
+            let mut one = readers.clone();
+            one.sync.devices.insert(
+                id.into(),
+                deckle_digest::config::DeviceSync {
+                    cookbook: Some(false),
+                    ..Default::default()
+                },
+            );
+            assert!(kindle_known_from(&one, &no_registry, || false), "{id}");
+        }
         let registry = tmp.path().join("seen.json");
         deckle_core::devices::DeviceRegistry {
             profiles: vec![deckle_core::devices::DeviceProfile::new(

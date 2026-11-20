@@ -437,7 +437,7 @@ pub(super) fn send_core(
 ) -> Result<SendSummary, String> {
     // A book that was never built is due, so this builds it; it waits if the watcher is
     // building right now.
-    let made = cookbook_delivery::rebuild_waiting(store, None)?;
+    let made = cookbook_delivery::rebuild_waiting(store, None, crate::converter(None))?;
     if let Some(b) = &made {
         built(b);
     }

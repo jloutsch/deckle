@@ -570,7 +570,12 @@ fn the_inbox_makes_a_kindle_copy_for_a_kobo_household_only_when_asked() {
     if usb_kindle_connected() {
         return;
     }
-    for (converter, kindle_copy) in [("previewer", false), ("native", true)] {
+    // The variable, the default, and `digest run`'s own flag, which reaches the Inbox scan.
+    for (converter, flag, kindle_copy) in [
+        ("previewer", None, false),
+        ("native", None, true),
+        ("previewer", Some("native"), true),
+    ] {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().join("home");
         let kobo = tmp.path().join("KOBOeReader");
@@ -590,12 +595,15 @@ fn the_inbox_makes_a_kindle_copy_for_a_kobo_household_only_when_asked() {
             &home,
             &format!("\n[reading]\ninbox = {:?}\n", inbox.display().to_string()),
         );
-        let o = deckle(&home)
-            .env("DECKLE_MOUNTS", &kobo)
+        let mut c = deckle(&home);
+        c.env("DECKLE_MOUNTS", &kobo)
             .env("DECKLE_KINDLE_CONVERTER", converter)
-            .args(["--json", "digest", "run", "--date", "2026-10-23"])
-            .output()
-            .unwrap();
+            .args(["--json", "digest", "run", "--date", "2026-10-23"]);
+        if let Some(f) = flag {
+            c.args(["--converter", f]);
+        }
+        let o = c.output().unwrap();
+        let converter = format!("{converter} {flag:?}");
         assert!(o.status.success(), "{converter}: {}", stderr(&o));
         assert!(
             !inbox.join("Links.epub").exists(),
@@ -620,4 +628,27 @@ fn the_inbox_makes_a_kindle_copy_for_a_kobo_household_only_when_asked() {
             .any(|e| e.unwrap().file_name().to_string_lossy().contains("Links"));
         assert!(on_kobo, "{converter}: the Kobo got its copy");
     }
+}
+
+/// A Kobo household whose `[sync.devices]` holds only the Kobo's own entry (documented in
+/// `docs/daily.md`), no Previewer: no Kindle copy, the same note as before the built-in converter.
+#[test]
+fn a_kobo_entry_in_sync_devices_is_not_a_kindle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let kobo = tmp.path().join("KOBOeReader");
+    fake_kobo(&kobo);
+    paper_config_with(&home, "\n[sync.devices.'kobo/N4181']\nprune = false\n");
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &kobo)
+        .args(["--json", "digest", "run", "--date", "2026-10-23"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["run"], serde_json::Value::Null);
+    let notes = v["build"]["notes"].to_string();
+    assert!(notes.contains("no Kindle copy"), "{notes}");
+    assert!(outbox_papers(&home).is_empty());
+    assert!(!stderr(&o).contains(NOTE), "{}", stderr(&o));
 }

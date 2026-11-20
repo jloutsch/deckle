@@ -68,8 +68,10 @@ The same Inbox takes books: drop an `.epub`, `.docx` or `.kfx` there and it's se
 file's extension decides: `.epub`, `.docx` and `.kfx` are books, and `.webloc`, `.url`, `.txt`
 and `.html` are articles. Each book is converted like `deckle run` would (a KFX is copied as it
 is) and waits in the outbox with the paper; see below for how it's finished on push. It moves to `Inbox/Sent`, or to `Inbox/Unreadable`
-with a `.txt` saying why it couldn't be converted. Books need Kindle Previewer; without it they
-stay in the Inbox until it's installed.
+with a `.txt` saying why it couldn't be converted. Without Kindle Previewer the built-in
+converter makes the Kindle copy when a Kindle is set up; when nothing set up takes the book, it is still converted and
+waits in the outbox for a Kindle, and the file moves to `Inbox/Sent`. A book that needs Previewer
+(fixed layout) stays in the Inbox until it's installed.
 
 Recipes have their own folder, `Inbox/Recipes` (made on the first scan): links (`.webloc`, `.url`,
 `.txt`) and saved pages (`.html`) dropped there go to the cookbook instead of Your Reading, and

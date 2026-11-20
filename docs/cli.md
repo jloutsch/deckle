@@ -88,7 +88,8 @@ setting, then the default.
 - `auto`: the built-in converter, and Kindle Previewer, when installed, for a book it can't
   convert yet.
 
-The Inbox, the Kitchen Book and `digest morgue send` follow the variable or the app's setting.
+The Inbox, the Kitchen Book and `digest morgue send` follow the variable or the app's setting;
+the Inbox scan inside `digest run --converter` follows the flag.
 Without Kindle Previewer, `digest run` and the Inbox make a Kindle copy only when a Kindle is set
 up (named, seen by the app, or plugged in), nothing else takes the book, or the setting asks for
 the built-in converter.
