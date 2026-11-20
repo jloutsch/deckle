@@ -43,21 +43,11 @@ const REVIEWED: &[(&str, usize, &str)] = &[
         1,
         "calibredb from calibre-writeback.json",
     ),
-    (
-        "deckle-cli/src/cookbook_delivery.rs",
-        1,
-        "previewer from the CLI's options",
-    ),
     ("deckle-cli/src/daemon.rs", 1, "current_exe"),
     (
-        "deckle-cli/src/inbox.rs",
-        1,
-        "previewer from the CLI's options",
-    ),
-    (
         "deckle-cli/src/lib.rs",
-        6,
-        "previewer from --previewer or settings.json",
+        4,
+        "previewer from --previewer, else DECKLE_PREVIEWER or the usual places",
     ),
     ("deckle-cli/src/press_worker.rs", 1, "current_exe"),
     ("deckle-comic/src/cbr.rs", 2, "bsdtar/tar, or DECKLE_BSDTAR"),

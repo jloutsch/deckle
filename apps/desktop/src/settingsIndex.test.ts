@@ -38,7 +38,7 @@ describe("Overview", () => {
 
   it("checks what's set up", () => {
     expect(setupChecks(all).map((c) => [c.key, c.mark, c.state])).toEqual([
-      ["previewer", "ok", "found, so books can be converted"],
+      ["previewer", "ok", "found"],
       ["library", "ok", "214 books in Deckle"],
       ["originals", "ok", "looking in calibre and 2 folders"],
       ["highlights", "ok", "written to Highlights"],

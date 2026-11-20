@@ -1231,32 +1231,39 @@ mod tests {
         assert_eq!(result["log"], "inbox: saved 1");
     }
 
-    /// The CLI the Daily starts converts as the app's setting says.
+    /// The CLI the Daily starts converts as the app's setting says: Preview (`digest build`)
+    /// and Send now (`digest run`).
     #[cfg(unix)]
     #[test]
     fn daily_run_tells_the_cli_the_kindle_converter() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("deckle");
+        // `digest --json build|run …`: the third argument is the command.
         std::fs::write(
             &exe,
-            "#!/bin/sh\nprintf '{\"converter\":\"%s\"}\\n' \"$DECKLE_KINDLE_CONVERTER\"\n",
+            "#!/bin/sh\nprintf '{\"converter\":\"%s\",\"command\":\"%s\"}\\n' \
+             \"$DECKLE_KINDLE_CONVERTER\" \"$3\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         let settings = dir.path().join("settings.json");
         std::fs::write(&settings, br#"{"kindle_converter":"native"}"#).unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let rec = Arc::new(Recorded {
-            events: Default::default(),
-            done: std::sync::Mutex::new(Some(tx)),
-        });
-        daily_run(rec.clone(), exe, settings, false, None).unwrap();
-        // A script written a moment ago can take tens of seconds to start on a busy Mac.
-        rx.recv_timeout(std::time::Duration::from_secs(180))
-            .expect("daily-finished");
-        let events = rec.events.lock().unwrap();
-        assert_eq!(events[0].1["report"]["converter"], "native", "{events:?}");
+        for (send, command) in [(false, "build"), (true, "run")] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let rec = Arc::new(Recorded {
+                events: Default::default(),
+                done: std::sync::Mutex::new(Some(tx)),
+            });
+            daily_run(rec.clone(), exe.clone(), settings.clone(), send, None).unwrap();
+            // A script written a moment ago can take tens of seconds to start on a busy Mac.
+            rx.recv_timeout(std::time::Duration::from_secs(180))
+                .expect("daily-finished");
+            let events = rec.events.lock().unwrap();
+            let report = &events[0].1["report"];
+            assert_eq!(report["command"], command, "{events:?}");
+            assert_eq!(report["converter"], "native", "{events:?}");
+        }
     }
 
     #[test]

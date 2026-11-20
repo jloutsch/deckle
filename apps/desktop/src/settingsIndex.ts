@@ -109,7 +109,7 @@ export function setupChecks(a: { previewer: PreviewerStatus | null; library: Lib
       : !a.previewer
       ? { key: "previewer", title: "Kindle Previewer", state: "looking for it…", mark: "ok", page: "sending" }
       : a.previewer.found
-        ? { key: "previewer", title: "Kindle Previewer", state: "found, so books can be converted", mark: "ok", page: "sending" }
+        ? { key: "previewer", title: "Kindle Previewer", state: "found", mark: "ok", page: "sending" }
         : { key: "previewer", title: "Kindle Previewer", state: "not found: only comics and other fixed-layout books need it", mark: "optional", fix: "Choose…", page: "sending" },
   );
   if (a.library)

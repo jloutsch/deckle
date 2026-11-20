@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { CONVERTERS, PREVIEWER_MISSING, previewerPill, sendNeedsPreviewer } from "./converter";
+import { CONVERTERS, PREVIEWER_MISSING, previewerMissingFor, previewerPill } from "./converter";
 import { STAGE_LABEL } from "./types";
-import type { PreviewerStatus, RunTarget } from "./types";
+import type { PreviewerStatus } from "./types";
 
 const missing: PreviewerStatus = { found: false, path: null, version: null, download_url: "" };
 const found: PreviewerStatus = { found: true, path: "/p", version: "3.88", download_url: "" };
-const kindle: RunTarget = { kind: "device", root: "/V" };
-const epub = { mode: "cover" as const, fixed_layout: false };
-const comic = { mode: "cover" as const, fixed_layout: true };
+const epub = { title: "Novel", path: "/b/Novel.epub", mode: "cover" as const, fixed_layout: false };
+const comic = { title: "Night Train", path: "/c/Night Train.cbz", mode: "cover" as const, fixed_layout: true };
+// A fixed-layout AZW3 (or a MOBI with a KF8 part) is already a Kindle book: no Previewer.
+const azw3 = { title: "Atlas", path: "/k/Atlas.AZW3", mode: "cover" as const, fixed_layout: true };
+const app = import.meta.glob<string>("./App.tsx", { query: "?raw", import: "default", eager: true })["./App.tsx"];
 
 describe("The Kindle converter", () => {
   it("offers three choices on the Sending card", () => {
@@ -20,14 +22,12 @@ describe("The Kindle converter", () => {
     expect(PREVIEWER_MISSING).toBe("Books are converted by the built-in converter (beta). Kindle Previewer is only needed for comics and other fixed-layout books.");
   });
 
-  it("without Previewer, holds back only a fixed-layout book", () => {
-    expect(sendNeedsPreviewer(missing, kindle, [epub])).toBe(false);
-    expect(sendNeedsPreviewer(missing, kindle, [epub, comic])).toBe(true);
-    expect(sendNeedsPreviewer(missing, { kind: "folder", path: "/out" }, [comic])).toBe(true);
-    // A reMarkable gets a PDF or an EPUB, and a finished KFX is copied as is.
-    expect(sendNeedsPreviewer(missing, { kind: "remarkable" }, [comic])).toBe(false);
-    expect(sendNeedsPreviewer(missing, kindle, [{ mode: "ready", fixed_layout: true }])).toBe(false);
-    expect(sendNeedsPreviewer(found, kindle, [comic])).toBe(false);
+  it("a book needs Previewer only when it is fixed layout and not already a Kindle book", () => {
+    expect(previewerMissingFor(missing, [epub])).toBe(false);
+    expect(previewerMissingFor(missing, [epub, comic])).toBe(true);
+    expect(previewerMissingFor(missing, [{ ...comic, mode: "ready" }])).toBe(false);
+    expect(previewerMissingFor(missing, [azw3, { ...azw3, path: "/k/Atlas.mobi" }, { ...azw3, path: "/k/a.prc" }, { ...azw3, path: "/k/a.azw" }])).toBe(false);
+    expect(previewerMissingFor(found, [comic])).toBe(false);
   });
 
   it("the header pill shows only when a fixed-layout book needs Previewer", () => {
@@ -37,6 +37,16 @@ describe("The Kindle converter", () => {
     expect(previewerPill(null, [comic], false)).toBe(false);
     // The web app says why in the send bar instead.
     expect(previewerPill(missing, [comic], true)).toBe(false);
+    expect(previewerPill(missing, [azw3], false)).toBe(false);
+  });
+
+  it("Send never waits for Previewer: each fixed-layout book fails on its own row", () => {
+    const start = app
+      .slice(app.indexOf("const start = async"), app.indexOf("const sendToKindle"))
+      .replace(/\/\/.*$/gm, "");
+    expect(start).toContain("await api.runBooks(");
+    expect(start).not.toMatch(/previewer/i);
+    expect(app).not.toMatch(/sendNeedsPreviewer|previewerNotice/);
   });
 
   it("names the convert stage for either converter", () => {

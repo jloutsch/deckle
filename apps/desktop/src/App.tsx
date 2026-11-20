@@ -34,7 +34,7 @@ import { readsRtl, withDirection } from "./comicDirection";
 import Login from "./web/Login";
 import Unavailable from "./web/Unavailable";
 import { NO_DEVICE_REASON, PREVIEWER_REASON } from "./web/gates";
-import { needsPreviewer, previewerPill, sendNeedsPreviewer } from "./converter";
+import { previewerMissingFor, previewerPill } from "./converter";
 import type { BookRow, BookState, CatalogView, CoverChoice, BookEdit, DeviceRow, LibraryStatus, ReaderRow, PlanRow, PreviewerStatus, RunTarget, Settings, UpgradeOf } from "./types";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -517,17 +517,8 @@ function Deckle() {
 
   const start = async (target: RunTarget) => {
     if (runnable.length === 0 || busy) return;
-    // The built-in converter makes every other book; a fixed-layout one needs Kindle Previewer.
-    if (sendNeedsPreviewer(previewer, target, runnable)) {
-      // No Previewer to download on the server: say why, nothing to open.
-      if (caps.web) {
-        setNotice(PREVIEWER_REASON);
-        return;
-      }
-      setNotice("Kindle Previewer is not installed, and comics and other fixed-layout books need it. Open Settings to download it or point Deckle at it.");
-      openSettings("sending");
-      return;
-    }
+    // Nothing waits for Kindle Previewer: the built-in converter makes the other books, and a
+    // fixed-layout book fails on its own row, saying it needs Previewer.
     setNotice(null);
     setBusy(true);
     setBooks((prev) =>
@@ -891,7 +882,7 @@ function Deckle() {
           )}
           </div>
           <div className="send-foot">
-            {caps.web && previewer && !previewer.found && books.some(needsPreviewer) && <Unavailable reason={PREVIEWER_REASON} />}
+            {caps.web && previewerMissingFor(previewer, books) && <Unavailable reason={PREVIEWER_REASON} />}
             {deviceControl}
             <button className="primary send" onClick={sendToKindle} disabled={busy || !device || runnable.length === 0}>
               {busy ? "Working…" : runnable.length === 0 ? "Send to Kindle" : `Send ${runnable.length === 1 ? "1 book" : `${runnable.length} books`} to Kindle`}

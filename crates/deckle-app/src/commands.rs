@@ -1258,7 +1258,13 @@ pub fn run_books_with(
             firmware = report.firmware.clone();
         }
         let mut report = report;
-        previewer_could_convert(&mut report, &opts);
+        previewer_could_convert(
+            &mut report,
+            opts.kindle_converter,
+            opts.previewer.as_deref(),
+            PREVIEWER_RUNS_HERE,
+        );
+        explain_missing_previewer(&mut report, PREVIEWER_RUNS_HERE);
         // Every book sent goes into the library, when there is one (library design §3). A page
         // folder is kept as its EPUB, so as the one made in the owner's order; a CBZ or CBR is
         // kept as it is, with its order remembered beside it.
@@ -1329,21 +1335,56 @@ pub fn run_books_with(
     firmware
 }
 
-/// As the command line says it: a book the built-in converter refused, which went there because
-/// Kindle Previewer wasn't found, ends by saying Previewer could convert it. Not under `native`,
-/// which never uses Previewer for a reflowable book.
-fn previewer_could_convert(report: &mut RunReport, opts: &RunOptions) {
-    if opts.kindle_converter == KindleConverter::Native {
+/// Kindle Previewer is made for macOS and Windows only, the only places Deckle looks for it
+/// (`previewer::default_candidates`); the web app's container runs Linux.
+const PREVIEWER_RUNS_HERE: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+
+/// As the command line says it: a book with content the built-in converter can't do yet, which
+/// went there because Kindle Previewer wasn't found, ends by saying Previewer could convert it.
+/// Not under `native`, which never uses Previewer for a reflowable book, and not where Previewer
+/// can't run (`runs_here`).
+fn previewer_could_convert(
+    report: &mut RunReport,
+    converter: KindleConverter,
+    previewer: Option<&Path>,
+    runs_here: bool,
+) {
+    if converter == KindleConverter::Native || !runs_here {
         return;
     }
     if let Some(e) = &mut report.error
-        && e.starts_with("convert: ")
+        && deckle_core::pipeline::previewer_could_convert(e)
         && matches!(
-            previewer::locate(opts.previewer.as_deref()),
+            previewer::locate(previewer),
             Err(previewer::ConvertError::PreviewerMissing { .. })
         )
     {
         e.push_str(". Kindle Previewer can convert this book if you install it.");
+    }
+}
+
+/// A fixed-layout book's row with Previewer missing says why that book needs it, in place of
+/// the bare "not installed"; where Previewer can't run it doesn't say to download it.
+fn explain_missing_previewer(report: &mut RunReport, runs_here: bool) {
+    let missing = previewer::ConvertError::PreviewerMissing {
+        download_url: previewer::PREVIEWER_DOWNLOAD_URL,
+    };
+    if let Some(e) = &mut report.error
+        && *e == format!("previewer: {missing}")
+    {
+        *e = needs_previewer_error(runs_here);
+    }
+}
+
+fn needs_previewer_error(runs_here: bool) -> String {
+    if runs_here {
+        format!(
+            "previewer: fixed-layout books need Kindle Previewer, which is not installed; \
+             download it from {}",
+            previewer::PREVIEWER_DOWNLOAD_URL
+        )
+    } else {
+        "previewer: fixed-layout books need Kindle Previewer, which doesn't run on Linux".into()
     }
 }
 
@@ -2372,6 +2413,15 @@ mod tests {
 
     /// An EPUB whose only chapter holds MathML, which the built-in converter can't do yet.
     fn math_book(dir: &Path) -> PathBuf {
+        book_with_body(
+            &dir.join("sums.epub"),
+            "<h1>One</h1><p>Sums.</p>\
+             <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>",
+        )
+    }
+
+    /// An EPUB at `path` whose only chapter's body is `body`.
+    fn book_with_body(path: &Path, body: &str) -> PathBuf {
         use std::io::Write;
         let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let stored = zip::write::SimpleFileOptions::default()
@@ -2410,13 +2460,13 @@ mod tests {
         );
         put(
             "OEBPS/c0.xhtml",
-            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
-             <title>One</title></head><body><h1>One</h1><p>Sums.</p>\
-             <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math></body></html>",
+            &format!(
+                "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+                 <title>One</title></head><body>{body}</body></html>"
+            ),
         );
-        let path = dir.join("sums.epub");
-        std::fs::write(&path, z.finish().unwrap().into_inner()).unwrap();
-        path
+        std::fs::write(path, z.finish().unwrap().into_inner()).unwrap();
+        path.to_path_buf()
     }
 
     /// The final event of sending `book` to a folder with `settings`.
@@ -2470,13 +2520,15 @@ mod tests {
     }
 
     /// As the command line says it: a book the built-in converter refused because Previewer
-    /// wasn't there says Previewer could convert it, except under `native`.
+    /// wasn't there says Previewer could convert it, except under `native`, and only where
+    /// Previewer runs.
     #[test]
     fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
         let tmp = tempfile::tempdir().unwrap();
         let book = math_book(tmp.path());
         let missing = tmp.path().join("no-previewer");
         for (word, hint) in [("previewer", true), ("auto", true), ("native", false)] {
+            let hint = hint && PREVIEWER_RUNS_HERE;
             let settings = Settings {
                 previewer_path: Some(missing.to_string_lossy().into_owned()),
                 pages_auto: false,
@@ -2498,7 +2550,130 @@ mod tests {
         }
     }
 
-    /// The Books tab holds back Send for a fixed-layout book only when Previewer is missing.
+    /// Only content the built-in converter can't do yet gets the sentence: not a book it
+    /// couldn't read at all.
+    #[test]
+    fn a_book_the_built_in_converter_cant_read_does_not_point_at_previewer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let book = book_with_body(&tmp.path().join("empty.epub"), "");
+        let settings = Settings {
+            previewer_path: Some(
+                tmp.path()
+                    .join("no-previewer")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            pages_auto: false,
+            ..Settings::default()
+        };
+        let last = sent(&book, &settings);
+        assert_eq!(last.status, "failed");
+        let e = last.error.unwrap();
+        assert!(e.starts_with("convert: "), "{e}");
+        assert!(!e.contains("Kindle Previewer"), "{e}");
+    }
+
+    /// Where Previewer can't run (Linux, the web app's container), nothing says to install it.
+    #[test]
+    fn the_install_sentence_is_never_said_where_previewer_cannot_run() {
+        let unsupported = "convert: OEBPS/c0.xhtml: math cannot be converted";
+        let missing = Path::new("/nonexistent/previewer");
+        let said = |runs_here| {
+            let mut report = RunReport {
+                error: Some(unsupported.into()),
+                ..Default::default()
+            };
+            previewer_could_convert(
+                &mut report,
+                KindleConverter::Previewer,
+                Some(missing),
+                runs_here,
+            );
+            report.error.unwrap()
+        };
+        assert_eq!(said(false), unsupported);
+        assert_eq!(
+            said(true),
+            format!("{unsupported}. Kindle Previewer can convert this book if you install it.")
+        );
+    }
+
+    /// Without Previewer a batch is sent: the EPUB is made by the built-in converter, and the
+    /// comic fails on its own row, saying it needs Previewer.
+    #[test]
+    fn a_mixed_batch_without_previewer_sends_the_epub_and_fails_the_comic_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let comic = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/comic/fixed-layout-rtl.epub");
+        let request = |id: &str, path: &Path| RunRequest {
+            id: id.into(),
+            path: path.to_string_lossy().into_owned(),
+            cde: None,
+            asin: None,
+            upgrade_of: None,
+            cover: None,
+            details: None,
+        };
+        let settings = Settings {
+            previewer_path: Some(
+                tmp.path()
+                    .join("no-previewer")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            pages_auto: false,
+            ..Settings::default()
+        };
+        let mut events: Vec<ProgressEvent> = Vec::new();
+        run_books_with(
+            &[
+                request("epub", &deckle_kfx::fixtures::path("deckle-mini.epub")),
+                request("comic", &comic),
+            ],
+            &RunTarget::Folder {
+                path: out.to_string_lossy().into_owned(),
+            },
+            &settings,
+            None,
+            false,
+            &mut |e| events.push(e),
+        );
+        let last = |id: &str| events.iter().rev().find(|e| e.id == id).unwrap().clone();
+        let epub = last("epub");
+        assert_eq!(epub.status, "done", "{:?}", epub.error);
+        let comic = last("comic");
+        assert_eq!(comic.status, "failed");
+        assert_eq!(
+            comic.error.unwrap(),
+            needs_previewer_error(PREVIEWER_RUNS_HERE)
+        );
+    }
+
+    #[test]
+    fn a_fixed_layout_book_says_it_needs_previewer_and_where_it_cant_run_says_so() {
+        assert_eq!(
+            needs_previewer_error(true),
+            format!(
+                "previewer: fixed-layout books need Kindle Previewer, which is not installed; \
+                 download it from {}",
+                previewer::PREVIEWER_DOWNLOAD_URL
+            )
+        );
+        assert_eq!(
+            needs_previewer_error(false),
+            "previewer: fixed-layout books need Kindle Previewer, which doesn't run on Linux"
+        );
+        // Any other error stays as it was.
+        let mut other = RunReport {
+            error: Some("convert: the book shows nothing".into()),
+            ..Default::default()
+        };
+        explain_missing_previewer(&mut other, false);
+        assert_eq!(other.error.unwrap(), "convert: the book shows nothing");
+    }
+
     #[test]
     fn a_row_says_whether_the_book_is_fixed_layout() {
         let fixed = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
