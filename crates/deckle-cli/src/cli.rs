@@ -34,6 +34,28 @@ impl From<DirectionArg> for deckle_comic::Direction {
     }
 }
 
+/// `--converter`: what makes a Kindle book of an EPUB (native KFX design, "Integration
+/// (phase 4)"). A fixed-layout book always needs Kindle Previewer.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConverterArg {
+    /// Kindle Previewer when it is installed, the built-in converter (beta) when it is not.
+    Previewer,
+    /// The built-in converter (beta), even when Kindle Previewer is installed.
+    Native,
+    /// The built-in converter (beta), and Kindle Previewer for a book it can't convert.
+    Auto,
+}
+
+impl From<ConverterArg> for deckle_core::pipeline::KindleConverter {
+    fn from(a: ConverterArg) -> Self {
+        match a {
+            ConverterArg::Previewer => Self::Previewer,
+            ConverterArg::Native => Self::Native,
+            ConverterArg::Auto => Self::Auto,
+        }
+    }
+}
+
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CdeArg {
     /// Let the cover rule decide (design §5).
@@ -118,7 +140,8 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Convert an EPUB (via Kindle Previewer) or a KPF into a monolithic KFX.
+    /// Convert an EPUB (via Kindle Previewer or the built-in converter) or a KPF into a
+    /// monolithic KFX.
     Convert {
         input: PathBuf,
         #[arg(short, long)]
@@ -139,6 +162,9 @@ pub enum Command {
         creator: Option<String>,
         #[arg(long)]
         previewer: Option<PathBuf>,
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `previewer`).
+        #[arg(long, value_enum)]
+        converter: Option<ConverterArg>,
     },
     /// Copy a KFX, or a document a Kindle opens as it is (PDF, TXT, AZW3, MOBI), to a folder or
     /// a connected Kindle. A KFX is named after its title; a document keeps its own name.
@@ -183,6 +209,9 @@ pub enum Command {
         pages: Option<String>,
         #[arg(long)]
         previewer: Option<PathBuf>,
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `previewer`).
+        #[arg(long, value_enum)]
+        converter: Option<ConverterArg>,
         /// Look up an Amazon edition on Open Library when the Kindle needs a real ASIN (network).
         #[arg(long = "match")]
         amazon_match: bool,
@@ -699,6 +728,9 @@ pub enum KindleCommand {
         include_reading: bool,
         #[arg(long)]
         previewer: Option<PathBuf>,
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `previewer`).
+        #[arg(long, value_enum)]
+        converter: Option<ConverterArg>,
     },
     /// Undo an upgrade: the old copy goes back, Deckle's copy goes.
     PutBack { file: String },
@@ -908,6 +940,9 @@ pub enum LibraryCommand {
         yes: bool,
         #[arg(long)]
         previewer: Option<PathBuf>,
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `previewer`).
+        #[arg(long, value_enum)]
+        converter: Option<ConverterArg>,
     },
 }
 
@@ -948,6 +983,9 @@ pub enum DigestCommand {
         date: Option<String>,
         #[arg(long)]
         previewer: Option<PathBuf>,
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `previewer`).
+        #[arg(long, value_enum)]
+        converter: Option<ConverterArg>,
         #[arg(long)]
         keep_work_dir: bool,
         /// Run even when the presses are stopped for this date (`digest stop`).

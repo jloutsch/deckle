@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use deckle_core::deliver::Target;
-use deckle_core::pipeline::{RunOptions, XRayMode, prepare};
+use deckle_core::pipeline::{KindleConverter, RunOptions, XRayMode, prepare};
 use deckle_core::queue::{FlushReport, Queue};
 use deckle_core::sync::same_kindle;
 use deckle_digest::config::SyncConfig;
@@ -237,10 +237,10 @@ fn due(store: &Store) -> bool {
 }
 
 /// The Inbox book's preparation (`inbox::pipeline_with`), without X-Ray or Word Wise (one
-/// Previewer run a build), with page numbers as an ordinary book gets them.
-fn run_options(previewer: PathBuf) -> RunOptions {
+/// conversion a build), with page numbers as an ordinary book gets them.
+fn run_options(previewer: Option<PathBuf>, kindle_converter: KindleConverter) -> RunOptions {
     RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -256,7 +256,7 @@ fn run_options(previewer: PathBuf) -> RunOptions {
         pages: Some(None),
         // `prepare` delivers nothing: the Kindle is known at push.
         target: Target::Folder(std::env::temp_dir()),
-        previewer: Some(previewer),
+        previewer,
         keep_work_dir: false,
         xray: XRayMode::Off,
         llm: None,
@@ -391,9 +391,8 @@ fn rebuild(
         forget_build(store)?;
         return Ok(None);
     }
-    let pv = deckle_core::previewer::locate(previewer)
-        .map_err(|e| format!("can't build the cookbook yet: {e}"))?
-        .path;
+    let kindle_converter =
+        crate::converter(None).map_err(|e| format!("can't build the cookbook yet: {e}"))?;
     let dir = build_dir(store);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let epub = epub_path(store);
@@ -420,10 +419,18 @@ fn rebuild(
         return Ok(None);
     }
 
-    let mut prepared = prepare(&epub, &run_options(pv), &mut |_| {}).map_err(|r| {
-        r.error
-            .unwrap_or_else(|| "the cookbook wasn't converted".into())
+    let opts = run_options(previewer.map(Path::to_path_buf), kindle_converter);
+    let mut prepared = prepare(&epub, &opts, &mut |_| {}).map_err(|mut r| {
+        crate::converter_notes(&mut r, &opts);
+        let e = r
+            .error
+            .unwrap_or_else(|| "the cookbook wasn't converted".into());
+        match crate::waits_for_previewer(&e) {
+            Some(why) => format!("can't build the cookbook yet: {why}"),
+            None => e,
+        }
     })?;
+    crate::converter_notes(&mut prepared.report, &opts);
     prepared.name = Some(DEVICE_NAME.into());
     // Prepared and tagged beside the live queue, then swapped in whole: a failure anywhere
     // leaves the old entry and `build_id` as they were.
@@ -982,8 +989,9 @@ mod tests {
     fn a_failed_build_marks_it_dirty_again() {
         let (tmp, store) = store();
         add(&store, "lemon-bars");
-        let err = rebuild_if_dirty(&store, Some(&tmp.path().join("no-previewer"))).unwrap_err();
+        let err = rebuild_if_dirty(&store, Some(&unlaunchable(tmp.path()))).unwrap_err();
         assert!(err.contains("can't build the cookbook yet"), "{err}");
+        assert!(err.contains("could not be started"), "{err}");
         assert!(store.is_dirty());
         assert!(current_build(&store).is_none());
         // Why, for whoever lists the book.
@@ -1004,7 +1012,7 @@ mod tests {
         let (tmp, store) = store();
         add(&store, "lemon-bars");
         assert_eq!(unbuilt(&store), (true, None));
-        rebuild_if_dirty(&store, Some(&tmp.path().join("no-previewer"))).unwrap_err();
+        rebuild_if_dirty(&store, Some(&unlaunchable(tmp.path()))).unwrap_err();
         assert!(unbuilt(&store).1.is_some());
         rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
         assert_eq!(unbuilt(&store), (false, None));
@@ -1062,6 +1070,27 @@ mod tests {
             "due is re-checked"
         );
         assert_eq!(current_build(&store).as_deref(), Some("b1"));
+    }
+
+    /// A Previewer that is there but won't start (a file that isn't a program): the default
+    /// setting still uses it, so the build fails. A missing one goes to the built-in converter.
+    fn unlaunchable(dir: &Path) -> PathBuf {
+        let p = dir.join("not-a-previewer");
+        std::fs::write(&p, b"not a program").unwrap();
+        p
+    }
+
+    #[test]
+    fn without_previewer_the_built_in_converter_builds_it() {
+        let (tmp, store) = store();
+        add(&store, "lemon-bars");
+        let built = rebuild_if_dirty(&store, Some(&tmp.path().join("no-previewer")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(current_build(&store), Some(built.build_id));
+        let entry = entry_in(&private_queue(&store));
+        assert!(entry.join("book.kfx").is_file());
+        assert!(!store.is_dirty());
     }
 
     /// The fake Previewer is a shell script, so only the Unix tests use it.

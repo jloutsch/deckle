@@ -94,12 +94,12 @@ fn force_runs_anyway() {
             &tomorrow(),
             "--previewer",
         ])
-        .arg(home.path().join("missing"))
+        .arg(crate::previewer_that_wont_start(home.path()))
         .arg("--to")
         .arg(&out)
         .output()
         .unwrap();
-    // past the stop: it fails on the missing Previewer instead
+    // past the stop: it fails on a Previewer that won't start instead
     assert!(!o.status.success());
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("Previewer"), "{err}");

@@ -403,32 +403,6 @@ fn run_takes_a_saved_web_page_and_reports_a_stub() {
     );
 }
 
-#[test]
-fn run_checks_previewer_before_creating_the_output_folder() {
-    let tmp = tempfile::tempdir().unwrap();
-    let target = tmp.path().join("new-folder");
-    let res = Command::cargo_bin("deckle")
-        .unwrap()
-        .args(["run"])
-        .arg(deckle_kfx::fixtures::path("deckle-mini.epub"))
-        .args(["--to"])
-        .arg(&target)
-        .args(["--previewer", "/nonexistent/KindlePreviewer4CLI"])
-        .output()
-        .unwrap();
-    assert!(!res.status.success());
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&res.stdout),
-        String::from_utf8_lossy(&res.stderr)
-    );
-    assert!(text.contains("Kindle Previewer is not installed"), "{text}");
-    assert!(
-        !target.exists(),
-        "output folder must not be created before the Previewer check"
-    );
-}
-
 fn save(queue: &std::path::Path, args: &[&str]) -> (bool, String) {
     let out = Command::cargo_bin("deckle")
         .unwrap()
@@ -1030,10 +1004,10 @@ fn preset_defaults_and_explicit_flags_reach_the_pipeline() {
     }
 }
 
-/// Email sends the EPUB, so an email-only paper needs no Kindle Previewer (the Linux container
-/// has none). The send itself fails here (nothing listens on 127.0.0.1:587); that is the usual "queued, reported" path.
+/// Email sends the EPUB, so an email-only paper needs no Kindle copy. The send itself fails here
+/// (nothing listens on 127.0.0.1:587); that is the usual "queued, reported" path.
 #[test]
-fn email_only_paper_builds_without_previewer() {
+fn email_only_paper_builds_without_a_kindle_copy() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let dir = if cfg!(target_os = "macos") {
@@ -1057,15 +1031,15 @@ fn email_only_paper_builds_without_previewer() {
     .unwrap();
     let o = deckle_at(&home)
         .env("DECKLE_SMTP_PASSWORD", "x")
-        // Never a real Previewer.
-        .env("DECKLE_PREVIEWER", home.join("no-previewer"))
+        // Never a real Previewer, and no Kindle copy.
+        .env("DECKLE_PREVIEWER", crate::previewer_that_wont_start(&home))
         .env("PATH", "/nonexistent")
         // Today: the Morgue keeps only a build for the day it is made.
         .args(["--json", "digest", "run"])
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&o.stderr);
-    assert!(!err.contains("Kindle Previewer is not installed"), "{err}");
+    assert!(!err.contains("could not be started"), "{err}");
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| {
         panic!("{e}: {}\n{err}", String::from_utf8_lossy(&o.stdout));
     });

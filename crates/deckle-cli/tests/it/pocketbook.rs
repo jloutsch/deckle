@@ -14,7 +14,8 @@ fn deckle(home: &Path, mounts: &Path) -> Command {
         .env("LOCALAPPDATA", home)
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("DECKLE_MOUNTS", mounts)
-        .env("DECKLE_PREVIEWER", home.join("no-previewer"))
+        // No Kindle copy: a PocketBook doesn't need one.
+        .env("DECKLE_PREVIEWER", crate::previewer_that_wont_start(home))
         .env("PATH", "/nonexistent");
     c
 }

@@ -730,10 +730,13 @@ fn list_shows_changes_not_built_after_a_failed_build() {
     let h = setup();
     h.add("Lemon Bars", 1);
     let none = h.nothing();
-    // No Previewer to build with.
+    // A Previewer that won't start to build with.
     let o = h
         .deckle(&[&none])
-        .env("DECKLE_PREVIEWER", h.tmp.path().join("no-previewer"))
+        .env(
+            "DECKLE_PREVIEWER",
+            crate::previewer_that_wont_start(h.tmp.path()),
+        )
         .args(["cookbook", "send"])
         .output()
         .unwrap();

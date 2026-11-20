@@ -47,6 +47,7 @@ deckle puzzles solved ~/iCloud/Puzzles/deckle-puzzles-….decklepuzzles  # how m
 deckle bind a.pdf b.docx https://… --title "Pack"  # several files into one book, then `deckle run` it
 deckle inspect book.epub --json                   # metadata, spine, TOC, warnings
 deckle convert book.kpf -o book.kfx               # repackage an existing Previewer KPF
+deckle run book.epub --to device --converter native   # the built-in converter (beta), even with Kindle Previewer installed
 
 # The library and the Kindle
 deckle library init ~/Books/Deckle                # keep a copy of everything you send
@@ -71,3 +72,19 @@ deckle wireless status                            # calibre's wireless connectio
 deckle calibre preview                            # reading data back into calibre, through calibredb
 deckle shelves add "Space opera" tag:space-opera  # a Kobo shelf or KOReader collection from a calibre rule
 ```
+
+## Kindle conversion
+
+A reflowable book needs no Kindle Previewer: without it, Deckle uses its built-in converter
+(beta) and says so once. A fixed-layout book still needs Kindle Previewer.
+
+`--converter` on `run`, `convert`, `kindle upgrade`, `library reprocess` and `digest run`, or the
+`DECKLE_KINDLE_CONVERTER` environment variable, picks the converter. The flag wins.
+
+- `previewer` (the default): Kindle Previewer when it is installed, the built-in converter when
+  it is not.
+- `native`: the built-in converter, even when Kindle Previewer is installed.
+- `auto`: the built-in converter, and Kindle Previewer, when installed, for a book it can't
+  convert yet.
+
+The Inbox, the Kitchen Book and `digest morgue send` follow the environment variable.
