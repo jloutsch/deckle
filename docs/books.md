@@ -6,7 +6,8 @@ styles.
 ## What a book gets
 
 - **Enhanced Typesetting (KFX).** Kindle Previewer makes a KPF; Deckle packs it into the monolithic
-  KFX a Kindle reads, with approximate page numbers.
+  KFX a Kindle reads, with approximate page numbers. Without Previewer, Deckle's
+  [built-in converter (beta)](#the-built-in-converter-beta) makes the KFX, finished the same way.
 - **Covers that stick.** On Kindles where it can, Deckle writes its own cover thumbnail and puts it
   back on every send.
 - **X-Ray.** The people and terms in the book. Optionally a model (Ollama on this computer,
@@ -43,7 +44,9 @@ styles.
   tables, local images and links between notes, a chapter per file. See [markdown.md](markdown.md).
 - **Comics, manga and picture books** (`.cbz`, `.cbr`, a folder of page images, a fixed-layout
   EPUB or a fixed-layout AZW3) keep their pages as they are: on a Kindle as an AZW3, since Kindle
-  Previewer makes no KFX for fixed layout. A CBR needs the system's `bsdtar` (built into macOS
+  Previewer makes no KFX for fixed layout. For a Kindle, a CBZ, CBR, page folder or fixed-layout
+  EPUB needs Kindle Previewer (Mac and Windows); a fixed-layout AZW3 doesn't. Without it, each
+  such book fails on its own with that reason and the other books in the send still go. A CBR needs the system's `bsdtar` (built into macOS
   and Windows as `tar`; `libarchive-tools` on Linux). Pages are fitted to the screen of the Kindle
   or Kobo that's plugged in (nineteen Kindles and thirty Kobos known by model), spreads are split
   at import, and `ComicInfo.xml` gives the title and series. Manga marked right to left reads right
@@ -70,6 +73,49 @@ styles.
 - **Several files, one book.** Bind any of the above in your order, each with its own entry in the
   contents: a course packet, a week of long reads, a report in pieces.
 - A finished `.kfx` is sent as it is.
+
+## The built-in converter (beta)
+
+Deckle can make a Kindle book from a reflowable EPUB itself, with no Kindle Previewer: its
+built-in converter is a Rust port of jloutsch's kfxgen. It runs on Mac, Windows and Linux, in
+the container too, and goes nowhere online. The KFX it makes is finished like one from
+Previewer: cover, page numbers, X-Ray and Word Wise. It is a beta: its books have not been
+checked on a real Kindle yet.
+
+**Settings → Sending → What makes the Kindle book** (or `--converter`, see
+[cli.md](cli.md#kindle-conversion)) chooses:
+
+- **Kindle Previewer when installed** (the default): Previewer when it's installed, the built-in
+  converter when it isn't.
+- **Built-in converter (beta)**: always the built-in converter, even with Previewer installed.
+- **Built-in converter, then Kindle Previewer for books it can't do**: the built-in converter
+  first, and Previewer, when installed, for any book it refuses.
+
+Comics and fixed-layout EPUBs always go to Previewer.
+
+**What it refuses.** These books are refused with a message naming what it can't do yet:
+
+- math (MathML);
+- SVG pictures: an SVG file in the book, or a picture drawn with SVG shapes;
+- WOFF2 fonts;
+- preformatted text, such as code listings in `<pre>` (jloutsch/deckle#101);
+- pictures in table cells and list items (jloutsch/deckle#100), and floated layouts that use
+  CSS `clear` (jloutsch/deckle#102);
+- some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
+- a superscript inside a superscript (jloutsch/deckle#98), and pictures embedded in the page as
+  `data:` addresses;
+- a book past one of the EPUB to KFX [size limits](#size-limits), or one that takes longer
+  than 300 seconds to convert. A book at any one limit is converted in under 1 GiB of working
+  memory, or refused before it gets there.
+
+`crates/deckle-kfxgen/DIVERGENCES.md` lists every case, with the smallest input that meets it.
+
+**What you see.** Under the default with no Previewer, or with the built-in converter chosen,
+a refused book fails with the reason. When the reason is content it can't do yet and Previewer
+isn't installed, the message adds "Kindle Previewer can convert this book if you install it."
+(not when the built-in converter is chosen, and in the app only on a Mac or PC). Under the
+third choice with Previewer installed, Previewer makes the book instead, and the run's notes say
+why, for example "convert: the built-in converter can't do math yet; used Kindle Previewer".
 
 ## Size limits
 

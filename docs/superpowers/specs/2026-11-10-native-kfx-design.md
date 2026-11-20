@@ -181,11 +181,29 @@ Each phase gets its own plan in `docs/superpowers/plans/` when the previous one 
 - **Normalize:** `normalize.rs` was written for Previewer. Phase 4 lists each Previewer-specific
   step and keeps, changes or skips it for native, with a test per decision.
 
+**Note, 2026-11-18 (phase 4 plan, `docs/superpowers/plans/2026-11-18-native-kfx-phase4-integration.md`,
+decisions 3 to 5).** Where phase 4 differs from the text above:
+
+- **The setting's values.** `previewer` is the default and means "Kindle Previewer when it is
+  found, the built-in converter otherwise"; `native` always uses the built-in converter for a
+  reflowable book; `auto` uses the built-in converter and falls back to Previewer, when found,
+  for a book it refuses. During phase 4 `auto` came to fall back on every refusal (unsupported
+  content, a size limit, the time limit, an empty or unreadable book), not only unsupported
+  content.
+- **Unsupported content is refused, not degraded.** Converting an element as its text or alt
+  text does not exist in the converter; it moves to phase 5. In phase 4 a book with unsupported
+  content is refused with a message naming the feature, or goes to Previewer under `auto` and
+  `previewer` when Previewer is found.
+- **The run lock stays.** `run_lock()` in `deckle-cli` also keeps the press worker and `digest
+  run` apart, so it is kept for built-in runs too. Built-in conversions in one process run one at
+  a time.
+
 ## Unsupported content
 
 Until math (and anything else found in phase 3) is ported, the converter returns a typed
 "unsupported" result naming the feature. With `auto`: use Previewer if found; otherwise convert
-natively with that element as its text/alt text and a run warning naming it.
+natively with that element as its text/alt text and a run warning naming it. (Phase 4: refused
+instead; see the note above.)
 
 ## Keeping up with kfxgen
 

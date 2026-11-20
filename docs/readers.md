@@ -13,7 +13,9 @@ The README has the short table. This is the whole one, and how the paper reaches
 | **Anything running KOReader** | Over Wi-Fi, no cable: KOReader browses Deckle's catalog on your network, or the Deckle plugin fetches the paper by itself when the reader wakes. Progress sync, served by Deckle, tells the paper how far you read |
 | **Boox, iPad, anything** | An export folder (iCloud Drive, Dropbox, a USB stick) gets each edition as EPUB or PDF, photos in color if you like |
 
-Only Kindle books need Kindle Previewer. Every setting is in [daily.md](daily.md).
+Only comics and fixed-layout EPUBs for a Kindle need Kindle Previewer; Deckle's built-in
+converter (beta) makes other Kindle books without it ([books.md](books.md#the-built-in-converter-beta)).
+Every setting is in [daily.md](daily.md).
 
 ## Reader by reader
 
@@ -32,10 +34,11 @@ Only Kindle books need Kindle Previewer. Every setting is in [daily.md](daily.md
 | calibre connection, reading data back, shelves | with KOReader | – | with KOReader | yes | with KOReader | – | yes | – |
 | The Kitchen Book | yes | – | yes | – | – | – | – | EPUB |
 
-Every cell is a feature of the free app; Kindle books and the Kindle's paper need Kindle Previewer,
-which runs on Mac and Windows. A Kobo, PocketBook or reMarkable needs no Previewer. The Linux
-container prints the paper for email and export folders and serves KOReader; Kindle books aren't
-converted there.
+Every cell is a feature of the free app. Kindle books and the Kindle's paper are made by Kindle
+Previewer (Mac and Windows) when it's installed, and by Deckle's built-in converter (beta) when it
+isn't; comics and fixed-layout EPUBs for a Kindle need Previewer. A Kobo, PocketBook or
+reMarkable needs neither. The Linux container prints the paper for email and export folders,
+serves KOReader, and makes Kindle books with the built-in converter.
 
 What has been checked on real hardware is in [devices.md](devices.md).
 

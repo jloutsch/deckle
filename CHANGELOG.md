@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Kindle books without Kindle Previewer (beta).** Deckle has its own converter now, a Rust
+  port of kfxgen, that makes a Kindle book (KFX) from a reflowable EPUB on Mac, Windows and
+  Linux, the container included, with its cover, page numbers, X-Ray and Word Wise. When
+  Previewer isn't installed, it takes Previewer's place. **Settings → Sending → What makes the
+  Kindle book**, `--converter` or `DECKLE_KINDLE_CONVERTER` can choose it always, or first with
+  Previewer for the books it refuses. It refuses math, SVG pictures, WOFF2 fonts, preformatted
+  text, some table layouts, a book past its size limits and a book that takes over 300 seconds,
+  each with a message saying why ([books.md](docs/books.md#the-built-in-converter-beta)).
+  Comics and fixed-layout EPUBs still need Previewer; without it, each fails on its own and the
+  rest of the send goes. Without Previewer, the paper and Inbox books get a Kindle copy when a
+  Kindle is set up; a home with only a Kobo, PocketBook, reMarkable, email or export folder gets
+  what it got before. Its books have not been checked on a real Kindle yet. With Previewer
+  installed and no setting changed, books are made as before, apart from one thing: in a book
+  whose paragraphs hold pictures or other inline elements, page numbers and X-Ray and Word Wise
+  positions now follow the book's own position map, so they can move by a few characters from a
+  copy sent by an earlier version. Sending the book again makes the book and its X-Ray and Word
+  Wise together.
 - **A settings file that doesn't read is kept, not replaced.** A `settings.json` cut short by a
   crash, or changed by hand with a stray comma, used to load as the defaults, and the next save
   wrote the defaults over your API keys and per-book presets. Deckle now keeps a copy beside it

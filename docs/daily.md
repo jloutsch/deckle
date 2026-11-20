@@ -100,8 +100,8 @@ already there, to the readers that have it too. When a
 paper's edition is queued both as a Kindle book and as a PDF and the one this Kindle takes
 fails, the other goes in its place and the failed one leaves the outbox.
 
-Long reads and Inbox books are finished for the Kindle that takes them: the slow Previewer step
-runs when they're queued, and the push picks PDOC or EBOK for that Kindle (and the per-Kindle
+Long reads and Inbox books are finished for the Kindle that takes them: the slow conversion
+step (Kindle Previewer, or the built-in converter) runs when they're queued, and the push picks PDOC or EBOK for that Kindle (and the per-Kindle
 mode you set in the app), adding X-Ray and Word Wise where it ships as EBOK. That step stays
 offline: basic X-Ray, no Amazon match, and Word Wise only once its database has been downloaded
 by a `deckle run`. If finishing fails, the book still goes over as a personal document with its
@@ -800,10 +800,12 @@ Mac.
   run also writes a color edition beside the paper (`color/` in the build folder). The Kindle's
   paper, the Morgue and email still get the grayscale one, unless there's a
   [color Kindle](#photos-on-a-color-kindle).
-- **No Kindle Previewer needed.** Without Previewer, `digest run` still builds the paper and puts
-  it in the export folders, says "no Kindle copy" in its notes, and queues nothing for a Kindle.
-  Long reads then print inside the paper, unless an export takes them (`books = true`). With
-  Previewer installed, the Kindle gets its copy as before.
+- **No Kindle Previewer needed.** Without Previewer and with no Kindle set up, `digest run`
+  still builds the paper and puts it in the export folders, says "no Kindle copy" in its notes,
+  and queues nothing for a Kindle. Long reads then print inside the paper, unless an export takes
+  them (`books = true`). With Previewer installed, the Kindle gets its copy as before; without
+  it, the built-in converter (beta) makes the copy when a Kindle is set up (named, seen by the
+  app, or plugged in) or the setting asks for it ([cli.md](cli.md#kindle-conversion)).
 - **Only the morning run exports.** `digest run` does, like email; `digest build` and
   `--to <folder>` don't.
 - **Pruning** only removes `deckle-daily-YYYY-MM-DD.epub` files beyond `keep` (`.kepub.epub` in a
@@ -1015,8 +1017,8 @@ statistics for it. Eject the Kobo to see the new paper: it only looks for books 
 (`docs/superpowers/specs/2026-10-23-other-readers-design.md` §8)
 
 - **Long reads and Inbox books** go along as KEPUBs too. An Inbox book is converted for the Kobo
-  first; when there is no Previewer for the Kindle's copy, the Kobo's is enough for it to leave
-  the Inbox.
+  first; when no Kindle copy is made (no Previewer and no Kindle set up), or the Kindle copy is
+  refused, the Kobo's is enough for it to leave the Inbox.
 - **`keep`** prunes the Kobo the same way: only `Deckle/deckle-daily-*.kepub.epub` beyond the
   newest `keep`; nothing outside `Deckle/` is touched.
 - **Highlights and From Your Shelf.** `[sync] clippings = true` exports the Kobo's highlights and
@@ -1064,7 +1066,7 @@ grid in its place, gray photos (in color with a [color Kindle](#photos-on-a-colo
 - **How it goes:** while any Kindle asks for it, each run also makes the Scribe PDF and queues
   `deckle-daily-<date>.pdf` beside the Kindle book. A Kindle set to PDF gets the PDF, any other
   the book, and the one not sent is dropped when the other goes. Over USB (mass storage or
-  MTP) on a computer with Kindle Previewer, like the book.
+  MTP), like the book.
 - **By email instead:** `pdf = true` under `[email]` attaches the PDF instead of the EPUB, for
   every Kindle on that address ([Email to Kindle](#email-to-kindle-opt-in)).
 - **Pruning** counts the PDFs with the books toward `keep`, and removes an old PDF with its
