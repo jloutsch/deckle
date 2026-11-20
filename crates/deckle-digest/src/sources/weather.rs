@@ -333,9 +333,7 @@ pub fn page(i: &PageInputs) -> (Section, Option<String>, Assets) {
                     condition: strip_word(f, n, units),
                     icon: icon.href().to_owned(),
                 });
-                let day = NaiveDate::parse_from_str(&d.time[n], "%Y-%m-%d")
-                    .map(|x| x.format("%a").to_string().to_uppercase())
-                    .unwrap_or_else(|_| d.time[n].clone());
+                let day = day_label(&d.time[n]);
                 cells.push_str(&format!(
                     "<td><span class=\"wday\">{}</span><br/><img src=\"{}\" alt=\"\"/><br/>\
                      <b>{}</b> {}<br/><span class=\"word\">{}</span></td>",
@@ -455,6 +453,53 @@ pub fn page(i: &PageInputs) -> (Section, Option<String>, Assets) {
         ..Default::default()
     };
     (section, line, assets)
+}
+
+/// A strip day's name, "THU", from its date.
+fn day_label(date: &str) -> String {
+    NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map(|x| x.format("%a").to_string().to_uppercase())
+        .unwrap_or_else(|_| date.to_owned())
+}
+
+/// The strip as the built-in Kindle converter takes it: a line a day, its picture first. It
+/// can't convert yet a picture in a table cell (the five columns) or in a list item (the
+/// large-print list), so only the paper's Kindle copy it makes has this form.
+pub fn strip_lines(days: &[WeatherDay]) -> String {
+    days.iter()
+        .map(|d| {
+            format!(
+                "<p class=\"day\"><img src=\"{}\" alt=\"\" \
+                 style=\"width:1.6em;height:1.6em;vertical-align:middle\"/> \
+                 <span class=\"wday\">{}</span> <b>{}°</b> {}° <span class=\"word\">{}</span></p>",
+                esc(&d.icon),
+                esc(&day_label(&d.date)),
+                d.high,
+                d.low,
+                esc(&d.condition),
+            )
+        })
+        .collect()
+}
+
+/// `body`, the page's first story, with its strip (columns or list) as [`strip_lines`] writes
+/// it; `None` when it has no strip.
+pub(crate) fn with_strip_lines(body: &str, data: &WeatherData) -> Option<String> {
+    [
+        ("<table class=\"strip\">", "</table>"),
+        ("<ul class=\"strip-list\">", "</ul>"),
+    ]
+    .iter()
+    .find_map(|(open, close)| {
+        let at = body.find(open)?;
+        let end = at + body[at..].find(close)? + close.len();
+        Some(format!(
+            "{}{}{}",
+            &body[..at],
+            strip_lines(&data.days),
+            &body[end..]
+        ))
+    })
 }
 
 fn forecast_down(why: impl std::fmt::Display) -> Article {
@@ -671,5 +716,40 @@ mod tests {
             assert_eq!((img.width(), img.height()), (64, 64), "{icon:?}");
             assert_eq!(img.color(), image::ColorType::L8, "{icon:?}");
         }
+    }
+
+    /// The built-in converter's strip takes the place of the columns and of the list, and the
+    /// rest of the story stays.
+    #[test]
+    fn strip_lines_replace_the_columns_and_the_list() {
+        let data = WeatherData {
+            days: vec![WeatherDay {
+                date: "2026-10-22".into(),
+                high: 67,
+                low: -2,
+                rain: 10,
+                condition: "Showers, pm".into(),
+                icon: Icon::Rain.href().into(),
+            }],
+            ..Default::default()
+        };
+        let line = "<p class=\"day\"><img src=\"images/wx-rain.png\" alt=\"\" \
+                    style=\"width:1.6em;height:1.6em;vertical-align:middle\"/> \
+                    <span class=\"wday\">THU</span> <b>67°</b> -2° \
+                    <span class=\"word\">Showers, pm</span></p>";
+        for strip in [
+            "<table class=\"strip\"><tr><td>x</td></tr></table>",
+            "<ul class=\"strip-list\"><li class=\"day\">x</li></ul>",
+        ] {
+            let body = format!("{strip}<p>Right now: 50°F.</p>");
+            assert_eq!(
+                with_strip_lines(&body, &data).unwrap(),
+                format!("{line}<p>Right now: 50°F.</p>")
+            );
+        }
+        assert_eq!(
+            with_strip_lines("<p>Forecast unavailable.</p>", &data),
+            None
+        );
     }
 }

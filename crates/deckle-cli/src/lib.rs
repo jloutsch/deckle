@@ -3744,11 +3744,16 @@ fn digest(
                 email: email.unwrap_or_default(),
             };
             // Converted only when it goes by USB, and a Kindle copy can be made.
-            let report = (to_usb && kindle).then(|| {
-                let mut r = run(&built.epub, &opts);
-                converter_notes(&mut r, &opts);
-                r
-            });
+            let report = match to_usb && kindle {
+                true => {
+                    let built_in = built_in_converts(kindle_converter, opts.previewer.as_deref());
+                    let epub = kindle_paper(&built, &gathered, &cfg, &work, built_in)?;
+                    let mut r = run(&epub, &opts);
+                    converter_notes(&mut r, &opts);
+                    Some(r)
+                }
+                false => None,
+            };
             let kfx = report.as_ref().and_then(|r| {
                 r.error
                     .is_none()
@@ -5120,6 +5125,46 @@ fn paper_options(previewer: Option<PathBuf>, keep_work_dir: bool, converted: &Pa
         replaces: Vec::new(),
         originals: None,
     }
+}
+
+/// The EPUB the paper's Kindle copy is made from: the paper as built, for Kindle Previewer; for
+/// the built-in converter, the same paper in the form it converts
+/// ([`deckle_digest::Gathered::for_built_in_converter`]), written under the same name in
+/// `work/built-in/`. The exports, the e-readers, email and the Morgue get the paper as built.
+fn kindle_paper(
+    built: &deckle_digest::BuildReport,
+    gathered: &deckle_digest::Gathered,
+    cfg: &deckle_digest::Config,
+    work: &Path,
+    built_in: bool,
+) -> Result<PathBuf, String> {
+    if !built_in {
+        return Ok(built.epub.clone());
+    }
+    let name = built
+        .epub
+        .file_name()
+        .ok_or_else(|| format!("{}: not a file", built.epub.display()))?;
+    let path = work.join("built-in").join(name);
+    deckle_digest::write_edition_as(
+        &gathered.for_built_in_converter(),
+        &path,
+        cfg.kindle_photos(),
+    )?;
+    Ok(path)
+}
+
+/// Whether the built-in converter makes a reflowable book's Kindle copy under `c`: `native` and
+/// `auto` (which tries it first), and the default when Previewer isn't installed ([`route`]'s
+/// answer; under `native`, Previewer isn't looked for).
+///
+/// [`route`]: deckle_core::pipeline::route
+fn built_in_converts(c: deckle_core::pipeline::KindleConverter, pv: Option<&Path>) -> bool {
+    c != deckle_core::pipeline::KindleConverter::Previewer
+        || matches!(
+            previewer::locate(pv),
+            Err(previewer::ConvertError::PreviewerMissing { .. })
+        )
 }
 
 /// A long read to queue: its name in the outbox, the book up to the KPF, its fallback build.
@@ -7470,6 +7515,55 @@ mod tests {
                 .is_none()
         );
         assert!(ran.exists());
+    }
+
+    /// The phase 4 review's C-1: the built-in converter refused the paper's weather page. It
+    /// gets the paper in the form it converts; Previewer gets the paper as built, untouched.
+    #[test]
+    fn the_built_in_converter_gets_a_paper_it_can_convert() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = deckle_digest::Config::parse(deckle_digest::config::STARTER).unwrap();
+        cfg.sections = vec![deckle_digest::SectionKind::Weather];
+        cfg.reading.queue_path = Some(tmp.path().join("reading.jsonl"));
+        cfg.almanac_path = Some(tmp.path().join("almanac.json"));
+        cfg.puzzle_path = Some(tmp.path().join("puzzles.json"));
+        cfg.shelf_path = Some(tmp.path().join("shelf.json"));
+        let forecast = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../deckle-digest/tests/fixtures/weather.json");
+        let net = |url: &str| -> Result<Vec<u8>, String> {
+            match url.starts_with("https://api.open-meteo.com/") {
+                true => std::fs::read(&forecast).map_err(|e| e.to_string()),
+                false => Err(format!("offline: {url}")),
+            }
+        };
+        let work = tmp.path().join("work");
+        let (built, gathered) = deckle_digest::build_gathered(
+            &cfg,
+            deckle_digest::chrono::NaiveDate::from_ymd_opt(2026, 10, 20).unwrap(),
+            "2026-10-20T22:00:00Z".parse().unwrap(),
+            &work,
+            &net,
+            &Default::default(),
+        )
+        .unwrap();
+        let as_built = std::fs::read(&built.epub).unwrap();
+        assert_eq!(
+            kindle_paper(&built, &gathered, &cfg, &work, false).unwrap(),
+            built.epub
+        );
+        let epub = kindle_paper(&built, &gathered, &cfg, &work, true).unwrap();
+        assert_eq!(std::fs::read(&built.epub).unwrap(), as_built);
+        assert_eq!(epub.file_name(), built.epub.file_name());
+        let out = tmp.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let opts = RunOptions {
+            kindle_converter: deckle_core::pipeline::KindleConverter::Native,
+            previewer: Some(tmp.path().join("no-previewer")),
+            ..paper_options(None, false, &out)
+        };
+        let r = run(&epub, &opts);
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(r.delivered.is_some());
     }
 
     /// The install sentence goes only on what the built-in converter can't do yet.

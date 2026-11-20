@@ -26,6 +26,7 @@ mod markdown;
 mod mobi;
 mod morgue;
 mod odt;
+mod own_books;
 #[cfg(unix)]
 mod papers;
 mod pocketbook;

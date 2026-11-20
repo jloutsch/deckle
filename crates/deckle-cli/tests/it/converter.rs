@@ -294,6 +294,10 @@ fn paper_config(home: &Path) {
 
 /// A paper that needs no network (the horoscope is written here), with `extra` appended.
 fn paper_config_with(home: &Path, extra: &str) {
+    digest_toml(home, &format!("sections = [\"horoscope\"]\n{extra}"));
+}
+
+fn digest_toml(home: &Path, text: &str) {
     let dir = if cfg!(target_os = "macos") {
         home.join("Library/Application Support/deckle")
     } else if cfg!(windows) {
@@ -302,11 +306,7 @@ fn paper_config_with(home: &Path, extra: &str) {
         home.join(".config/deckle")
     };
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("digest.toml"),
-        format!("sections = [\"horoscope\"]\n{extra}"),
-    )
-    .unwrap();
+    std::fs::write(dir.join("digest.toml"), text).unwrap();
 }
 
 /// A run to `device` pushes the queued paper to the first Kindle found; one on USB (MTP)
@@ -442,6 +442,38 @@ fn digest_run_with_a_kindle_known_and_no_previewer_makes_a_kindle_copy() {
     assert!(v["run"]["error"].is_null(), "{}", v["run"]);
     assert!(!v["build"]["notes"].to_string().contains("no Kindle copy"));
     assert_eq!(outbox_papers(&home).len(), 1);
+    assert!(ipad.join("deckle-daily-2026-10-23.epub").is_file());
+}
+
+/// The default paper's weather page, under the default setting with no Previewer, a Kindle
+/// plugged in and an export folder: the built-in converter makes the Kindle copy and the run
+/// succeeds (the phase 4 review's C-1). Offline here, the page holds the almanac and no
+/// forecast; the strip itself is `kindle_paper`'s test and `own_books`.
+#[test]
+fn digest_run_with_the_weather_page_makes_a_kindle_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let ipad = tmp.path().join("iPad");
+    let kindle = tmp.path().join("Kindle");
+    fake_kindle(&kindle);
+    digest_toml(
+        &home,
+        &format!(
+            "sections = [\"weather\", \"horoscope\"]\nlatitude = 35.35\nlongitude = -79.9\n{}",
+            export_to(&ipad)
+        ),
+    );
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &kindle)
+        .args(["--json", "digest", "run", "--date", "2026-10-23"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["run"]["error"].is_null(), "{}", v["run"]);
+    let sections = v["build"]["sections"].to_string();
+    assert!(sections.contains("\"weather\""), "{sections}");
+    assert_eq!(kfx_files(&kindle.join("documents")).len(), 1);
     assert!(ipad.join("deckle-daily-2026-10-23.epub").is_file());
 }
 
