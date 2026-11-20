@@ -1291,11 +1291,10 @@ pub(crate) fn converter_notes(r: &mut RunReport, opts: &RunOptions) {
             eprintln!("Kindle Previewer is not installed; using the built-in converter.")
         });
     }
-    // Only for what the built-in converter can't do yet (`Refusal::Unsupported`, whose text ends
-    // so): not an empty book, a limit, a timeout or a write error.
+    // Only for what the built-in converter can't do yet: not an empty book, a limit, a timeout
+    // or a write error.
     if let Some(e) = &mut r.error
-        && e.starts_with("convert: ")
-        && e.ends_with(" cannot be converted")
+        && deckle_core::pipeline::previewer_could_convert(e)
     {
         e.push_str(". Kindle Previewer can convert this book if you install it.");
     }
@@ -7494,15 +7493,9 @@ mod tests {
             refused("convert: OEBPS/c0.xhtml: math cannot be converted")
                 .ends_with("math cannot be converted. Kindle Previewer can convert this book if you install it.")
         );
-        assert!(refused("convert: tables cannot be converted").contains("install it"));
-        for other in [
-            "convert: the book shows nothing",
-            "convert: this book took longer than 300 seconds to convert",
-            "convert: couldn't write the KFX: No space left on device",
-            "convert: OEBPS/c0.xhtml has more than 200000 elements",
-        ] {
-            assert_eq!(refused(other), other);
-        }
+        // Which refusals count is `previewer_could_convert`'s test, in deckle-core.
+        let other = "convert: this book took longer than 300 seconds to convert";
+        assert_eq!(refused(other), other);
     }
 
     #[test]
