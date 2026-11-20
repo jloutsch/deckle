@@ -20,7 +20,7 @@ use crate::previewer;
 use crate::wordwise::{WordWiseOptions, WordWiseOutput, WordWiseSummary};
 use crate::xray::{LlmConfig, XRayOptions, XRaySummary};
 pub use deckle_cover::Template as CoverTemplate;
-use deckle_kfx::convert::{CdeType, ConvertOptions, ConvertOutput, kpf_to_kfx};
+use deckle_kfx::convert::{CdeType, ConvertOptions, ConvertOutput, kfx_to_kfx, kpf_to_kfx};
 use deckle_kfx::metadata::{fix_language, generate_asin};
 
 /// Which cover a book goes out with (the Books tab's cover picker, Books and Kindle §8).
@@ -243,11 +243,6 @@ impl Wishes {
     }
 }
 
-/// Why a book the built-in converter made goes no further yet: finishing its KFX for a Kindle
-/// and queueing it come in a later step of phase 4.
-pub(crate) const KFX_NOT_YET: &str =
-    "a book the built-in converter made can't be finished for a Kindle or queued yet";
-
 /// What a [`Prepared`] book file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BookKind {
@@ -264,7 +259,8 @@ pub enum BookKind {
 pub struct Prepared {
     /// The report so far: input, book info, normalize, KPF, work dir, warnings, timings.
     pub report: RunReport,
-    /// The converted book: in the work dir, or `book.kpf` in a queued entry.
+    /// The converted book: in the work dir, or `book.kpf` (Previewer's) or `book.kfx` (the
+    /// built-in converter's) in a queued entry.
     pub book: PathBuf,
     pub kind: BookKind,
     pub wishes: Wishes,
@@ -275,7 +271,8 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// A book prepared earlier (a queued entry): its KPF, info and wishes.
+    /// A book prepared earlier (a queued entry): its KPF, info and wishes. A built-in
+    /// converter's book sets `kind` to [`BookKind::Kfx`] after.
     pub fn from_parts(
         input: PathBuf,
         info: BookInfo,
@@ -941,12 +938,8 @@ pub fn finish_with(
     fetch: &mut crate::wordwise::FetchBytes<'_>,
 ) -> RunReport {
     let mut report = prepared.report.clone();
-    if prepared.kind == BookKind::Kfx {
-        report.error = Some(format!("repackage: {KFX_NOT_YET}"));
-        return report;
-    }
     let info = prepared.report.info.clone();
-    let kpf = &prepared.book;
+    let book = &prepared.book;
     let work_keep = report.work_dir.is_some();
     let work_path = report.work_dir.clone().unwrap_or_default();
 
@@ -1016,7 +1009,8 @@ pub fn finish_with(
     };
     let cde_type = decision.cde;
     report.decision = Some(decision.clone());
-    if is_mobi(kpf) {
+    // Only Previewer makes a MOBI: a built-in book that reads as one is damaged, and fails below.
+    if prepared.kind == BookKind::Kpf && is_mobi(book) {
         return finish_fixed_layout(prepared, conn, opts, on_stage, report, &decision, &asin);
     }
     // WordDumb does the same: the Kindle hides Word Wise hints unless the language is `en`.
@@ -1046,7 +1040,10 @@ pub fn finish_with(
         report,
         on_stage,
         "repackage",
-        kpf_to_kfx(kpf, &convert_opts),
+        match prepared.kind {
+            BookKind::Kpf => kpf_to_kfx(book, &convert_opts).map_err(|e| e.to_string()),
+            BookKind::Kfx => finish_built_in(book, &convert_opts),
+        },
         report
     );
     report.pages = out.pages;
@@ -1182,6 +1179,13 @@ pub fn finish_with(
     report
 }
 
+/// Finishes the built-in converter's KFX at `path`. Its bytes live only for the call (which
+/// needs about twice as much again while it works): the finished book is what stays.
+fn finish_built_in(path: &Path, opts: &ConvertOptions) -> Result<ConvertOutput, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    kfx_to_kfx(&bytes, opts).map_err(|e| e.to_string())
+}
+
 /// Previewer's output is a MOBI, what it makes for a fixed-layout book (fixed-layout spec §4).
 /// Read from the file, not its name: a queued entry keeps it as `book.kpf`.
 fn is_mobi(path: &Path) -> bool {
@@ -1218,6 +1222,7 @@ fn finish_fixed_layout(
     decision: &Decision,
     asin: &str,
 ) -> RunReport {
+    debug_assert_eq!(prepared.kind, BookKind::Kpf, "only Previewer makes a MOBI");
     let info = &prepared.report.info;
     let cde_type = decision.cde;
     let azw3 = stage!(

@@ -2209,25 +2209,310 @@ fn a_fixed_layout_book_without_previewer_keeps_todays_error() {
     }
 }
 
+/// Finished and delivered from the built-in converter's KFX with no Previewer anywhere: its
+/// text (a paragraph holding an inline picture too), its cover, pages, the ASIN and type
+/// asked for, and Word Wise on its words.
 #[test]
-fn a_built_in_kfx_is_not_finished_or_queued_before_it_can_be() {
+fn a_built_in_book_runs_to_a_folder_with_its_text_cover_pages_and_identifiers() {
+    use deckle_core::thumbnail::{THUMBNAIL_HEIGHT, cover_jpeg_from_kfx, render};
+    use deckle_core::wordwise::WordWiseOptions;
     let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("out");
-    std::fs::create_dir(&out).unwrap();
-    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
-    let opts = converter_opts(&out, KindleConverter::Native, no_previewer());
-    let report = run(&epub, &opts);
-    let err = report.error.expect("an error");
-    assert!(err.starts_with("repackage: "), "{err}");
-    assert!(err.contains("built-in converter"), "{err}");
-    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+    let db = dir.path().join("ww.sqlite");
+    let conn = deckle_wordwise::lexicon::create(&db, "test").unwrap();
+    conn.execute_batch(
+        "INSERT INTO senses VALUES (1, 'word', 'noun', 'term', 'term', NULL, 4);
+         INSERT INTO senses VALUES (2, 'quick', 'adjective', 'fast', 'fast', NULL, 4);
+         INSERT INTO senses VALUES (3, 'screen', 'noun', 'display', 'display', NULL, 4);
+         INSERT INTO forms VALUES ('words', 1);
+         INSERT INTO forms VALUES ('quick', 2);
+         INSERT INTO forms VALUES ('screen', 3);",
+    )
+    .unwrap();
+    drop(conn);
+    // (fixture, a word of its text, a Word Wise word in it, Deckle's cover when it has none,
+    // has a cover)
+    for (name, word, gloss, generated, has_cover) in [
+        // Inline pictures among words; no cover of its own, so Deckle's.
+        ("floats_697.epub", "ALPHAWORD", "words", true, true),
+        // Its own cover and page list.
+        ("page_list.epub", "PAGEWORD1", "quick", false, true),
+        // Plain: no picture, no cover.
+        ("links.epub", "TARGET 1", "screen", false, false),
+    ] {
+        let epub = deckle_kfx::fixtures::kfxgen(&format!("sources/{name}"));
+        let out = dir.path().join(name);
+        let mut opts = converter_opts(&out, KindleConverter::Native, no_previewer());
+        opts.pages = Some(None);
+        opts.cde_override = Some(CdeType::Ebok);
+        opts.asin = Some("B0NATIVE01".into());
+        opts.generated_cover = generated.then_some(None);
+        opts.xray = XRayMode::Auto;
+        opts.word_wise = Some(WordWiseOptions {
+            level: 5,
+            database: Some(db.clone()),
+            cache_dir: dir.path().join("cache"),
+        });
+        let mut stages = Vec::new();
+        let r = deckle_core::pipeline::run_with_progress(&epub, &opts, &mut |s| stages.push(s));
+        assert_eq!(r.error, None, "{name}: {r:?}");
+        assert!(
+            stages.contains(&"convert") && stages.contains(&"repackage"),
+            "{name}: {stages:?}"
+        );
+        assert!(stages.contains(&"enrich"), "{name}: {stages:?}");
+        assert!(
+            !r.warnings
+                .iter()
+                .any(|w| w.starts_with("X-Ray and Word Wise skipped")),
+            "{name}: {:?}",
+            r.warnings
+        );
+        let delivered = r.delivered.clone().expect("delivered");
+        assert_eq!(delivered.extension().unwrap(), "kfx", "{name}");
+        let bytes = std::fs::read(&delivered).unwrap();
+        let k = deckle_core::inspect::inspect_kfx(&bytes).unwrap();
+        assert_eq!(k.asin.as_deref(), Some("B0NATIVE01"), "{name}");
+        assert_eq!(k.cde_type.as_deref(), Some("EBOK"), "{name}");
+        assert_eq!(r.asin.as_deref(), Some("B0NATIVE01"), "{name}");
+        assert_eq!(r.cde_type.as_deref(), Some("EBOK"), "{name}");
+        let (runs, end) = deckle_kfx::text::content_runs(&bytes).unwrap();
+        assert!(!runs.is_empty(), "{name}");
+        assert_eq!(r.end_position, Some(end), "{name}");
+        assert!(
+            runs.iter().any(|run| run.text.contains(word)),
+            "{name}: {word} not in {runs:?}"
+        );
+        assert!(r.pages.is_some_and(|p| p > 0), "{name}: {:?}", r.pages);
+        let cover = cover_jpeg_from_kfx(&bytes);
+        assert_eq!(cover.is_some(), has_cover, "{name}");
+        assert_eq!(cover, k.cover, "{name}");
+        if let Some(cover) = cover {
+            assert!(
+                render(&cover, THUMBNAIL_HEIGHT).is_ok_and(|t| !t.is_empty()),
+                "{name}"
+            );
+        }
+        let ww = r.word_wise.as_ref().expect("word wise summary");
+        assert!(ww.hints >= 1, "{name}: {ww:?}");
+        let kll = delivered
+            .with_extension("sdr")
+            .join("LanguageLayer.en.B0NATIVE01.kll");
+        let starts: Vec<i64> = rusqlite::Connection::open(&kll)
+            .unwrap()
+            .prepare("SELECT start FROM glosses")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(starts.len(), ww.hints, "{name}");
+        let at: Vec<String> = starts
+            .iter()
+            .map(|&s| text_at(&runs, s, 6).unwrap_or_default().to_lowercase())
+            .collect();
+        // Each hint is on a word of the dictionary, and the one this book has is among them.
+        let forms = ["words", "quick", "screen"];
+        assert!(
+            at.iter().all(|t| forms.iter().any(|f| t.starts_with(f))),
+            "{name}: {at:?}"
+        );
+        assert!(at.iter().any(|t| t.starts_with(gloss)), "{name}: {at:?}");
+    }
+}
 
+/// The text a KFX position `start` begins, `len` characters of it, in `runs`.
+fn text_at(runs: &[deckle_kfx::text::Run], start: i64, len: usize) -> Option<String> {
+    let run = runs
+        .iter()
+        .find(|r| r.pid <= start && start < r.pid + r.text.chars().count() as i64)?;
+    Some(
+        run.text
+            .chars()
+            .skip((start - run.pid) as usize)
+            .take(len)
+            .collect(),
+    )
+}
+
+/// A built-in book to a Kindle: X-Ray and Word Wise point at its words, the thumbnail is
+/// written, and the Kindle's listing (what `kindle upgrade` and `library reprocess` sort by)
+/// reads it back.
+#[test]
+fn a_built_in_book_ships_xray_word_wise_and_a_thumbnail_a_listing_reads_back() {
+    use deckle_core::wordwise::WordWiseOptions;
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("ww.sqlite");
+    let conn = deckle_wordwise::lexicon::create(&db, "test").unwrap();
+    conn.execute_batch(
+        "INSERT INTO senses VALUES (1, 'universally', 'adverb', 'everywhere', 'everywhere', NULL, 4);
+         INSERT INTO forms VALUES ('universally', 1);",
+    )
+    .unwrap();
+    drop(conn);
+    let root = tmp.path().join("Kindle");
+    std::fs::create_dir_all(root.join("documents")).unwrap();
+    std::fs::create_dir_all(root.join("system/thumbnails")).unwrap();
+    std::fs::write(
+        root.join("system/version.txt"),
+        "Kindle 5.16.2.1.1 (4184940002)\n",
+    )
+    .unwrap();
+    let target =
+        Target::MassStorage(deckle_core::deliver::detect_in(std::slice::from_ref(&root)).remove(0));
+    let mut opts = converter_opts(&root, KindleConverter::Native, no_previewer());
+    opts.target = target.clone();
+    opts.cde_override = Some(CdeType::Ebok);
+    opts.generated_cover = Some(None);
+    opts.pages = Some(None);
+    opts.xray = XRayMode::Auto;
+    opts.word_wise = Some(WordWiseOptions {
+        level: 5,
+        database: Some(db),
+        cache_dir: tmp.path().join("cache"),
+    });
+    // Chapter one of Pride and Prejudice: three recurring names, "universally" in it.
+    let r = run(&deckle_kfx::fixtures::path("deckle-mini.epub"), &opts);
+    assert_eq!(r.error, None, "{r:?}");
+    let asin = r.asin.clone().unwrap();
+    let delivered = r.delivered.clone().unwrap();
+    let (runs, end) = deckle_kfx::text::content_runs(&std::fs::read(&delivered).unwrap()).unwrap();
+    assert_eq!(r.end_position, Some(end));
+
+    let x = r.xray.as_ref().expect("xray summary");
+    assert_eq!((x.people, x.source.as_str()), (3, "basic"));
+    let sdr = delivered.with_extension("sdr");
+    let asc = rusqlite::Connection::open(sdr.join(format!("XRAY.entities.{asin}.asc"))).unwrap();
+    let erl: i64 = asc
+        .query_row("SELECT erl FROM book_metadata", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(erl, end);
+    let occurrences: Vec<(String, i64, i64)> = asc
+        .prepare(
+            "SELECT e.label, o.start, o.length FROM occurrence o JOIN entity e ON e.id = o.entity",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!occurrences.is_empty());
+    for (label, start, len) in &occurrences {
+        let text = text_at(&runs, *start, *len as usize).unwrap_or_default();
+        assert!(
+            !text.is_empty() && label.contains(&text),
+            "{label} at {start}: {text:?}"
+        );
+    }
+
+    let ww = r.word_wise.as_ref().expect("word wise summary");
+    assert!(ww.hints >= 1, "{ww:?}");
+    let kll = rusqlite::Connection::open(sdr.join(format!("LanguageLayer.en.{asin}.kll"))).unwrap();
+    // A gloss has its word's start (its end is left out, as WordDumb does).
+    let glosses: Vec<i64> = kll
+        .prepare("SELECT start FROM glosses")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(glosses.len(), ww.hints);
+    for start in glosses {
+        let text = text_at(&runs, start, "universally".len()).unwrap_or_default();
+        assert_eq!(text.to_lowercase(), "universally", "at {start}");
+    }
+
+    let thumbs: Vec<String> = std::fs::read_dir(root.join("system/thumbnails"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(thumbs, [format!("thumbnail_{asin}_EBOK_portrait.jpg")]);
+
+    let (inv, _) = deckle_core::inventory::list_detailed(
+        &mut deckle_core::deliver::Conn::new(&target),
+        None,
+        "",
+    )
+    .unwrap();
+    let file = delivered.file_name().unwrap().to_string_lossy();
+    let book = inv.books.iter().find(|b| b.file == file).expect("listed");
+    assert_eq!(book.title.as_deref(), Some(r.info.title.as_str()));
+    assert_eq!(book.cde.as_deref(), Some("EBOK"));
+    assert_eq!(book.asin.as_deref(), Some(asin.as_str()));
+    assert!(book.from_deckle);
+    assert!(book.cover.is_some());
+    assert_eq!(book.end, Some(end));
+}
+
+/// The built-in converter's book queued, then finished at push for the Kindle that takes it:
+/// `book.kfx` in the entry, and what arrives carries Deckle's ASIN and container id, not the
+/// converter's.
+#[test]
+fn a_built_in_book_queues_as_book_kfx_and_is_finished_at_push() {
+    use deckle_core::queue::{Finishing, Queue};
+    let dir = tempfile::tempdir().unwrap();
+    let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
+    let opts = converter_opts(dir.path(), KindleConverter::Native, no_previewer());
     let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
-    let q = deckle_core::queue::Queue::new(dir.path().join("queue"));
-    let e = q
-        .add_prepared_with(&prepared, b"fallback", "Links.kfx", None)
-        .unwrap_err();
-    assert!(e.to_string().contains("built-in converter"), "{e}");
+    let converted = std::fs::read(&prepared.book).unwrap();
+    let converters = deckle_kfx::container::read_kfx(&converted)
+        .unwrap()
+        .container_id;
+    let q = Queue::new(dir.path().join("outbox"));
+    let entry = q.add_prepared(&prepared, "Links.kfx", None).unwrap();
+    drop(prepared);
+    let mut files: Vec<String> = std::fs::read_dir(&entry)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["book.kfx", "fallback.kfx", "prepared.json"]);
+    assert_eq!(std::fs::read(entry.join("book.kfx")).unwrap(), converted);
+    let fallback = std::fs::read(entry.join("fallback.kfx")).unwrap();
+    let f = deckle_core::inspect::inspect_kfx(&fallback).unwrap();
+    assert_eq!(f.cde_type.as_deref(), Some("PDOC"));
+    assert!(
+        f.asin
+            .as_deref()
+            .is_some_and(deckle_core::inventory::is_generated_asin),
+        "{:?}",
+        f.asin
+    );
+
+    let kindle = dir.path().join("kindle");
+    let r = q
+        .flush_with(
+            &mut deckle_core::deliver::Conn::new(&Target::Folder(kindle.clone())),
+            None,
+            &[],
+            &Finishing::default(),
+            &mut |_, _, _| {},
+        )
+        .unwrap();
+    assert_eq!(r.delivered, [kindle.join("Links.kfx")]);
+    assert!(
+        !r.warnings.iter().any(|w| w.contains("not finished")),
+        "{:?}",
+        r.warnings
+    );
+    let book = std::fs::read(kindle.join("Links.kfx")).unwrap();
+    assert_ne!(book, converted);
+    let k = deckle_core::inspect::inspect_kfx(&book).unwrap();
+    assert!(
+        k.asin
+            .as_deref()
+            .is_some_and(deckle_core::inventory::is_generated_asin),
+        "{:?}",
+        k.asin
+    );
+    assert_ne!(
+        k.asin,
+        deckle_core::inspect::inspect_kfx(&converted)
+            .ok()
+            .and_then(|c| c.asin)
+    );
+    let id = deckle_kfx::container::read_kfx(&book).unwrap().container_id;
+    assert_ne!(id, converters);
+    assert!(q.pending().is_empty());
 }
 
 /// A Previewer path that is a file but won't run (no execute bit): `locate`'s "could not be
@@ -2301,13 +2586,20 @@ fn the_built_in_book_is_not_where_finish_keeps_its_own() {
     let work = prepared.report.work_dir.clone().expect("kept");
     assert_eq!(prepared.book, work.join("converted.kfx"));
     let before = std::fs::read(&prepared.book).unwrap();
-    let _ = deckle_core::pipeline::fallback_kfx(&prepared);
-    let _ = deckle_core::pipeline::finish(
+    deckle_core::pipeline::fallback_kfx(&prepared).expect("a fallback");
+    let r = deckle_core::pipeline::finish(
         &prepared,
         &mut deckle_core::deliver::Conn::new(&opts.target),
         &opts,
         &mut |_| {},
     );
+    assert_eq!(r.error, None, "{r:?}");
+    // Finish kept its own book beside the converter's, which is as it was.
+    let kept = work.join("book.kfx");
+    assert_eq!(r.kfx.as_ref(), Some(&kept));
+    let finished = std::fs::read(&kept).unwrap();
+    assert!(finished.starts_with(b"CONT"));
+    assert_ne!(finished, before);
     assert_eq!(std::fs::read(&prepared.book).unwrap(), before);
     let _ = std::fs::remove_dir_all(work);
 }

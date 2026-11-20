@@ -8,12 +8,13 @@
 //! profiles design §2). An entry without one is anyone's.
 //!
 //! An entry is a finished `<name>.kfx`, delivered as is (the paper), or a prepared book
-//! `<name>.book/` converted up to the KPF and finished at push for the Kindle that takes it
-//! (device-aware build §4.2):
+//! `<name>.book/` converted up to the KPF (or the built-in converter's KFX) and finished at
+//! push for the Kindle that takes it (device-aware build §4.2):
 //!
 //! ```text
 //! <name>.book/
-//!   book.kpf        Previewer's output
+//!   book.kpf        Previewer's output, or
+//!   book.kfx        the built-in converter's, not yet finished (preferred if both are there)
 //!   prepared.json   the book's info and wishes, versioned
 //!   fallback.kfx    the PDOC build, shipped if finishing fails (an AZW3 for fixed layout)
 //! ```
@@ -365,19 +366,13 @@ impl Queue {
         replaces: Option<&str>,
         owner: Option<&str>,
     ) -> std::io::Result<PathBuf> {
-        if prepared.kind == BookKind::Kfx {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                crate::pipeline::KFX_NOT_YET,
-            ));
-        }
         self.make_room(name, replaces, &[])?;
         let stem = name.strip_suffix(".kfx").unwrap_or(name);
         // Written aside and renamed, so a `watch` never sees half an entry.
         let part = self.dir.join(format!("{stem}.{PREPARED_EXT}.part"));
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part)?;
-        std::fs::copy(&prepared.book, part.join("book.kpf"))?;
+        std::fs::copy(&prepared.book, part.join(book_file(prepared.kind)))?;
         std::fs::write(part.join("fallback.kfx"), fallback)?;
         let file = PreparedFile {
             version: PREPARED_VERSION,
@@ -642,13 +637,31 @@ fn load_prepared(entry: &Path, name: &str) -> Result<Prepared, String> {
     }
     let file: PreparedFile =
         serde_json::from_slice(&json).map_err(|e| format!("prepared.json: {e}"))?;
-    Ok(Prepared::from_parts(
+    // The built-in converter's book when the entry has one: no build writes both.
+    let built_in = entry.join(book_file(BookKind::Kfx));
+    let kind = if built_in.is_file() {
+        BookKind::Kfx
+    } else {
+        BookKind::Kpf
+    };
+    let mut prepared = Prepared::from_parts(
         file.input,
         file.info,
-        entry.join("book.kpf"),
+        entry.join(book_file(kind)),
         file.wishes,
         Some(name.to_owned()),
-    ))
+    );
+    prepared.kind = kind;
+    Ok(prepared)
+}
+
+/// The book's file in a prepared entry. An older build reads only `book.kpf`, so for an entry
+/// with `book.kfx` it fails to finish and ships `fallback.kfx`.
+fn book_file(kind: BookKind) -> &'static str {
+    match kind {
+        BookKind::Kpf => "book.kpf",
+        BookKind::Kfx => "book.kfx",
+    }
 }
 
 /// What a push finishes a book with: its wishes, the device's override when the book has
@@ -698,7 +711,18 @@ fn deliver_prepared(
     conn: &mut Conn<'_>,
     finishing: &Finishing,
 ) -> Result<(PathBuf, Vec<String>), DeliverError> {
-    let failed = match load_prepared(entry, name) {
+    deliver_loaded(load_prepared(entry, name), entry, name, conn, finishing)
+}
+
+/// [`deliver_prepared`] with the entry already read back.
+fn deliver_loaded(
+    loaded: Result<Prepared, String>,
+    entry: &Path,
+    name: &str,
+    conn: &mut Conn<'_>,
+    finishing: &Finishing,
+) -> Result<(PathBuf, Vec<String>), DeliverError> {
+    let failed = match loaded {
         Ok(prepared) => {
             let opts = push_options(&prepared.wishes, finishing, conn.target);
             let r = finish_with(&prepared, conn, &opts, &mut |_| {}, &mut |_| {
@@ -1693,6 +1717,213 @@ mod tests {
                 .unwrap();
             assert_eq!(opened.get(), 2);
             assert_eq!(r.delivered.len(), 2);
+        }
+    }
+
+    // Native KFX phase 4: an entry holding the built-in converter's book, `book.kfx`.
+    mod built_in {
+        use super::*;
+
+        use crate::pipeline::{KindleConverter, XRayMode, prepare};
+
+        const NAME: &str = "Links.kfx";
+
+        /// `links.epub` up to the built-in converter's KFX, no Previewer anywhere.
+        fn prepared_native() -> Prepared {
+            let opts = RunOptions {
+                kindle_converter: KindleConverter::Native,
+                recaps: None,
+                preset: None,
+                cover: Default::default(),
+                cde_type: CdeType::Pdoc,
+                cde_override: None,
+                amazon_match: false,
+                generated_cover: None,
+                metadata_fill: false,
+                typography: false,
+                popup_notes: false,
+                verified_real_asin: false,
+                asin: None,
+                pages: None,
+                target: Target::Folder(std::env::temp_dir()),
+                previewer: Some(PathBuf::from("/nonexistent/previewer")),
+                keep_work_dir: false,
+                xray: XRayMode::Off,
+                llm: None,
+                wikipedia: false,
+                word_wise: None,
+                replaces: Vec::new(),
+                originals: None,
+            };
+            prepare(
+                &deckle_kfx::fixtures::kfxgen("sources/links.epub"),
+                &opts,
+                &mut |_| {},
+            )
+            .expect("prepared")
+        }
+
+        fn flush_to(q: &Queue, kindle: &Path) -> FlushReport {
+            q.flush_with(
+                &mut Conn::new(&Target::Folder(kindle.to_path_buf())),
+                None,
+                &[],
+                &Finishing::default(),
+                &mut |_, _, _| {},
+            )
+            .unwrap()
+        }
+
+        fn shipped_fallback(r: &FlushReport) -> bool {
+            r.warnings
+                .iter()
+                .any(|w| w.contains("not finished for this Kindle"))
+        }
+
+        #[test]
+        fn the_version_stays_and_a_built_in_entry_loads_as_its_kfx() {
+            assert_eq!(PREPARED_VERSION, 1);
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let entry = q.add_prepared(&prepared_native(), NAME, None).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(entry.join("prepared.json")).unwrap())
+                    .unwrap();
+            assert_eq!(json["version"], 1);
+            assert!(!entry.join("book.kpf").exists());
+            let p = load_prepared(&entry, NAME).unwrap();
+            assert_eq!(p.kind, BookKind::Kfx);
+            assert_eq!(p.book, entry.join("book.kfx"));
+        }
+
+        #[test]
+        fn a_hand_written_kpf_entry_still_finishes() {
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let entry = q.dir.join("Mini.book");
+            std::fs::create_dir_all(&entry).unwrap();
+            std::fs::copy(
+                deckle_kfx::fixtures::path("deckle-mini.kpf"),
+                entry.join("book.kpf"),
+            )
+            .unwrap();
+            std::fs::write(entry.join("fallback.kfx"), b"fallback").unwrap();
+            let file = PreparedFile {
+                version: 1,
+                input: PathBuf::from("mini.epub"),
+                info: BookInfo {
+                    title: "Mini".into(),
+                    language: "en".into(),
+                    ..Default::default()
+                },
+                wishes: Wishes::default(),
+            };
+            std::fs::write(
+                entry.join("prepared.json"),
+                serde_json::to_vec(&file).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                load_prepared(&entry, "Mini.kfx").unwrap().kind,
+                BookKind::Kpf
+            );
+            let kindle = tmp.path().join("kindle");
+            let r = flush_to(&q, &kindle);
+            assert_eq!(r.delivered, [kindle.join("Mini.kfx")]);
+            assert!(!shipped_fallback(&r), "{:?}", r.warnings);
+            assert!(
+                std::fs::read(kindle.join("Mini.kfx"))
+                    .unwrap()
+                    .starts_with(b"CONT")
+            );
+        }
+
+        #[test]
+        fn an_entry_with_both_books_finishes_the_built_in_one() {
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let entry = q.add_prepared(&prepared_native(), NAME, None).unwrap();
+            std::fs::write(entry.join("book.kpf"), b"not a KPF").unwrap();
+            assert_eq!(load_prepared(&entry, NAME).unwrap().kind, BookKind::Kfx);
+            let kindle = tmp.path().join("kindle");
+            let r = flush_to(&q, &kindle);
+            assert_eq!(r.delivered, [kindle.join(NAME)]);
+            assert!(!shipped_fallback(&r), "{:?}", r.warnings);
+        }
+
+        #[test]
+        fn a_corrupt_built_in_book_ships_the_fallback() {
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let entry = q.add_prepared(&prepared_native(), NAME, None).unwrap();
+            let fallback = std::fs::read(entry.join("fallback.kfx")).unwrap();
+            std::fs::write(entry.join("book.kfx"), b"not a KFX").unwrap();
+            let kindle = tmp.path().join("kindle");
+            let r = flush_to(&q, &kindle);
+            assert_eq!(r.delivered, [kindle.join(NAME)]);
+            assert_eq!(std::fs::read(kindle.join(NAME)).unwrap(), fallback);
+            assert!(
+                r.warnings
+                    .iter()
+                    .any(|w| w.starts_with(NAME) && w.contains("repackage")),
+                "{:?}",
+                r.warnings
+            );
+            assert!(q.pending().is_empty());
+        }
+
+        #[test]
+        fn a_built_in_book_that_is_a_mobi_is_not_finished_as_fixed_layout() {
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let entry = q.add_prepared(&prepared_native(), NAME, None).unwrap();
+            let fallback = std::fs::read(entry.join("fallback.kfx")).unwrap();
+            std::fs::copy(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/comic/fixed-layout-rtl.mobi"),
+                entry.join("book.kfx"),
+            )
+            .unwrap();
+            let kindle = tmp.path().join("kindle");
+            let r = flush_to(&q, &kindle);
+            assert_eq!(r.delivered, [kindle.join(NAME)]);
+            assert_eq!(std::fs::read(kindle.join(NAME)).unwrap(), fallback);
+            assert!(shipped_fallback(&r), "{:?}", r.warnings);
+        }
+
+        #[test]
+        fn an_older_build_ships_the_fallback_of_a_built_in_entry() {
+            let tmp = tempfile::tempdir().unwrap();
+            let q = Queue::new(tmp.path().join("outbox"));
+            let entry = q.add_prepared(&prepared_native(), NAME, None).unwrap();
+            let fallback = std::fs::read(entry.join("fallback.kfx")).unwrap();
+            // What an older Deckle's `load_prepared` makes of the entry: its `book.kpf`, always.
+            let file: PreparedFile =
+                serde_json::from_slice(&std::fs::read(entry.join("prepared.json")).unwrap())
+                    .unwrap();
+            assert_eq!(file.version, PREPARED_VERSION);
+            let old = Prepared::from_parts(
+                file.input,
+                file.info,
+                entry.join("book.kpf"),
+                file.wishes,
+                Some(NAME.to_owned()),
+            );
+            let kindle = tmp.path().join("kindle");
+            let (path, warnings) = deliver_loaded(
+                Ok(old),
+                &entry,
+                NAME,
+                &mut Conn::new(&Target::Folder(kindle.clone())),
+                &Finishing::default(),
+            )
+            .unwrap();
+            assert_eq!(path, kindle.join(NAME));
+            assert_eq!(std::fs::read(&path).unwrap(), fallback);
+            assert!(
+                warnings[0].contains("not finished for this Kindle (repackage: "),
+                "{warnings:?}"
+            );
         }
     }
 }
