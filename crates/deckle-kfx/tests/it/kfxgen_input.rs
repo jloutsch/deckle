@@ -538,12 +538,25 @@ fn kfx_to_kfx_refuses_a_kfx_missing_a_fragment_a_book_needs() {
         approximate_pages: Some(None),
         ..ConvertOptions::default()
     };
-    for ftype in ["$538", "$260", "$259", "$264", "$265", "$550", "$389"] {
+    // The error names the missing part in words, never by its fragment id: it reaches a row.
+    for (ftype, what) in [
+        ("$538", "document data"),
+        ("$260", "sections"),
+        ("$259", "storylines"),
+        ("$264", "position map"),
+        ("$265", "position id map"),
+        ("$550", "location map"),
+        ("$389", "navigation"),
+    ] {
         let mut doc = read_kfx(&bytes).unwrap();
         doc.fragments.retain(|f| f.ftype.as_str() != ftype);
         let damaged = write_kfx(&doc, &WriteOptions::from_doc(&doc)).unwrap();
         let err = kfx_to_kfx(&damaged, &opts).expect_err(ftype).to_string();
-        assert!(err.contains(ftype), "{ftype}: {err}");
+        assert!(
+            err.ends_with(&format!("the KFX has no {what}")),
+            "{ftype}: {err}"
+        );
+        assert!(!err.contains('$'), "{ftype}: {err}");
     }
 }
 

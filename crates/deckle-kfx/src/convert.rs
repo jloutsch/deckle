@@ -107,8 +107,9 @@ pub fn kfx_to_kfx(bytes: &[u8], opts: &ConvertOptions) -> Result<ConvertOutput, 
     // pictures, keeps its text (if any) in the storylines' `$146` lists and has none.
     for (ftype, what) in REQUIRED_FRAGMENTS {
         if book.fragments.all(&ftype.into()).next().is_none() {
+            // In words only: the error reaches a book's row.
             return Err(crate::container::ContainerError::Malformed(format!(
-                "the KFX has no {what} ({ftype})"
+                "the KFX has no {what}"
             ))
             .into());
         }
@@ -116,7 +117,8 @@ pub fn kfx_to_kfx(bytes: &[u8], opts: &ConvertOptions) -> Result<ConvertOutput, 
     finish(book, opts, &container_id, creator, Write::HandOver)
 }
 
-/// The fragments [`kfx_to_kfx`] needs in a book, and what each is.
+/// The fragments [`kfx_to_kfx`] needs in a book (by fragment type), and what each is called
+/// when one is missing.
 const REQUIRED_FRAGMENTS: [(&str, &str); 7] = [
     ("$538", "document data"),
     ("$260", "sections"),
