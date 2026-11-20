@@ -1231,32 +1231,42 @@ fn kindle_copy_held(
     pv: Option<&Path>,
     kindle_known: impl FnOnce() -> bool,
 ) -> Result<Option<Held>, String> {
+    kindle_copy(c, pv, kindle_known).map(|(held, _)| held)
+}
+
+/// [`kindle_copy_held`], and whether the built-in converter makes a reflowable book's Kindle
+/// copy ([`deckle_core::pipeline::route`]'s answer), from one look for Previewer.
+fn kindle_copy(
+    c: deckle_core::pipeline::KindleConverter,
+    pv: Option<&Path>,
+    kindle_known: impl FnOnce() -> bool,
+) -> Result<(Option<Held>, bool), String> {
     use deckle_core::pipeline::{KindleConverter, Route};
     if c == KindleConverter::Native {
-        return Ok(None);
+        return Ok((None, true));
     }
     let located = previewer::locate(pv);
     let missing = matches!(
         located,
         Err(previewer::ConvertError::PreviewerMissing { .. })
     );
-    Ok(
-        match (deckle_core::pipeline::route(c, false, !missing)?, located) {
-            (Route::Previewer, Err(e)) => Some(Held {
+    let route = deckle_core::pipeline::route(c, false, !missing)?;
+    let held = match (route, located) {
+        (Route::Previewer, Err(e)) => Some(Held {
+            why: e.to_string(),
+            missing: false,
+        }),
+        (Route::Native, Err(e))
+            if missing && c == KindleConverter::Previewer && !kindle_known() =>
+        {
+            Some(Held {
                 why: e.to_string(),
-                missing: false,
-            }),
-            (Route::Native, Err(e))
-                if missing && c == KindleConverter::Previewer && !kindle_known() =>
-            {
-                Some(Held {
-                    why: e.to_string(),
-                    missing: true,
-                })
-            }
-            _ => None,
-        },
-    )
+                missing: true,
+            })
+        }
+        _ => None,
+    };
+    Ok((held, route == Route::Native))
 }
 
 /// Previewer for `deckle convert`, looked for unless `native` makes the book without it (a
@@ -3583,7 +3593,8 @@ fn digest(
             let mut no_kindle = None;
             // The paper is reflowable. Under the default setting with no Previewer, a household
             // with no Kindle known gets what it got before the built-in converter.
-            let held = kindle_copy_held(kindle_converter, pv.as_deref(), || kindle_known(&cfg))?;
+            let (held, built_in) =
+                kindle_copy(kindle_converter, pv.as_deref(), || kindle_known(&cfg))?;
             // Export folders need no Kindle copy (other readers design §6), nor does email,
             // which sends the EPUB: without one, the paper still goes to them, and nothing is
             // converted or queued for a Kindle.
@@ -3749,7 +3760,6 @@ fn digest(
             // Converted only when it goes by USB, and a Kindle copy can be made.
             let report = match to_usb && kindle {
                 true => {
-                    let built_in = built_in_converts(kindle_converter, opts.previewer.as_deref());
                     let epub = kindle_paper(&built, &gathered, &cfg, &work, built_in)?;
                     let mut r = run(&epub, &opts);
                     converter_notes(&mut r, &opts);
@@ -5160,19 +5170,6 @@ fn kindle_paper(
         cfg.kindle_photos(),
     )?;
     Ok(path)
-}
-
-/// Whether the built-in converter makes a reflowable book's Kindle copy under `c`: `native` and
-/// `auto` (which tries it first), and the default when Previewer isn't installed ([`route`]'s
-/// answer; under `native`, Previewer isn't looked for).
-///
-/// [`route`]: deckle_core::pipeline::route
-fn built_in_converts(c: deckle_core::pipeline::KindleConverter, pv: Option<&Path>) -> bool {
-    c != deckle_core::pipeline::KindleConverter::Previewer
-        || matches!(
-            previewer::locate(pv),
-            Err(previewer::ConvertError::PreviewerMissing { .. })
-        )
 }
 
 /// A long read to queue: its name in the outbox, the book up to the KPF, its fallback build.
@@ -7495,6 +7492,14 @@ mod tests {
         assert!(h.why.contains("could not be started"), "{}", h.why);
         assert!(held(Native, &wont_start, false).is_none());
         assert!(held(Auto, &wont_start, false).is_none());
+        // Who makes the copy: the built-in converter, except under the default with a
+        // Previewer that is there (here, one that won't start, which holds it).
+        let built_in = |c, pv: &Path| kindle_copy(c, Some(pv), || true).unwrap().1;
+        assert!(built_in(Previewer, &missing));
+        assert!(!built_in(Previewer, &wont_start));
+        for c in [Native, Auto] {
+            assert!(built_in(c, &missing) && built_in(c, &wont_start), "{c:?}");
+        }
     }
 
     #[test]
