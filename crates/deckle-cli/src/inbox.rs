@@ -119,7 +119,8 @@ pub(crate) fn pipeline_with(
 
 /// `kindle` for each book, after a copy for a Kobo or a PocketBook when `kobo` is their outbox
 /// (other readers design §8): imported and cleaned, which needs no Previewer. A book the
-/// e-reader outbox took leaves the Inbox even when the Kindle's copy has to wait for Previewer.
+/// e-reader outbox took leaves the Inbox even when the Kindle's copy has to wait for Previewer
+/// or can't be made.
 pub(crate) fn with_readers(
     kobo: Option<Queue>,
     mut kindle: impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip>,
@@ -145,6 +146,12 @@ pub(crate) fn with_readers(
         write().map_err(|e| Skip::Retry(format!("e-reader outbox: {e}")))?;
         match kindle(book, outbox, owner) {
             Err(Skip::Retry(_)) => Ok(()),
+            // The e-reader's copy is written: a book the Kindle's conversion refuses still
+            // leaves the Inbox, not to `Unreadable/`, and the refusal is said.
+            Err(Skip::Unreadable(why)) => {
+                eprintln!("inbox: {}: no Kindle copy: {why}", book.display());
+                Ok(())
+            }
             other => other,
         }
     }
@@ -355,6 +362,38 @@ mod tests {
         assert!(s.inbox.join("Saved/link.url").exists());
         assert_eq!(s.reading.load()[0].url.as_deref(), Some("https://ex.com/a"));
         assert_eq!(names(&s.outbox), ["Book.kfx"]);
+    }
+
+    /// The e-reader's copy is written; a Kindle conversion that refuses the book doesn't move
+    /// it to `Unreadable/`: it leaves the Inbox like any book the e-reader took.
+    #[test]
+    fn a_book_the_e_reader_took_is_not_unreadable_when_the_kindle_copy_is_refused() {
+        let s = setup();
+        std::fs::copy(
+            deckle_kfx::fixtures::kfxgen("sources/links.epub"),
+            s.inbox.join("Links.epub"),
+        )
+        .unwrap();
+        let kobo = Queue::new(s._tmp.path().join("outbox-epub"));
+        let refused = |_: &Path, _: &Queue, _: Option<&str>| -> Result<(), Skip> {
+            Err(Skip::Unreadable(
+                "convert: OEBPS/c0.xhtml: math cannot be converted".into(),
+            ))
+        };
+        let r = scan(
+            &s.inbox,
+            &s.reading,
+            &s.outbox,
+            later(),
+            &[],
+            &mut with_readers(Some(kobo.clone()), refused),
+        );
+        assert!(r.unreadable.is_empty(), "{:?}", r.unreadable);
+        assert_eq!(r.sent.len(), 1);
+        assert!(!s.inbox.join("Unreadable").exists());
+        assert!(!s.inbox.join("Links.epub").exists());
+        assert!(kobo.dir.join("Links.epub").is_file());
+        assert!(s.outbox.pending().is_empty());
     }
 
     /// Without Previewer a reflowable book goes to the built-in converter and is queued as

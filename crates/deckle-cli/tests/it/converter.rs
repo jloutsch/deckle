@@ -289,6 +289,11 @@ fn every_converting_command_takes_the_flag() {
 }
 
 fn paper_config(home: &Path) {
+    paper_config_with(home, "");
+}
+
+/// A paper that needs no network (the horoscope is written here), with `extra` appended.
+fn paper_config_with(home: &Path, extra: &str) {
     let dir = if cfg!(target_os = "macos") {
         home.join("Library/Application Support/deckle")
     } else if cfg!(windows) {
@@ -297,8 +302,72 @@ fn paper_config(home: &Path) {
         home.join(".config/deckle")
     };
     std::fs::create_dir_all(&dir).unwrap();
-    // No network: the horoscope is written here.
-    std::fs::write(dir.join("digest.toml"), "sections = [\"horoscope\"]\n").unwrap();
+    std::fs::write(
+        dir.join("digest.toml"),
+        format!("sections = [\"horoscope\"]\n{extra}"),
+    )
+    .unwrap();
+}
+
+/// A run to `device` pushes the queued paper to the first Kindle found; one on USB (MTP)
+/// can't be hidden with `DECKLE_MOUNTS`, so such a test is skipped when one is connected.
+fn usb_kindle_connected() -> bool {
+    let found = !deckle_transport::usb::detect().is_empty();
+    if found {
+        eprintln!("skipped: a Kindle is connected over USB, and this run would send to it");
+    }
+    found
+}
+
+/// A fake Kindle's drive, found through `DECKLE_MOUNTS`.
+fn fake_kindle(root: &Path) {
+    std::fs::create_dir_all(root.join("documents")).unwrap();
+    std::fs::create_dir_all(root.join("system")).unwrap();
+    std::fs::write(
+        root.join("system/version.txt"),
+        "Kindle 5.16.2.1.1 (4184940002)\n",
+    )
+    .unwrap();
+}
+
+/// A Kobo's drive, found through `DECKLE_MOUNTS`: `.kobo/version` and its (empty) database.
+fn fake_kobo(root: &Path) {
+    std::fs::create_dir_all(root.join(".kobo")).unwrap();
+    std::fs::write(
+        root.join(".kobo/version"),
+        "N4181,4.1.15,4.38.21908,4.1.15,4.1.15,00000000-0000-0000-0000-000000000390\n",
+    )
+    .unwrap();
+    rusqlite::Connection::open(root.join(".kobo/KoboReader.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE content (ContentID TEXT, ContentType TEXT, Title TEXT, \
+             Attribution TEXT, ___PercentRead INTEGER, DateLastRead TEXT, ReadStatus INTEGER, \
+             BookID TEXT); CREATE TABLE Bookmark (BookmarkID TEXT, VolumeID TEXT, \
+             ContentID TEXT, Text TEXT, Annotation TEXT, DateCreated TEXT);",
+        )
+        .unwrap();
+}
+
+fn export_to(dir: &Path) -> String {
+    format!(
+        "\n[[export]]\nname = \"iPad\"\ndir = {:?}\n",
+        dir.display().to_string()
+    )
+}
+
+fn outbox_papers(home: &Path) -> Vec<PathBuf> {
+    let cache = if cfg!(target_os = "macos") {
+        home.join("Library/Caches/deckle")
+    } else {
+        home.join(".cache/deckle")
+    };
+    let mut found = kfx_files(&cache.join("outbox"));
+    found.retain(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("deckle-daily-"))
+    });
+    found
 }
 
 #[test]
@@ -322,4 +391,233 @@ fn digest_run_without_previewer_makes_a_kindle_copy() {
     assert_eq!(kfx.len(), 1, "{kfx:?}");
     assert!(std::fs::read(&kfx[0]).unwrap().starts_with(b"CONT"));
     assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+}
+
+/// No Previewer, default setting, export folders, and a Kindle this household has: named in
+/// `[sync.devices]`, or plugged in. The built-in converter makes its copy; the export still goes.
+#[test]
+fn digest_run_with_a_kindle_known_and_no_previewer_makes_a_kindle_copy() {
+    // Plugged in (a fake drive, found first): delivered there.
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let ipad = tmp.path().join("iPad");
+    let kindle = tmp.path().join("Kindle");
+    fake_kindle(&kindle);
+    paper_config_with(&home, &export_to(&ipad));
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &kindle)
+        .args(["--json", "digest", "run", "--date", "2026-10-23"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["run"]["error"].is_null(), "{}", v["run"]);
+    assert!(!v["build"]["notes"].to_string().contains("no Kindle copy"));
+    assert_eq!(kfx_files(&kindle.join("documents")).len(), 1);
+    assert!(ipad.join("deckle-daily-2026-10-23.epub").is_file());
+
+    // Named, not plugged in: queued for it.
+    if usb_kindle_connected() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let ipad = tmp.path().join("iPad");
+    let mounts = tmp.path().join("mounts");
+    std::fs::create_dir_all(&mounts).unwrap();
+    paper_config_with(
+        &home,
+        &format!(
+            "{}\n[sync.devices.'G000AAAA']\nname = \"Mom's Kindle\"\n",
+            export_to(&ipad)
+        ),
+    );
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &mounts)
+        .args(["--json", "digest", "run", "--date", "2026-10-23"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["run"]["error"].is_null(), "{}", v["run"]);
+    assert!(!v["build"]["notes"].to_string().contains("no Kindle copy"));
+    assert_eq!(outbox_papers(&home).len(), 1);
+    assert!(ipad.join("deckle-daily-2026-10-23.epub").is_file());
+}
+
+/// No Previewer, nothing set up: the run failed with "not installed"; now the built-in
+/// converter makes the Kindle copy, which waits in the outbox.
+#[test]
+fn digest_run_with_nothing_set_up_and_no_previewer_makes_a_kindle_copy() {
+    if usb_kindle_connected() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let mounts = tmp.path().join("mounts");
+    std::fs::create_dir_all(&mounts).unwrap();
+    paper_config(&home);
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &mounts)
+        .args(["--json", "digest", "run", "--date", "2026-10-23"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["run"]["error"].is_null(), "{}", v["run"]);
+    assert_eq!(outbox_papers(&home).len(), 1);
+    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+}
+
+/// A Kobo household with no Previewer that chose the built-in converter: the Kobo gets its
+/// KEPUB and the Kindle copy is made too.
+#[test]
+fn native_makes_a_kindle_copy_for_a_kobo_household() {
+    if usb_kindle_connected() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let kobo = tmp.path().join("KOBOeReader");
+    fake_kobo(&kobo);
+    paper_config(&home);
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &kobo)
+        .args([
+            "--json",
+            "digest",
+            "run",
+            "--converter",
+            "native",
+            "--date",
+            "2026-10-23",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["run"]["error"].is_null(), "{}", v["run"]);
+    assert_eq!(v["epub_queued"], true);
+    assert!(!v["build"]["notes"].to_string().contains("no Kindle copy"));
+    assert_eq!(outbox_papers(&home).len(), 1);
+    assert!(
+        kobo.join("Deckle/deckle-daily-2026-10-23.kepub.epub")
+            .is_file()
+    );
+    assert!(!stderr(&o).contains(NOTE), "{}", stderr(&o));
+}
+
+/// The desktop app's saved setting reaches a run with no flag and no variable (a scheduled
+/// paper's job passes no environment); the variable still wins over it.
+#[test]
+fn the_apps_saved_converter_applies_without_flag_or_variable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let app = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/com.casavargas.deckle")
+    } else if cfg!(windows) {
+        home.join("AppData/com.casavargas.deckle")
+    } else {
+        home.join(".config/com.casavargas.deckle")
+    };
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(
+        app.join("settings.json"),
+        r#"{"kindle_converter":"native"}"#,
+    )
+    .unwrap();
+    let out = tmp.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    // `native`: no notice that the default stood in for Previewer.
+    let o = deckle(&home)
+        .arg("run")
+        .arg(links())
+        .arg("--to")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stderr(&o).contains(NOTE), "{}", stderr(&o));
+    // The variable wins: the default again, which says so.
+    let o = deckle(&home)
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
+        .arg("run")
+        .arg(links())
+        .arg("--to")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+    // An unknown saved word is the default, not an error.
+    std::fs::write(app.join("settings.json"), r#"{"kindle_converter":"bogus"}"#).unwrap();
+    let o = deckle(&home)
+        .arg("run")
+        .arg(links())
+        .arg("--to")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stderr(&o).matches(NOTE).count(), 1, "{}", stderr(&o));
+}
+
+/// A book dropped in the Inbox of a Kobo household with no Previewer: under the default its
+/// Kobo copy is the only one, as before the built-in converter; under `native` the Kindle copy
+/// is queued too.
+#[test]
+fn the_inbox_makes_a_kindle_copy_for_a_kobo_household_only_when_asked() {
+    if usb_kindle_connected() {
+        return;
+    }
+    for (converter, kindle_copy) in [("previewer", false), ("native", true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let kobo = tmp.path().join("KOBOeReader");
+        fake_kobo(&kobo);
+        let inbox = tmp.path().join("Inbox");
+        std::fs::create_dir_all(&inbox).unwrap();
+        std::fs::copy(links(), inbox.join("Links.epub")).unwrap();
+        // Old enough for the scan to take it.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        std::fs::File::options()
+            .write(true)
+            .open(inbox.join("Links.epub"))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        paper_config_with(
+            &home,
+            &format!("\n[reading]\ninbox = {:?}\n", inbox.display().to_string()),
+        );
+        let o = deckle(&home)
+            .env("DECKLE_MOUNTS", &kobo)
+            .env("DECKLE_KINDLE_CONVERTER", converter)
+            .args(["--json", "digest", "run", "--date", "2026-10-23"])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{converter}: {}", stderr(&o));
+        assert!(
+            !inbox.join("Links.epub").exists(),
+            "{converter}: still in the Inbox"
+        );
+        assert!(!inbox.join("Unreadable").exists(), "{converter}");
+        let cache = if cfg!(target_os = "macos") {
+            home.join("Library/Caches/deckle")
+        } else {
+            home.join(".cache/deckle")
+        };
+        let queued: Vec<String> = std::fs::read_dir(cache.join("outbox"))
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .filter(|n| !n.starts_with("deckle-daily-"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(!queued.is_empty(), kindle_copy, "{converter}: {queued:?}");
+        let on_kobo = std::fs::read_dir(kobo.join("Deckle"))
+            .unwrap()
+            .any(|e| e.unwrap().file_name().to_string_lossy().contains("Links"));
+        assert!(on_kobo, "{converter}: the Kobo got its copy");
+    }
 }

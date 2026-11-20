@@ -894,6 +894,60 @@ fn library_reprocess_updates_books_sent_before_engine_stamps() {
     assert!(String::from_utf8_lossy(&again.stdout).contains("is current"));
 }
 
+/// No Previewer: `library reprocess` still rebuilds, through the built-in converter (no
+/// up-front check). The first send is made the same way.
+#[test]
+fn library_reprocess_works_without_previewer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let out = tmp.path().join("out");
+    let root = tmp.path().join("Library");
+    let missing = tmp.path().join("no-previewer");
+    deckle_at(&home)
+        .args(["library", "init"])
+        .arg(&root)
+        .assert()
+        .success();
+    deckle_at(&home)
+        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .args(["run"])
+        .arg(deckle_kfx::fixtures::path("deckle-mini.epub"))
+        .args(["--xray", "off", "--word-wise", "off", "--to"])
+        .arg(&out)
+        .args(["--previewer"])
+        .arg(&missing)
+        .assert()
+        .success();
+    let sidecar = root.join("Testwright, Jane/Deckle Mini Fixture/deckle.json");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
+    v["sends"][0].as_object_mut().unwrap().remove("stamped");
+    std::fs::write(&sidecar, serde_json::to_vec(&v).unwrap()).unwrap();
+
+    let done = deckle_at(&home)
+        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .args(["library", "reprocess", "--yes", "--previewer"])
+        .arg(&missing)
+        .args(["--to"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(done.status.success(), "{text}");
+    assert!(text.contains("OK    "), "{text}");
+    assert!(
+        text.contains("Kindle Previewer is not installed; using the built-in converter."),
+        "{text}"
+    );
+    let after: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
+    assert_eq!(after["sends"][0]["stamped"], true);
+}
+
 /// `deckle run` on the DOCX fixture (no cover) through the fake Previewer, with `extra` flags.
 #[cfg(unix)] // the fake Previewer is a shell script
 fn run_docx(extra: &[&str]) -> std::process::Output {
@@ -1004,10 +1058,10 @@ fn preset_defaults_and_explicit_flags_reach_the_pipeline() {
     }
 }
 
-/// Email sends the EPUB, so an email-only paper needs no Kindle copy. The send itself fails here
-/// (nothing listens on 127.0.0.1:587); that is the usual "queued, reported" path.
+/// Email sends the EPUB, so an email-only paper needs no Kindle Previewer (the Linux container
+/// has none). The send itself fails here (nothing listens on 127.0.0.1:587); that is the usual "queued, reported" path.
 #[test]
-fn email_only_paper_builds_without_a_kindle_copy() {
+fn email_only_paper_builds_without_previewer() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     let dir = if cfg!(target_os = "macos") {
@@ -1031,15 +1085,15 @@ fn email_only_paper_builds_without_a_kindle_copy() {
     .unwrap();
     let o = deckle_at(&home)
         .env("DECKLE_SMTP_PASSWORD", "x")
-        // Never a real Previewer, and no Kindle copy.
-        .env("DECKLE_PREVIEWER", crate::previewer_that_wont_start(&home))
+        // Never a real Previewer.
+        .env("DECKLE_PREVIEWER", home.join("no-previewer"))
         .env("PATH", "/nonexistent")
         // Today: the Morgue keeps only a build for the day it is made.
         .args(["--json", "digest", "run"])
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&o.stderr);
-    assert!(!err.contains("could not be started"), "{err}");
+    assert!(!err.contains("Kindle Previewer is not installed"), "{err}");
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| {
         panic!("{e}: {}\n{err}", String::from_utf8_lossy(&o.stdout));
     });

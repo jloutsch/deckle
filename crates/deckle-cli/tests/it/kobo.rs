@@ -14,8 +14,8 @@ fn deckle(home: &Path, mounts: &Path) -> Command {
         .env("LOCALAPPDATA", home)
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("DECKLE_MOUNTS", mounts)
-        // Never a real Previewer, and no Kindle copy: a Kobo doesn't need one.
-        .env("DECKLE_PREVIEWER", crate::previewer_that_wont_start(home))
+        // Never a real Previewer: a Kobo doesn't need one.
+        .env("DECKLE_PREVIEWER", home.join("no-previewer"))
         .env("PATH", "/nonexistent");
     c
 }
@@ -73,7 +73,7 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn the_morning_paper_goes_to_a_kobo_without_a_kindle_copy() {
+fn the_morning_paper_goes_to_a_kobo_with_no_previewer() {
     let (_tmp, home, root) = setup("sections = [\"horoscope\"]\nkeep = 2\n");
     std::fs::create_dir_all(root.join("Deckle")).unwrap();
     for d in ["2026-10-01", "2026-10-02"] {
@@ -158,14 +158,21 @@ fn highlights_export_reads_a_kobo_when_no_kindle_is_plugged_in() {
 
 #[test]
 fn a_push_sends_what_waits_in_the_kobo_outbox() {
+    // The first run queues a Kindle copy, which a Kindle on USB (not hidden by `DECKLE_MOUNTS`)
+    // would take.
+    if !deckle_transport::usb::detect().is_empty() {
+        eprintln!("skipped: a Kindle is connected over USB, and this run would send to it");
+        return;
+    }
     let (_tmp, home, root) = setup("sections = [\"horoscope\"]\n");
     // Queued while the Kobo was away: today's paper, built and left in the outbox.
     let o = deckle(&home, Path::new("/nonexistent-mounts"))
         .args(["--json", "digest", "run", "--date", "2026-10-23"])
         .output()
         .unwrap();
-    // No Kobo seen yet and no Kindle copy: nothing to send it to, as before.
-    assert!(!o.status.success());
+    // No Kobo seen yet and no Previewer: nothing else takes the paper, so the built-in
+    // converter makes the Kindle copy (this was the "not installed" error before it).
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     // Plugged in once: from now on it's remembered.
     deckle(&home, &root)
         .args(["digest", "push"])

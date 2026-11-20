@@ -319,3 +319,47 @@ fn an_azw3_with_no_original_is_rebuilt_from_the_kindles_copy() {
         azw3
     );
 }
+
+/// No Previewer: the upgrade still runs, through the built-in converter (no up-front check).
+#[test]
+#[cfg(unix)] // shares `names` and `config_dir` with the fake-Previewer tests
+fn an_azw3_upgrades_without_previewer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let out = tmp.path().join("Kindle");
+    std::fs::create_dir_all(&out).unwrap();
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>One</title></head><body><h2 id=\"c1\">Chapter One</h2>{}</body></html>",
+        "<p>The ship left the harbour at dawn and did not come back for a year.</p>".repeat(60)
+    );
+    let azw3 = deckle_mobi::fixture::build_kf8(&deckle_mobi::fixture::Kf8 {
+        title: "The Long Voyage",
+        authors: &["Jane Testwright"],
+        parts: &[body.as_str()],
+        toc: &[("Chapter One", 0, 0, "<h2")],
+        ..Default::default()
+    });
+    std::fs::write(out.join("The Long Voyage.azw3"), &azw3).unwrap();
+    let done = deckle_at(&home)
+        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .args(["kindle", "upgrade", "--yes", "--previewer"])
+        .arg(tmp.path().join("no-previewer"))
+        .args(["--to"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(done.status.success(), "{text}");
+    assert!(text.contains("replaced The Long Voyage.azw3"), "{text}");
+    assert!(
+        text.contains("Kindle Previewer is not installed; using the built-in converter."),
+        "{text}"
+    );
+    let now = names(&out);
+    assert!(now.iter().any(|n| n.ends_with(".kfx")), "{now:?}");
+    assert!(config_dir(&home).join("upgrades.json").is_file());
+}

@@ -48,7 +48,7 @@ fn export_block(home: &Path) -> String {
 }
 
 #[test]
-fn without_a_kindle_copy_the_paper_still_goes_to_the_export_folder() {
+fn without_previewer_the_paper_still_goes_to_the_export_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let home = setup_in(tmp.path());
     std::fs::create_dir_all(ipad(&home)).unwrap();
@@ -64,7 +64,7 @@ fn without_a_kindle_copy_the_paper_still_goes_to_the_export_folder() {
             "2026-10-23",
             "--previewer",
         ])
-        .arg(crate::previewer_that_wont_start(&home))
+        .arg(home.join("no-previewer"))
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -106,7 +106,7 @@ fn the_text_report_names_the_folder() {
     let home = setup_in(tmp.path());
     let o = deckle(&home)
         .args(["digest", "run", "--date", "2026-10-23", "--previewer"])
-        .arg(crate::previewer_that_wont_start(&home))
+        .arg(home.join("no-previewer"))
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

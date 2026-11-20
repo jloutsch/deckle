@@ -78,8 +78,9 @@ deckle shelves add "Space opera" tag:space-opera  # a Kobo shelf or KOReader col
 A reflowable book needs no Kindle Previewer: without it, Deckle uses its built-in converter
 (beta) and says so once. A fixed-layout book still needs Kindle Previewer.
 
-`--converter` on `run`, `convert`, `kindle upgrade`, `library reprocess` and `digest run`, or the
-`DECKLE_KINDLE_CONVERTER` environment variable, picks the converter. The flag wins.
+`--converter` on `run`, `convert`, `kindle upgrade`, `library reprocess` and `digest run` picks
+the converter; without it, the `DECKLE_KINDLE_CONVERTER` environment variable, then the app's
+setting, then the default.
 
 - `previewer` (the default): Kindle Previewer when it is installed, the built-in converter when
   it is not.
@@ -87,4 +88,7 @@ A reflowable book needs no Kindle Previewer: without it, Deckle uses its built-i
 - `auto`: the built-in converter, and Kindle Previewer, when installed, for a book it can't
   convert yet.
 
-The Inbox, the Kitchen Book and `digest morgue send` follow the environment variable.
+The Inbox, the Kitchen Book and `digest morgue send` follow the variable or the app's setting.
+Without Kindle Previewer, `digest run` and the Inbox make a Kindle copy only when a Kindle is set
+up (named, seen by the app, or plugged in), nothing else takes the book, or the setting asks for
+the built-in converter.
