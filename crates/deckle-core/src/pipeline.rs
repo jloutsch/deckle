@@ -633,6 +633,18 @@ fn used_previewer(refusal: &deckle_kfxgen::Refusal) -> String {
     format!("convert: the built-in converter {reason}; used Kindle Previewer")
 }
 
+/// A run's `error` is the built-in converter refusing content it can't do yet (math, say), which
+/// Kindle Previewer converts. Not its other refusals: an empty book, a limit, a timeout, or a book
+/// it couldn't read or write. The words come from the refusal itself, as [`convert`] reports it.
+pub fn previewer_could_convert(error: &str) -> bool {
+    let unsupported = deckle_kfxgen::Refusal::Unsupported {
+        feature: String::new(),
+        file: String::new(),
+    }
+    .to_string();
+    error.starts_with("convert: ") && error.ends_with(&unsupported)
+}
+
 /// Chapter recaps and the book summary written into the normalized EPUB when asked for (AI
 /// extras design §4, §13). Never fails the run: every problem is a warning, and the book ships
 /// without them.
@@ -1565,6 +1577,39 @@ mod tests {
                 format!("convert: the built-in converter {reason}; used Kindle Previewer")
             );
         }
+    }
+
+    #[test]
+    fn previewer_could_convert_only_content_the_built_in_converter_cant_do_yet() {
+        use deckle_kfxgen::Refusal;
+        let error = |r: Refusal| format!("convert: {r}");
+        for unsupported in [
+            Refusal::Unsupported {
+                feature: "math".into(),
+                file: "OEBPS/c0.xhtml".into(),
+            },
+            Refusal::Unsupported {
+                feature: "a vertical writing mode".into(),
+                file: String::new(),
+            },
+        ] {
+            assert!(previewer_could_convert(&error(unsupported)));
+        }
+        for other in [
+            Refusal::NoContent,
+            Refusal::TooLarge {
+                what: "OEBPS/c0.xhtml: more than 200,000 elements".into(),
+            },
+            Refusal::TimedOut,
+            Refusal::Invalid("couldn't write the KFX".into()),
+            Refusal::Invalid("this book could not be converted by the built-in converter".into()),
+        ] {
+            assert!(!previewer_could_convert(&error(other)));
+        }
+        // Another stage's error, even in the same words.
+        assert!(!previewer_could_convert(
+            "previewer: math cannot be converted"
+        ));
     }
 
     /// Answers GetDeviceInfo with a Scribe on firmware 5.18.1.0.1 and everything else with OK.
