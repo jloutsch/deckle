@@ -18,7 +18,7 @@
 4. **Deferred to phase 5 (differs from the spec):** converting unsupported content "as its text/alt text" does not exist in the converter. In phase 4 a book with unsupported content is refused with a message naming the feature (or goes to Previewer under `auto`/`previewer` when found).
 5. **The run lock stays.** `run_lock()` (`deckle-cli/src/lib.rs:2893`) also keeps the press worker and `digest run` apart, so it is not dropped for built-in runs (differs from the spec).
 6. **`normalize` runs unchanged before the built-in converter.** Task 9 proves the three Previewer-oriented steps are harmless for it.
-7. **Out of scope:** the shipped picture loader `deckle_core::image_cap` (subject of a private report to the maintainer); the resolver speed cache; fixed layout; math.
+7. **Out of scope:** the shipped picture loader `deckle_core::image_cap`; the resolver speed cache; fixed layout; math.
 8. **Open, the owner's:** `deckle-kfxgen` is GPL-3.0-only and the workspace is GPL-3.0-or-later, so linked binaries are effectively GPL-3.0-only. No licence field is changed by this plan.
 
 ## Global Constraints
@@ -26,7 +26,7 @@
 - Nothing is pushed, merged to another branch or published. Commits are local, on `feat/native-kfx-phase4` (branched from `feat/native-kfx-converter`).
 - Input is a stranger's EPUB: no panic, no unbounded loop, memory or time reaches the caller. Every new copy a book can enlarge is charged to an existing limit.
 - `cargo test -p deckle-kfxgen -- --test-threads=4` stays green with no fixture changed: Part A changes no output. No Calibre run, no re-recording, no network.
-- Agents read only `fixtures/` and the nine Gutenberg EPUBs. No agent reads, lists or runs anything over any other book collection, `SECURITY-*.md`, or `crates/deckle-core/src/image_cap.rs` for the purpose of changing it.
+- Agents read only `fixtures/` and the nine Gutenberg EPUBs. No agent reads, lists or runs anything over any other book collection, nor reads `crates/deckle-core/src/image_cap.rs` for the purpose of changing it.
 - Smallest complete change. TDD: the failing test first. No new dependency, no new abstraction a task does not need.
 - A deliberate difference from kfxgen goes in `crates/deckle-kfxgen/DIVERGENCES.md`; a changed limit goes in `docs/books.md` "Size limits" in the same commit.
 - User-visible wording: plain, no marketing words; the built-in converter is called "built-in converter (beta)".

@@ -3644,10 +3644,7 @@ fn digest(
             save_jars_noted(&net);
             let (mut built, mut gathered) = first?;
             record_naming(&cfg, &gathered);
-            let opts = RunOptions {
-                kindle_converter,
-                ..paper_options(pv, keep_work_dir, &converted)
-            };
+            let opts = paper_options(kindle_converter, pv, keep_work_dir, &converted);
             let (mut long_reads, failed) = match kindle {
                 true => prepare_long_reads(&built, &opts),
                 false => Default::default(),
@@ -5103,11 +5100,16 @@ fn queue_kindle_pdf(
         .map(|e| format!("the Kindle's PDF of the paper wasn't queued: {e}"))
 }
 
-/// The paper's build: into `converted`, always PDOC, because the cover is the front page and
-/// must always show (design §5).
-fn paper_options(previewer: Option<PathBuf>, keep_work_dir: bool, converted: &Path) -> RunOptions {
+/// The paper's build by `kindle_converter`: into `converted`, always PDOC, because the cover is
+/// the front page and must always show (design §5).
+fn paper_options(
+    kindle_converter: deckle_core::pipeline::KindleConverter,
+    previewer: Option<PathBuf>,
+    keep_work_dir: bool,
+    converted: &Path,
+) -> RunOptions {
     RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -6685,10 +6687,7 @@ fn morgue_send(
             .join("digest")
             .join("kfx");
         std::fs::create_dir_all(&converted).map_err(|e| e.to_string())?;
-        let opts = RunOptions {
-            kindle_converter: converter(None)?,
-            ..paper_options(None, false, &converted)
-        };
+        let opts = paper_options(converter(None)?, None, false, &converted);
         let mut report = run(&epub, &opts);
         converter_notes(&mut report, &opts);
         if let Some(e) = &report.error {
@@ -7562,11 +7561,12 @@ mod tests {
         assert_eq!(epub.file_name(), built.epub.file_name());
         let out = tmp.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
-        let opts = RunOptions {
-            kindle_converter: deckle_core::pipeline::KindleConverter::Native,
-            previewer: Some(tmp.path().join("no-previewer")),
-            ..paper_options(None, false, &out)
-        };
+        let opts = paper_options(
+            deckle_core::pipeline::KindleConverter::Native,
+            Some(tmp.path().join("no-previewer")),
+            false,
+            &out,
+        );
         let r = run(&epub, &opts);
         assert!(r.error.is_none(), "{:?}", r.error);
         assert!(r.delivered.is_some());
@@ -7576,10 +7576,12 @@ mod tests {
     #[test]
     fn previewer_is_suggested_only_for_content_the_built_in_converter_cant_do() {
         let tmp = tempfile::tempdir().unwrap();
-        let opts = RunOptions {
-            previewer: Some(tmp.path().join("no-previewer")),
-            ..paper_options(None, false, tmp.path())
-        };
+        let opts = paper_options(
+            Default::default(),
+            Some(tmp.path().join("no-previewer")),
+            false,
+            tmp.path(),
+        );
         let refused = |error: &str| {
             let mut r = RunReport {
                 error: Some(error.into()),
@@ -7767,7 +7769,12 @@ mod tests {
             notes: Vec::new(),
             prefix: deckle_digest::EDITION_PREFIX.to_owned(),
         };
-        let opts = paper_options(Some(fake_previewer()), false, tmp.path());
+        let opts = paper_options(
+            Default::default(),
+            Some(fake_previewer()),
+            false,
+            tmp.path(),
+        );
         let (ok, failed) = prepare_long_reads(&built, &opts);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, "c3");
