@@ -86,7 +86,7 @@ about 2.6 GB of working memory (about 3.8 GB of the app's).
 | EPUB, KPF, CBZ: one file inside the archive, unpacked | 256 MB |
 | EPUB, KPF: the whole archive, unpacked | 1 GB |
 | Text produced by a file's own entities, however they are declared | 16 MiB |
-| Entities a file's DOCTYPE declares | 1,024 |
+| Entities a file's DOCTYPE declares (at the limit, the slowest file to read takes 6 to 14 seconds) | 1,024 |
 | EPUB to KFX: one document or XML file in the book (a chapter, the contents, the OPF, an XML item), before it is read | 16 MiB |
 | EPUB to KFX: all the documents and XML files a book reads, together, as their text comes to once read (at the limit: about 900 MB and 4 seconds) | 64 MiB per book |
 | EPUB to KFX: attributes in one tag, read as XML | 256 |

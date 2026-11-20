@@ -90,8 +90,9 @@ pub const MAX_ENTITY_TEXT: u64 = 16 * MB;
 /// EPUB to KFX and every parse that allows a DTD: the entities a DOCTYPE may declare. The
 /// parser looks each name up among all of them, so its time grows with declarations times
 /// names: 20,000 empty ones named 200,000 times (2.4 MB) took 8.8 s. At this limit the worst
-/// 16 MiB file (1,024 names of 4 letters, the last named throughout) parsed in 8 to 14 s
-/// (release build). XHTML 1.0's full set is 253.
+/// case measured, a 16 MiB file declaring 1,024 names of 4 characters and naming the last
+/// throughout, took 6 to 14 s (release build; 12 to 14 s on a loaded machine). XHTML 1.0's
+/// full set is 253.
 pub const MAX_ENTITY_DECLS: usize = 1_024;
 
 /// EPUB to KFX: CSS rules for one book file, counting a rule for each selector of a list, each

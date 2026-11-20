@@ -400,7 +400,8 @@ counts the bytes its character makes. A DOCTYPE that declares more than 1,024 en
 (`deckle_limits::MAX_ENTITY_DECLS`; XHTML 1.0's full set is 253) is refused the same way
 ("this file declares more than 1024 entities"): the parser looks each name up among all the
 declarations, and 20,000 empty ones named 200,000 times (2.4 MB) took 8.8 s to parse, a 10 MB
-page 466 s, past the time limit, which cannot stop a parse midway.
+page 466 s, past the time limit, which cannot stop a parse midway. At the limit, the slowest
+16 MiB file (1,024 names of 4 characters, the last named throughout) took 6 to 14 s.
 
 ## Files too large to read
 

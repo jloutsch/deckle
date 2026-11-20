@@ -1891,7 +1891,8 @@ mod entity_declarations {
 
     /// The worst case at the limit: a 16 MiB file naming, throughout, the last of 1,024 empty
     /// entities, all with names of the same length, so each lookup compares every name in
-    /// full (8 to 14 s measured; names of differing lengths compare faster: 3.3 s).
+    /// full (6 to 14 s measured, 12 to 14 s on a loaded machine; names of differing lengths
+    /// compare faster: 3.3 s). The bound is 30 s.
     #[test]
     #[ignore = "a measurement, for a release build"]
     fn the_worst_file_at_the_declaration_limit_parses_in_seconds() {
