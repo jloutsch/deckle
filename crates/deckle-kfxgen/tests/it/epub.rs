@@ -1128,6 +1128,37 @@ fn package_files_whose_entities_make_too_much_text_are_refused_however_declared(
     }
 }
 
+/// An OPF whose DOCTYPE declares more entities than `MAX_ENTITY_DECLS` is refused before it is
+/// parsed: the parser looks each name up among all of them.
+#[test]
+fn an_opf_declaring_too_many_entities_is_refused() {
+    let decls: String = (0..=deckle_limits::MAX_ENTITY_DECLS)
+        .map(|i| format!(r#"<!ENTITY e{i} "">"#))
+        .collect();
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replacen(
+        r#"<?xml version="1.0"?>"#,
+        &format!(r#"<?xml version="1.0"?><!DOCTYPE package [{decls}]>"#),
+        1,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+    let mut zip = EpubReader::open(f.path()).unwrap();
+    match read_package(&mut zip).map(|p| p.opf_path) {
+        Err(Error::TooLarge(why)) => assert_eq!(
+            why,
+            format!(
+                "content.opf: this file declares more than {} entities",
+                deckle_limits::MAX_ENTITY_DECLS
+            )
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Package files with a DOCTYPE of small entities, as some publishers write them, are read
 /// with the entities replaced: XHTML's named characters in the nav, a short entity in the OPF.
 #[test]

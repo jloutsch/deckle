@@ -87,6 +87,12 @@ pub const MAX_PLUGIN_BYTES: u64 = 20 * MB;
 /// EPUB to KFX: the text the entities a book file defines in its DOCTYPE expand to. A short
 /// value referenced many times multiplies: a 100 KB file can name 100 MB.
 pub const MAX_ENTITY_TEXT: u64 = 16 * MB;
+/// EPUB to KFX and every parse that allows a DTD: the entities a DOCTYPE may declare. The
+/// parser looks each name up among all of them, so its time grows with declarations times
+/// names: 20,000 empty ones named 200,000 times (2.4 MB) took 8.8 s. At this limit the worst
+/// 16 MiB file (1,024 names of 4 letters, the last named throughout) parsed in 8 to 14 s
+/// (release build). XHTML 1.0's full set is 253.
+pub const MAX_ENTITY_DECLS: usize = 1_024;
 
 /// EPUB to KFX: CSS rules for one book file, counting a rule for each selector of a list, each
 /// `@font-face` and `@page` read, and each `@import` read or followed; and, apart, the classes
@@ -217,9 +223,9 @@ pub const NOTE_MARKER_RUNS: usize = 3;
 
 /// EPUB to KFX: the units of [`MAX_BOOK_RUNS`] a picture among words counts (one alone in its
 /// paragraph is a block, counted by [`MAX_BOOK_BLOCKS`]). It costs about 4 KB at the peak, a
-/// little more than a run: through `epub_to_kfx`, 125,000 (`w<img/>`, 1,000 to a paragraph, one
-/// tiny PNG) peaked at 499 MB in 6.8 s (live heap, release build); counted by no limit,
-/// 400,000 peaked at 1,625 MB.
+/// little more than a run: through `epub_to_kfx`, 85,000 at the limit (`w<img/>`, 1,000 to a
+/// paragraph, one tiny PNG) peaked at 338 MB in 2.7 s (live heap, release build); counted by
+/// no limit, 400,000 peaked at 1,625 MB.
 pub const INLINE_PICTURE_RUNS: usize = 2;
 
 /// EPUB to KFX: the units of [`MAX_BOOK_RUNS`] each place a book's links lead to counts, once

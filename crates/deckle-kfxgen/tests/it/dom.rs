@@ -575,7 +575,7 @@ fn entities_past_16_mb_are_refused() {
         "&a;".repeat(20_000)
     );
     match dom::parse(src.as_bytes()) {
-        Err(e @ Error::EntityText(_)) => assert!(e.to_string().contains("16 MB"), "{e}"),
+        Err(e @ Error::EntityText(_)) => assert!(e.to_string().contains("16 MiB"), "{e}"),
         other => panic!("expected EntityText, got {:?}", other.map(|_| ())),
     }
     // Under the cap they are replaced.
@@ -607,10 +607,24 @@ fn entities_of_a_page_with_a_prefixed_root_are_refused_before_it_is_parsed() {
     assert!(src.len() < 10_000, "{}", src.len());
     let (r, peak) = crate::support::peak_by(|| dom::parse(src.as_bytes()).map(|_| ()));
     match r {
-        Err(e @ Error::EntityText(_)) => assert!(e.to_string().contains("16 MB"), "{e}"),
+        Err(e @ Error::EntityText(_)) => assert!(e.to_string().contains("16 MiB"), "{e}"),
         other => panic!("expected EntityText, got {other:?}"),
     }
     assert!(peak < 50 << 20, "{} MB", peak >> 20);
+    // Too many declarations.
+    let decls: String = (0..=deckle_limits::MAX_ENTITY_DECLS)
+        .map(|i| format!(r#"<!ENTITY e{i} "">"#))
+        .collect();
+    match dom::parse(page(&decls, "&e1;").as_bytes()) {
+        Err(e @ Error::TooManyEntities(_)) => assert_eq!(
+            e.to_string(),
+            format!(
+                "this file declares more than {} entities",
+                deckle_limits::MAX_ENTITY_DECLS
+            )
+        ),
+        other => panic!("expected TooManyEntities, got {:?}", other.map(|_| ())),
+    }
     // Small entities are replaced.
     let src = page(r#"<!ENTITY who "the author">"#, "By &who;.");
     assert_eq!(

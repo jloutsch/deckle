@@ -317,9 +317,7 @@ fn replace_user_entities(pre: &str, data: &str) -> Result<String, Error> {
     for c in pat.captures_iter(data) {
         produced = produced.saturating_add(value(&c).len() as u64);
         if produced > deckle_limits::MAX_ENTITY_TEXT {
-            return Err(Error::EntityText(deckle_limits::TooLarge {
-                limit: deckle_limits::MAX_ENTITY_TEXT,
-            }));
+            return Err(Error::EntityText(deckle_limits::MAX_ENTITY_TEXT));
         }
     }
     Ok(pat
@@ -574,9 +572,8 @@ fn xml_tree(data: &str, pre: &str) -> Result<Option<Dom>, Error> {
         // Past it the file is refused: read as HTML the tag would cost as much.
         Err(XmlError::TooManyAttributes(max)) => return Err(Error::TooManyAttributes(max)),
         // A DOCTYPE the split at `<html` left in place (a root such as `<h:html>`).
-        Err(XmlError::EntityText(limit)) => {
-            return Err(Error::EntityText(deckle_limits::TooLarge { limit }));
-        }
+        Err(XmlError::EntityText(limit)) => return Err(Error::EntityText(limit)),
+        Err(XmlError::TooManyEntities(max)) => return Err(Error::TooManyEntities(max)),
         Err(_) => return Ok(None),
     };
     let dom = from_xml(&doc);

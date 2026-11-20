@@ -64,8 +64,12 @@ pub enum Error {
     TooDeep,
     /// The entities its DOCTYPE defines expand to more than
     /// [`deckle_limits::MAX_ENTITY_TEXT`] of text (DIVERGENCES.md, "Entities a file defines").
-    #[error("this file's own entities make {0} of text")]
-    EntityText(deckle_limits::TooLarge),
+    #[error("this file's own entities make more than {} MiB of text", .0 >> 20)]
+    EntityText(u64),
+    /// Read as XML, its DOCTYPE declares more than [`deckle_limits::MAX_ENTITY_DECLS`]
+    /// entities.
+    #[error("this file declares more than {0} entities")]
+    TooManyEntities(usize),
     /// The conversion's deadline passed while the file was read as HTML ([`crate::cancel`]).
     #[error("this book took too long to convert")]
     TimedOut,

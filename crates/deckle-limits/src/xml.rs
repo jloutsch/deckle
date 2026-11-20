@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 
-use crate::{MAX_DEPTH, MAX_ENTITY_TEXT};
+use crate::{MAX_DEPTH, MAX_ENTITY_DECLS, MAX_ENTITY_TEXT};
 
 /// The deepest element nesting in `xml`, counted from tags alone; stops at `limit + 1`.
 ///
@@ -196,6 +196,8 @@ struct Scan<U> {
     entities: RefCell<Vec<(Range<usize>, Range<usize>)>>,
     /// Where the first DOCTYPE ends.
     doctype_end: Cell<Option<usize>>,
+    /// The `<!ENTITY` declarations of DOCTYPE subsets, noted or not.
+    declared: Cell<usize>,
 }
 
 impl<U: Units> Scan<U> {
@@ -208,6 +210,7 @@ impl<U: Units> Scan<U> {
             max_attributes: usize::MAX,
             entities: RefCell::default(),
             doctype_end: Cell::default(),
+            declared: Cell::default(),
         }
     }
 
@@ -460,6 +463,7 @@ impl<U: Units> Scan<U> {
                 j = self.past(j + 4, b"-->")?;
             } else if self.starts(j, b"<!ENTITY") {
                 let end = self.declaration(j + 8, true)?;
+                self.declared.set(self.declared.get() + 1);
                 self.note_entity(j + 8, end);
                 j = end;
             } else if self.starts(j, b"<!ATTLIST") || self.starts(j, b"<!NOTATION") {
@@ -554,6 +558,9 @@ pub enum XmlError {
     /// With DTDs allowed, the entities the DOCTYPE defines would make more than this many
     /// bytes of text where the file names them ([`MAX_ENTITY_TEXT`]).
     EntityText(u64),
+    /// With DTDs allowed, the DOCTYPE declares more than this many entities
+    /// ([`MAX_ENTITY_DECLS`]).
+    TooManyEntities(usize),
 }
 
 impl fmt::Display for XmlError {
@@ -575,6 +582,9 @@ impl fmt::Display for XmlError {
                 "this file's entities make more than {} MiB of text",
                 limit >> 20
             ),
+            XmlError::TooManyEntities(max) => {
+                write!(f, "this file declares more than {max} entities")
+            }
         }
     }
 }
@@ -597,7 +607,8 @@ impl From<roxmltree::Error> for XmlError {
 /// `roxmltree::Document::parse_with_options`, after checking that `text` nests no more than
 /// [`MAX_DEPTH`] deep and defines no entity holding markup, and, when `options` allows a DTD,
 /// that the entities it defines make no more than [`MAX_ENTITY_TEXT`] of text where it names
-/// them ([`XmlError::EntityText`]). Every parse of file content goes through this.
+/// them ([`XmlError::EntityText`]) and declares no more than [`MAX_ENTITY_DECLS`]
+/// ([`XmlError::TooManyEntities`]). Every parse of file content goes through this.
 ///
 /// Text that ends inside a comment, CDATA section, PI, quoted value or DOCTYPE, or whose
 /// DOCTYPE holds markup where none may stand, is refused with [`XmlError::Malformed`] before
@@ -634,6 +645,9 @@ fn parse_scanned<'input>(
     scan.max_attributes = max_attributes;
     match scan.run(MAX_DEPTH) {
         Verdict::Within => {
+            if options.allow_dtd && scan.declared.get() > MAX_ENTITY_DECLS {
+                return Err(XmlError::TooManyEntities(MAX_ENTITY_DECLS));
+            }
             let entities = scan.entities.borrow();
             let from = scan.doctype_end.get().unwrap_or(0);
             if options.allow_dtd
@@ -680,7 +694,8 @@ fn entity_text(
         let named = references(&xml[value.clone()])
             .filter_map(|r| ids.get(r).copied())
             .collect();
-        values[ids[&xml[name.clone()]]].push((value.len() as u64, named));
+        let made = made_by_value(&xml[value.clone()]);
+        values[ids[&xml[name.clone()]]].push((made, named));
     }
     let cap = limit.saturating_add(1);
     let mut size = vec![0u64; ids.len()];
@@ -706,6 +721,29 @@ fn entity_text(
         }
     }
     total
+}
+
+/// The bytes a value's text counts for: its own, but a character reference (`&#…;`) as the
+/// bytes of its character in UTF-8. One that names no character keeps its own bytes.
+fn made_by_value(value: &[u8]) -> u64 {
+    let mut n = value.len() as u64;
+    let mut at = 0;
+    while let Some(k) = value[at..].windows(2).position(|w| w == b"&#") {
+        let start = at + k + 2;
+        let Some(len) = value[start..].iter().position(|&b| b == b';') else {
+            break;
+        };
+        let digits = std::str::from_utf8(&value[start..start + len]).unwrap_or("");
+        let code = match digits.strip_prefix('x') {
+            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+            None => digits.parse::<u32>().ok(),
+        };
+        if let Some(c) = code.and_then(char::from_u32) {
+            n = n - (len as u64 + 3) + c.len_utf8() as u64;
+        }
+        at = start + len + 1;
+    }
+    n
 }
 
 /// The names of the entity references (`&name;`, not `&#…;`) in `text`, read loosely: any run
@@ -1776,5 +1814,165 @@ mod entity_text {
             parse_xml(&xml, Default::default()),
             Err(XmlError::Parse(roxmltree::Error::DtdDetected))
         ));
+    }
+}
+
+#[cfg(test)]
+mod entity_declarations {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::{MAX_ENTITY_DECLS, MAX_ENTITY_TEXT};
+
+    fn dtd<'a>() -> roxmltree::ParsingOptions<'a> {
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        }
+    }
+
+    /// `n` declarations of empty entities, then `refs` names of the last.
+    fn empty_entities(n: usize, refs: usize) -> String {
+        let decls: String = (0..n).map(|i| format!("<!ENTITY e{i:07} \"\">")).collect();
+        let last = format!("&e{:07};", n - 1);
+        format!("<!DOCTYPE d [{decls}]><d>{}</d>", last.repeat(refs))
+    }
+
+    #[test]
+    fn as_many_declarations_as_the_limit_are_read_and_one_more_refused() {
+        assert!(parse_xml(&empty_entities(MAX_ENTITY_DECLS, 10), dtd()).is_ok());
+        assert_eq!(
+            parse_xml(&empty_entities(MAX_ENTITY_DECLS + 1, 10), dtd()).map(|_| ()),
+            Err(XmlError::TooManyEntities(MAX_ENTITY_DECLS))
+        );
+        assert_eq!(
+            XmlError::TooManyEntities(MAX_ENTITY_DECLS).to_string(),
+            "this file declares more than 1024 entities"
+        );
+        // Parameter entities count; declarations in comments and PIs do not.
+        let hidden: String = (0..MAX_ENTITY_DECLS)
+            .map(|i| format!("<!-- <!ENTITY c{i} \"\"> --><?p <!ENTITY p{i} \"\">?>"))
+            .collect();
+        let xml = format!("<!DOCTYPE d [{hidden}<!ENTITY % e \"\"><!ENTITY f \"\">]><d>&f;</d>");
+        assert!(parse_xml(&xml, dtd()).is_ok());
+        // Without a DTD allowed, roxmltree's own error, as before.
+        assert!(matches!(
+            parse_xml(&empty_entities(MAX_ENTITY_DECLS + 1, 1), Default::default()),
+            Err(XmlError::Parse(roxmltree::Error::DtdDetected))
+        ));
+    }
+
+    /// 20,000 empty entities and 200,000 names of the last (2.4 MB): roxmltree looks each name
+    /// up among all the declarations, 8.8 s in a release build. Refused before it parses.
+    #[test]
+    fn many_declarations_are_refused_before_the_parse() {
+        let xml = empty_entities(20_000, 200_000);
+        let start = Instant::now();
+        let got = parse_xml(&xml, dtd()).map(|_| ());
+        let took = start.elapsed();
+        assert_eq!(got, Err(XmlError::TooManyEntities(MAX_ENTITY_DECLS)));
+        assert!(took < Duration::from_secs(2), "{took:?}");
+    }
+
+    /// As many declarations as XHTML 1.0's full set (253), each a character, each named.
+    #[test]
+    fn a_doctype_of_xhtml_s_size_reads() {
+        let decls: String = (0..253)
+            .map(|i| format!("<!ENTITY x{i} \"&#{};\">", 160 + i))
+            .collect();
+        let refs: String = (0..253).map(|i| format!("&x{i};")).collect();
+        let xml = format!("<!DOCTYPE html [{decls}]><html>{refs}</html>");
+        let doc = parse_xml(&xml, dtd()).unwrap();
+        assert_eq!(
+            doc.root_element().text().map(|t| t.chars().count()),
+            Some(253)
+        );
+    }
+
+    /// The worst case at the limit: a 16 MiB file naming, throughout, the last of 1,024 empty
+    /// entities, all with names of the same length, so each lookup compares every name in
+    /// full (8 to 14 s measured; names of differing lengths compare faster: 3.3 s).
+    #[test]
+    #[ignore = "a measurement, for a release build"]
+    fn the_worst_file_at_the_declaration_limit_parses_in_seconds() {
+        let decls: String = (0..MAX_ENTITY_DECLS)
+            .map(|i| format!("<!ENTITY x{i:03x} \"\">"))
+            .collect();
+        let last = &format!("&x{:03x};", MAX_ENTITY_DECLS - 1);
+        let refs = (16 << 20) / last.len();
+        let xml = format!("<!DOCTYPE d [{decls}]><d>{}</d>", last.repeat(refs));
+        let start = Instant::now();
+        assert!(parse_xml(&xml, dtd()).is_ok());
+        let took = start.elapsed();
+        eprintln!("{refs} names of the last of {MAX_ENTITY_DECLS}: {took:?}");
+        assert!(took < Duration::from_secs(30), "{took:?}");
+    }
+
+    /// What the scan counts for `xml`'s entities.
+    fn counted(xml: &str) -> u64 {
+        let scan = Scan::new(Bytes(xml.as_bytes()), false);
+        assert!(matches!(scan.run(MAX_DEPTH), Verdict::Within), "{xml}");
+        let from = scan.doctype_end.get().unwrap_or(0);
+        entity_text(xml.as_bytes(), &scan.entities.borrow(), from, u64::MAX - 1)
+    }
+
+    /// A character reference in a value counts the bytes it makes: `&#160;` 2, not 6, so a
+    /// page naming `&nbsp;` 3 million times (6 MB of text) reads.
+    #[test]
+    fn a_character_reference_counts_the_bytes_it_makes() {
+        let xml = format!(
+            "<!DOCTYPE html [<!ENTITY nbsp \"&#160;\"><!ENTITY h \"&#x1F600;&#65;\">]><p>{}</p>",
+            "&nbsp;".repeat(3_000_000)
+        );
+        assert_eq!(counted(&xml), 6_000_000);
+        assert!(counted(&xml) < MAX_ENTITY_TEXT);
+        assert_eq!(
+            counted("<!DOCTYPE d [<!ENTITY h \"&#x1F600;&#65;\">]><d>&h;&h;</d>"),
+            10
+        );
+    }
+
+    /// For each of these, the scan counts at least the text roxmltree makes of the entities
+    /// (each root holds only names, in text and attributes).
+    #[test]
+    fn the_count_is_never_below_what_the_parser_makes() {
+        let docs = [
+            r#"<!DOCTYPE d [<!ENTITY e "abc">]><d>&e;&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "&#160;">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "&#x10FFFF;">]><d>&e;&e;&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "&#38;amp;">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "&lt;&gt;&amp;&apos;&quot;">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY a "xy"><!ENTITY e "&a;&a;&a;">]><d>&e;&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY a "&#233;"><!ENTITY e "&a;z&a;">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY a "1"><!ENTITY b "&a;&a;"><!ENTITY c "&b;&b;"><!ENTITY e "&c;&c;">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY % e "pq">]><d>&e;&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY é "&#8212;">]><d>&é;</d>"#,
+            r#"<!DOCTYPE d [<!-- <!ENTITY e "x"> --><!ENTITY e "long value">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "a"><!ENTITY e "bcd">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e 'single "quoted"'>]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "tab	and
+line">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "v">]><d a="&e;&e;" b="&e;"/>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "&#x9;&#xA;&#xD;">]><d a="&e;"/>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "日本語">]><d>&e;<x>&e;</x></d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "&#20013;&#25991;">]><d>&e;&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY a "&#38;#65;"><!ENTITY e "&a;">]><d>&e;</d>"#,
+            r#"<!DOCTYPE d [<!ENTITY e "">]><d>&e;&e;</d>"#,
+        ];
+        for xml in docs {
+            let doc = parse_xml(xml, dtd()).unwrap_or_else(|e| panic!("{xml}: {e}"));
+            let made: usize = doc
+                .descendants()
+                .map(|n| {
+                    n.text().filter(|_| n.is_text()).map_or(0, str::len)
+                        + n.attributes().map(|a| a.value().len()).sum::<usize>()
+                })
+                .sum();
+            assert!(
+                counted(xml) >= made as u64,
+                "{xml}: counted {} made {made}",
+                counted(xml)
+            );
+        }
     }
 }

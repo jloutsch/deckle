@@ -395,7 +395,12 @@ others with theirs, 11 levels deep (the parser expands 10)
 Before, an OPF of 900 KB naming an entity of 4,000 bytes 300,000 times peaked at 2.4 GB, a
 nav of 150 KB declaring it as a parameter entity at 2.5 GB, and a 9 KB `<h:html>` page at
 2.4 GB. The count is an upper bound: names in comments count, and a name declared twice
-counts its larger value where the parser takes the first.
+counts its larger value where the parser takes the first; a character reference in a value
+counts the bytes its character makes. A DOCTYPE that declares more than 1,024 entities
+(`deckle_limits::MAX_ENTITY_DECLS`; XHTML 1.0's full set is 253) is refused the same way
+("this file declares more than 1024 entities"): the parser looks each name up among all the
+declarations, and 20,000 empty ones named 200,000 times (2.4 MB) took 8.8 s to parse, a 10 MB
+page 466 s, past the time limit, which cannot stop a parse midway.
 
 ## Files too large to read
 
@@ -880,7 +885,10 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   `<i>` and `<b>` in one paragraph peak at 961 MB (240,000 at 1,354 MB, which the limit of
   250,000 before let through). A place a link leads to costs about 2.3 KB more, a note
   marker, whose note becomes a pop-up, about 8.6 KB. A marker whose target is not a footnote
-  counts 3 too: the footnotes are found after the pass. Smallest inputs: 171 paragraphs of
+  counts 3 too: the footnotes are found after the pass. A note marker whose text is one
+  picture counts 4 (3, and 1 for its target), not the 6 a marker and a picture among words
+  would: a picture alone in its text is not counted (42,500 such
+  markers in one paragraph convert at 484 MB, measured by the review). Smallest inputs: 171 paragraphs of
   1,000 words in `<i>` (170 convert); 42,501 note markers each naming a note of its own in a
   footnote aside (42,500 convert); 85,001 pictures among words, 1,000 to a paragraph
   (85,000 convert; 400,000 peaked at 1,625 MB before they were counted). The nine Gutenberg

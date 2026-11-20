@@ -54,7 +54,8 @@ pub(crate) fn parse_with<R>(text: &str, f: impl FnOnce(&Document) -> R) -> Resul
                     refused @ (XmlError::TooDeep
                     | XmlError::EntityMarkup
                     | XmlError::TooManyAttributes(_)
-                    | XmlError::EntityText(_)),
+                    | XmlError::EntityText(_)
+                    | XmlError::TooManyEntities(_)),
                 ) => Err(refused),
                 Err(_) => Err(XmlError::Parse(e)),
             }
@@ -339,7 +340,9 @@ impl Opf {
     pub(crate) fn parse(text: &str, file: &str) -> Result<Opf, Error> {
         parse_with(text, |doc| Opf::from_doc(doc, file, text.len())).map_err(
             |source| match source {
-                e @ XmlError::EntityText(_) => Error::TooLarge(format!("{file}: {e}")),
+                e @ (XmlError::EntityText(_) | XmlError::TooManyEntities(_)) => {
+                    Error::TooLarge(format!("{file}: {e}"))
+                }
                 source => Error::Xml {
                     file: file.to_owned(),
                     source,

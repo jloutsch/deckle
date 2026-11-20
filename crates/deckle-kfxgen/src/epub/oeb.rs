@@ -371,9 +371,11 @@ fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result
             "{file}: {}",
             dom::Error::TooManyNodes(MAX_DOM_NODES)
         ))),
-        Err(e @ (XmlError::TooManyAttributes(_) | XmlError::EntityText(_))) => {
-            Err(Error::TooLarge(format!("{file}: {e}")))
-        }
+        Err(
+            e @ (XmlError::TooManyAttributes(_)
+            | XmlError::EntityText(_)
+            | XmlError::TooManyEntities(_)),
+        ) => Err(Error::TooLarge(format!("{file}: {e}"))),
         Err(_) => Ok(None),
     }
 }
