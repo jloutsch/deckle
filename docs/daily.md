@@ -379,7 +379,10 @@ text and your shelf never go to the provider.
 ### The weather page
 
 The **Weather & Almanac** page has a five-day strip (a picture, the high and low, and a word or
-two such as "Showers, pm" or "Frost at dawn"), what it's like right now, and an almanac:
+two such as "Showers, pm" or "Frost at dawn"), what it's like right now, and an almanac.
+On a Kindle copy made by the [built-in converter](books.md#the-built-in-converter-beta), the
+strip is a line a day, its picture first, instead of five columns; every other copy keeps the
+columns. The almanac has:
 
 - Sunrise, sunset and daylight, with the change from yesterday.
 - The usual first (or last) frost, in the 45 days before it.
@@ -805,7 +808,9 @@ Mac.
   and queues nothing for a Kindle. Long reads then print inside the paper, unless an export takes
   them (`books = true`). With Previewer installed, the Kindle gets its copy as before; without
   it, the built-in converter (beta) makes the copy when a Kindle is set up (named, seen by the
-  app, or plugged in) or the setting asks for it ([cli.md](cli.md#kindle-conversion)).
+  app, or plugged in) or the setting asks for it ([cli.md](cli.md#kindle-conversion)). That copy
+  shows the weather strip a line a day ([the weather page](#the-weather-page)), and its report
+  says "convert: made by the built-in converter (beta); Kindle Previewer is not installed".
 - **Only the morning run exports.** `digest run` does, like email; `digest build` and
   `--to <folder>` don't.
 - **Pruning** only removes `deckle-daily-YYYY-MM-DD.epub` files beyond `keep` (`.kepub.epub` in a

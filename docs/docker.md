@@ -17,7 +17,8 @@ differs in the container.
   [Email to Kindle](daily.md#email-to-kindle-opt-in). It builds without Kindle Previewer.
 - **Kindle books with the built-in converter (beta).** Kindle Previewer only runs on Mac and
   Windows, so books are made into Kindle books (KFX) in the container by Deckle's
-  [built-in converter](books.md#the-built-in-converter-beta). Comics and fixed-layout EPUBs for a
+  [built-in converter](books.md#the-built-in-converter-beta), and each says so on its row. Its
+  copy of the paper shows the weather strip a line a day. Comics and fixed-layout EPUBs for a
   Kindle need Previewer: each fails on its own with that reason, and the other books still go.
 - **No keychain.** Passwords come from environment variables (below).
 

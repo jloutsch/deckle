@@ -237,6 +237,32 @@ From the phase 3 addendum, "Gates for phase 4 this move added":
   copy) was closed in two rounds; the second fixed homes whose `[sync.devices]` holds only an
   e-reader.
 
+## After the final review
+
+The whole-branch review (2026-11-20) found the Daily's weather page refused by the built-in
+converter. One pass then changed:
+
+- **The Daily converts.** A new test (`deckle-cli`, `own_books`) puts every page of a fixture
+  paper (regular and large print), its long read, the shelf and puzzle pages and a Kitchen Book
+  through the built-in converter, page by page and whole. Before: only the weather page was
+  refused, "pictures in a table cell" (the five columns) and, in large print, "a picture in a
+  list item". Porting either was larger than this pass, so `digest run` converts the paper with
+  the strip written a line a day, its picture first, when the built-in converter makes the
+  Kindle copy (`Gathered::for_built_in_converter`, `kindle_paper`). Previewer, the exports, the
+  e-readers, email and the Morgue get the paper as before.
+- **Short lines in a table cell** (three short paragraphs with no gap) converted to an internal
+  error; the port now ignores the converter's `tight` mark on a cell paragraph, as kfxgen does.
+- **One warning on a book made because Previewer is missing,** under the default:
+  "convert: made by the built-in converter (beta); Kindle Previewer is not installed". The
+  command line's once-per-run note is now said only when no book's warning says it.
+- **Wording:** a KFX missing a part names it in words; under `auto` the fallback warning says
+  "trying Kindle Previewer"; `paper_options` takes the converter.
+- **Deferred:** `previewer_could_convert` still matches the end of the error text; `RunReport.kpf`
+  keeps its name for a built-in `.kfx`; waiting for the conversion lock has no time limit; two
+  processes queueing one book share one `.part` folder. A paper sent again from the Morgue
+  whose kept KFX is gone is converted from the kept EPUB, which has the five columns: without
+  Previewer that resend is refused.
+
 ## Phase 5
 
 - **Device sign-off on a real Kindle** (the owner's): one built-in book, checked for cover,

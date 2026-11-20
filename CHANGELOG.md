@@ -13,12 +13,15 @@
   Comics and fixed-layout EPUBs still need Previewer; without it, each fails on its own and the
   rest of the send goes. Without Previewer, the paper and Inbox books get a Kindle copy when a
   Kindle is set up; a home with only a Kobo, PocketBook, reMarkable, email or export folder gets
-  what it got before. Its books have not been checked on a real Kindle yet. With Previewer
-  installed and no setting changed, books are made as before, apart from one thing: in a book
-  whose paragraphs hold pictures or other inline elements, page numbers and X-Ray and Word Wise
-  positions now follow the book's own position map, so they can move by a few characters from a
-  copy sent by an earlier version. Sending the book again makes the book and its X-Ray and Word
-  Wise together.
+  what it got before. On that Kindle copy the weather strip is a line a day instead of five
+  columns, and a book it makes because Previewer isn't installed says so on its row: "made by
+  the built-in converter (beta); Kindle Previewer is not installed". Its books have not been
+  checked on a real Kindle yet. With Previewer installed and no setting changed, books are made
+  as before, except that: in a book whose paragraphs hold pictures or other inline elements,
+  page numbers and X-Ray and Word Wise positions now follow the book's own position map, so they
+  can move by a few characters from a copy sent by an earlier version (sending the book again
+  makes the book and its X-Ray and Word Wise together); and the send's progress reads
+  "Converting" where it read "Kindle Previewer", with the new choice in Settings → Sending.
 - **A settings file that doesn't read is kept, not replaced.** A `settings.json` cut short by a
   crash, or changed by hand with a stray comma, used to load as the defaults, and the next save
   wrote the defaults over your API keys and per-book presets. Deckle now keeps a copy beside it
