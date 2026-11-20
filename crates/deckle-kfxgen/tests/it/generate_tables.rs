@@ -192,3 +192,54 @@ fn keys_kfxgen_reads_on_another_block_are_refused() {
         other => panic!("{:?}", other.map(|_| ())),
     }
 }
+
+/// Every cell paragraph under `v` marked as one of a run of short lines set tight (#331).
+fn tighten_cell_paragraphs(v: &mut PyValue) -> usize {
+    match v {
+        PyValue::Dict(pairs) => {
+            let mut n = 0;
+            for (k, v) in pairs.iter_mut() {
+                if k.as_str() == Some("cells")
+                    && let PyValue::List(cells) = v
+                {
+                    for cell in cells {
+                        if let PyValue::Dict(c) = cell
+                            && let Some((_, PyValue::List(paragraphs))) =
+                                c.iter_mut().find(|(k, _)| k.as_str() == Some("paragraphs"))
+                        {
+                            for p in paragraphs {
+                                put(p, "tight", PyValue::Bool(true));
+                                n += 1;
+                            }
+                        }
+                    }
+                } else {
+                    n += tighten_cell_paragraphs(v);
+                }
+            }
+            n
+        }
+        PyValue::List(items) | PyValue::Tuple(items) => {
+            items.iter_mut().map(tighten_cell_paragraphs).sum()
+        }
+        _ => 0,
+    }
+}
+
+/// The converter marks short lines with no gap between them `tight`, in a table cell too;
+/// kfxgen's generator writes a cell's text paragraph from other keys and never reads it
+/// (`native_generator.py` at d43b54f), so the book is the same with or without it. The phase 4
+/// review's I-1: the port refused the key as unknown.
+#[test]
+fn tight_lines_in_a_table_cell_are_written_as_kfxgen_writes_them() {
+    let model = load_model(&deckle_kfx::fixtures::kfxgen(
+        "models/table_paragraph_cells",
+    ))
+    .unwrap();
+    let mut tight = model.clone();
+    assert!(tighten_cell_paragraphs(&mut tight.args) > 0);
+    assert_eq!(
+        generate(&tight).unwrap().bytes,
+        generate(&model).unwrap().bytes
+    );
+}

@@ -389,6 +389,28 @@ fn the_warnings_before_a_generator_refusal_are_kept() {
     );
 }
 
+/// A table cell of three short lines with no gap between them, as a front page's tile is
+/// written (the phase 4 review's I-1): converted, where the generator refused the converter's
+/// `tight` mark as a key it did not know.
+#[test]
+fn a_cell_of_short_lines_converts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let opf = opf_of(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="s" href="s.css" media-type="text/css"/>"#,
+        &["c"],
+    );
+    let page = r##"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title><link rel="stylesheet" type="text/css" href="s.css"/></head><body><h1 id="top">Front</h1><table><tr><td><p class="label">News</p><a href="#top">A headline</a><p class="meta">2 min</p></td><td><p>Local</p><p>Another</p><p>1 min</p></td></tr></table></body></html>"##;
+    epub_named(
+        &path,
+        "content.opf",
+        &opf,
+        &[("c.xhtml", page.as_bytes()), ("s.css", b"p { margin: 0 }")],
+    );
+    let got = epub_to_kfx(&path, &ConvertOptions::default());
+    assert!(got.is_ok(), "{:?}", got.map(drop).unwrap_err());
+}
+
 /// An OPF nested past the reader's depth is too large, not unreadable.
 #[test]
 fn an_opf_nested_too_deep_is_too_large() {

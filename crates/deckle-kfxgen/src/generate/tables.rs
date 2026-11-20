@@ -200,8 +200,8 @@ const CELL_KEYS: [&str; 16] = [
     "anchor_keys",
     "anchor_offsets",
 ];
-/// Every key of a cell paragraph that `read_paragraph` reads, and two it ignores.
-const PARAGRAPH_KEYS: [&str; 12] = [
+/// Every key of a cell paragraph that `read_paragraph` reads, and three it ignores.
+const PARAGRAPH_KEYS: [&str; 13] = [
     "type",
     "text",
     "spans",
@@ -212,9 +212,12 @@ const PARAGRAPH_KEYS: [&str; 12] = [
     "heading",
     "anchor_keys",
     "anchor_offsets",
-    // kfxgen's generator does not read these two on a text cell paragraph.
+    // kfxgen's generator does not read these three on a text cell paragraph (the text entry
+    // `_emit_table_chunks` writes for one, d43b54f); `tight` is the converter's mark on a line
+    // of a run of short ones (#331).
     "heading_level",
     "preformatted",
+    "tight",
 ];
 
 /// A block of type "table".
