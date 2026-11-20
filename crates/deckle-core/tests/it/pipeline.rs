@@ -2643,3 +2643,467 @@ fn under_auto_the_converters_warnings_come_before_the_fallback_and_previewers() 
     let previewer = at(&|x| x.starts_with("previewer: "));
     assert!(nested < fell_back && fell_back < previewer, "{w:?}");
 }
+
+// What `normalize` writes is what the built-in converter understands (native KFX phase 4,
+// Task 9). Each book goes through `prepare` under `Native` and is finished to a folder, as the
+// app does; the normalized EPUB is read from the kept work folder.
+
+use deckle_kfx::container::KfxDoc;
+use deckle_kfx::ion::{Sym, Value};
+
+/// What the built-in route made of a book: the normalized EPUB's entries, the finished book
+/// and the report.
+struct NativeRun {
+    normalized: std::collections::BTreeMap<String, Vec<u8>>,
+    kfx: Vec<u8>,
+    report: RunReport,
+}
+
+/// `epub` through `prepare` (fetching with `fetch`) under `Native` with no Previewer, then
+/// finished to a folder; `tweak` changes the options first.
+fn native_run(
+    epub: &std::path::Path,
+    tweak: impl FnOnce(&mut RunOptions),
+    fetch: &mut deckle_core::matcher::Fetcher,
+) -> NativeRun {
+    let out = tempfile::tempdir().unwrap();
+    let mut opts = converter_opts(out.path(), KindleConverter::Native, no_previewer());
+    opts.keep_work_dir = true;
+    tweak(&mut opts);
+    let prepared =
+        deckle_core::pipeline::prepare_with(epub, &opts, &mut |_| {}, fetch).expect("prepared");
+    assert_eq!(prepared.kind, BookKind::Kfx);
+    let report = deckle_core::pipeline::finish(
+        &prepared,
+        &mut deckle_core::deliver::Conn::new(&opts.target),
+        &opts,
+        &mut |_| {},
+    );
+    assert_eq!(report.error, None, "{report:?}");
+    let work = report.work_dir.clone().expect("kept work dir");
+    let normalized = zip_entries(&work.join("normalized.epub"));
+    let kfx = std::fs::read(report.delivered.as_ref().expect("delivered")).unwrap();
+    let _ = std::fs::remove_dir_all(work);
+    NativeRun {
+        normalized,
+        kfx,
+        report,
+    }
+}
+
+/// A fetch that must not happen.
+fn no_fetch(url: &str) -> Result<String, String> {
+    panic!("fetched {url}")
+}
+
+fn zip_entries(path: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    (0..z.len())
+        .map(|i| {
+            let mut f = z.by_index(i).unwrap();
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            (f.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+/// An EPUB 3 at `dir/name`: an identifier, `metadata`, `manifest` and `spine`, and `files`
+/// under `OEBPS/`.
+fn epub_of(
+    dir: &std::path::Path,
+    name: &str,
+    metadata: &str,
+    manifest: &str,
+    spine: &str,
+    files: &[(&str, &[u8])],
+) -> PathBuf {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opf = format!(
+        "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
+         unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
+         <dc:identifier id=\"id\">urn:uuid:normalize-pairing</dc:identifier>{metadata}\
+         </metadata><manifest>{manifest}</manifest><spine>{spine}</spine></package>"
+    );
+    let container = "<?xml version=\"1.0\"?><container version=\"1.0\" \
+         xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile \
+         full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\
+         </rootfiles></container>";
+    let mut put = |name: &str, data: &[u8]| {
+        z.start_file(name, stored).unwrap();
+        z.write_all(data).unwrap();
+    };
+    put("mimetype", b"application/epub+zip");
+    put("META-INF/container.xml", container.as_bytes());
+    put("OEBPS/content.opf", opf.as_bytes());
+    for (name, data) in files {
+        put(&format!("OEBPS/{name}"), data);
+    }
+    let path = dir.join(name);
+    std::fs::write(&path, z.finish().unwrap().into_inner()).unwrap();
+    path
+}
+
+/// An XHTML page titled `title` holding `body`.
+fn page(title: &str, body: &str) -> Vec<u8> {
+    format!(
+        "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+         <title>{title}</title></head><body>{body}</body></html>"
+    )
+    .into_bytes()
+}
+
+/// A nav document with one contents entry to `c0.xhtml`.
+const NAV: &[u8] = b"<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\" \
+    xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Contents</title></head><body>\
+    <nav epub:type=\"toc\"><ol><li><a href=\"c0.xhtml\">One</a></li></ol></nav></body></html>";
+const NAV_ITEM: &str =
+    "<item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>";
+const C0_ITEM: &str = "<item id=\"c0\" href=\"c0.xhtml\" media-type=\"application/xhtml+xml\"/>";
+const META: &str = "<dc:title>Pairing</dc:title><dc:creator>Test Author</dc:creator>\
+                    <dc:language>en</dc:language>";
+
+/// A `width` × `height` PNG of two flat colours: small on disk at any size.
+fn two_colour_png(width: u32, height: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(width, height, |x, _| {
+        if x < width / 2 {
+            image::Rgb([200, 40, 40])
+        } else {
+            image::Rgb([40, 40, 200])
+        }
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+/// Every value in `v`, `v` first, depth first.
+fn walk<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
+    out.push(v);
+    match v {
+        Value::List(items) | Value::SExp(items) => items.iter().for_each(|i| walk(i, out)),
+        Value::Struct(s) => s.iter().for_each(|(_, i)| walk(i, out)),
+        Value::Annotated { value, .. } => walk(value, out),
+        _ => {}
+    }
+}
+
+/// How many structs anywhere in the book have `key` set to the symbol `value`.
+fn marked(doc: &KfxDoc, key: &str, value: &str) -> usize {
+    let mut all = Vec::new();
+    doc.fragments.iter().for_each(|f| walk(&f.value, &mut all));
+    all.iter()
+        .filter_map(|v| v.as_struct())
+        .filter(|s| s.get(key).and_then(Value::as_sym).map(Sym::as_str) == Some(value))
+        .count()
+}
+
+/// The book's pictures (`$164` resources): width, height and bytes.
+fn pictures(doc: &KfxDoc) -> Vec<(i64, i64, Vec<u8>)> {
+    doc.fragments
+        .all(&Sym::new("$164"))
+        .filter_map(|f| {
+            let s = f.value.as_struct()?;
+            let location = s.get("$165")?.as_str()?;
+            let bytes = doc
+                .fragments
+                .get(&Sym::new("$417"), Some(&Sym::new(location)))?
+                .value
+                .as_blob()?
+                .to_vec();
+            Some((s.get("$422")?.as_int()?, s.get("$423")?.as_int()?, bytes))
+        })
+        .collect()
+}
+
+/// The labels of the book's contents (`$389`'s `$212` container), depth first.
+fn contents_labels(doc: &KfxDoc) -> Vec<String> {
+    fn entries(list: &Value, out: &mut Vec<String>) {
+        for e in list.as_list().into_iter().flatten() {
+            let Some(e) = e.unannotated().as_struct() else {
+                continue;
+            };
+            if let Some(label) = e
+                .get("$241")
+                .and_then(Value::as_struct)
+                .and_then(|l| l.get("$244"))
+                .and_then(Value::as_str)
+            {
+                out.push(label.to_owned());
+            }
+            if let Some(kids) = e.get("$247") {
+                entries(kids, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let nav = doc.fragments.get_single(&Sym::new("$389")).expect("$389");
+    for book_nav in nav.value.as_list().into_iter().flatten() {
+        let containers = book_nav.as_struct().and_then(|s| s.get("$392"));
+        for c in containers.and_then(Value::as_list).into_iter().flatten() {
+            let Some(c) = c.unannotated().as_struct() else {
+                continue;
+            };
+            if c.get("$235").and_then(Value::as_sym).map(Sym::as_str) == Some("$212") {
+                entries(c.get("$247").unwrap_or(&Value::Null), &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// A PNG cover: `normalize` re-encodes it as a JPEG and renames it, and that JPEG is the
+/// finished book's cover.
+#[test]
+fn a_png_cover_normalize_makes_a_jpeg_is_the_built_in_books_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = two_colour_png(600, 900);
+    let epub = epub_of(
+        dir.path(),
+        "cover.epub",
+        &format!("{META}<meta name=\"cover\" content=\"cover\"/>"),
+        &format!(
+            "{NAV_ITEM}{C0_ITEM}<item id=\"cover\" href=\"cover.png\" media-type=\"image/png\" \
+             properties=\"cover-image\"/>"
+        ),
+        "<itemref idref=\"c0\"/>",
+        &[
+            ("nav.xhtml", NAV),
+            ("c0.xhtml", &page("One", "<h1>One</h1><p>Text.</p>")),
+            ("cover.png", &png),
+        ],
+    );
+    let r = native_run(&epub, |_| {}, &mut no_fetch);
+    assert!(r.report.normalize.cover_converted_to_jpeg);
+    assert!(!r.normalized.contains_key("OEBPS/cover.png"));
+    let jpeg = r.normalized.get("OEBPS/cover.jpg").expect("cover.jpg");
+    let cover = deckle_core::inspect::inspect_kfx(&r.kfx)
+        .unwrap()
+        .cover
+        .expect("a cover");
+    assert_eq!(
+        &cover, jpeg,
+        "the finished book's cover is normalize's JPEG"
+    );
+    assert_eq!(
+        deckle_core::thumbnail::cover_jpeg_from_kfx(&r.kfx).as_ref(),
+        Some(jpeg)
+    );
+}
+
+/// A 4,000-pixel-wide picture: `normalize` fits it into 1,920 pixels, the size the built-in
+/// converter fits a picture into, so the converter keeps it as it is.
+#[test]
+fn a_wide_picture_normalize_downscales_is_kept_as_it_is_by_the_built_in_converter() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = two_colour_png(4000, 1000);
+    let epub = epub_of(
+        dir.path(),
+        "wide.epub",
+        META,
+        &format!(
+            "{NAV_ITEM}{C0_ITEM}<item id=\"wide\" href=\"wide.png\" media-type=\"image/png\"/>"
+        ),
+        "<itemref idref=\"c0\"/>",
+        &[
+            ("nav.xhtml", NAV),
+            (
+                "c0.xhtml",
+                &page(
+                    "One",
+                    "<h1>One</h1><p>Text.</p><p><img src=\"wide.png\" alt=\"A wide picture\"/></p>",
+                ),
+            ),
+            ("wide.png", &png),
+        ],
+    );
+    let r = native_run(&epub, |_| {}, &mut no_fetch);
+    assert_eq!(r.report.normalize.images_downscaled, 1);
+    let normalized = &r.normalized["OEBPS/wide.png"];
+    let img = image::load_from_memory(normalized).unwrap();
+    assert_eq!((img.width(), img.height()), (1920, 480));
+    let doc = deckle_kfx::container::read_kfx(&r.kfx).unwrap();
+    let pics = pictures(&doc);
+    assert_eq!(
+        pics.len(),
+        1,
+        "{:?}",
+        pics.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>()
+    );
+    let (w, h, bytes) = &pics[0];
+    assert_eq!((*w, *h), (1920, 480));
+    assert_eq!(bytes, normalized, "not re-encoded a second time");
+}
+
+/// A book with neither a nav nor an NCX: the contents `normalize` makes (a chapter's first
+/// heading, else its title) are the built-in book's contents.
+#[test]
+fn a_book_without_contents_gets_normalizes_contents_in_the_built_in_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = epub_of(
+        dir.path(),
+        "no-contents.epub",
+        META,
+        "<item id=\"c0\" href=\"c0.xhtml\" media-type=\"application/xhtml+xml\"/>\
+         <item id=\"c1\" href=\"c1.xhtml\" media-type=\"application/xhtml+xml\"/>",
+        "<itemref idref=\"c0\"/><itemref idref=\"c1\"/>",
+        &[
+            (
+                "c0.xhtml",
+                &page("Ignored", "<h2>First Steps</h2><p>Text one.</p>"),
+            ),
+            ("c1.xhtml", &page("Second Part", "<p>Text two.</p>")),
+        ],
+    );
+    let r = native_run(&epub, |_| {}, &mut no_fetch);
+    assert!(r.report.normalize.toc_synthesized);
+    assert!(r.normalized.contains_key("OEBPS/deckle-nav.xhtml"));
+    let doc = deckle_kfx::container::read_kfx(&r.kfx).unwrap();
+    assert_eq!(contents_labels(&doc), ["First Steps", "Second Part"]);
+}
+
+/// A footnote of the two-way-link shape `normalize` converts: the `noteref` link and
+/// `footnote` aside it writes are a pop-up note in the built-in book (the link marked `$616:
+/// $617`, the note's entry `$615: $281`). With pop-up notes off, nothing is marked.
+#[test]
+fn notes_normalize_writes_are_pop_up_notes_in_the_built_in_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = epub_of(
+        dir.path(),
+        "notes.epub",
+        META,
+        &format!("{NAV_ITEM}{C0_ITEM}"),
+        "<itemref idref=\"c0\"/>",
+        &[
+            ("nav.xhtml", NAV),
+            (
+                "c0.xhtml",
+                &page(
+                    "One",
+                    "<h1>One</h1><p>A claim<sup><a href=\"#n1\" id=\"r1\">1</a></sup> in the \
+                     text.</p><p>More text.</p><p class=\"x\"><a id=\"n1\" href=\"#r1\">1</a> \
+                     The note.</p>",
+                ),
+            ),
+        ],
+    );
+    let r = native_run(&epub, |o| o.popup_notes = true, &mut no_fetch);
+    let notes = r.report.normalize.notes.as_ref().expect("notes pass ran");
+    assert_eq!(notes.heuristic, 1, "{notes:?}");
+    let c0 = String::from_utf8(r.normalized["OEBPS/c0.xhtml"].clone()).unwrap();
+    assert!(c0.contains("epub:type=\"noteref\""), "{c0}");
+    assert!(c0.contains("epub:type=\"footnote\""), "{c0}");
+    let doc = deckle_kfx::container::read_kfx(&r.kfx).unwrap();
+    assert_eq!(marked(&doc, "$616", "$617"), 1, "the note's link");
+    assert_eq!(marked(&doc, "$615", "$281"), 1, "the note");
+
+    let off = native_run(&epub, |_| {}, &mut no_fetch);
+    let doc = deckle_kfx::container::read_kfx(&off.kfx).unwrap();
+    assert_eq!(marked(&doc, "$616", "$617"), 0);
+    assert_eq!(marked(&doc, "$615", "$281"), 0);
+}
+
+/// The book's own title and author reach the built-in book, and so do the ones the metadata
+/// fill adds to a book that has none.
+#[test]
+fn the_title_and_author_reach_the_built_in_book_own_or_filled() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = page("One", "<h1>One</h1><p>Text.</p>");
+    let files: &[(&str, &[u8])] = &[("nav.xhtml", NAV), ("c0.xhtml", &body)];
+    let manifest = format!("{NAV_ITEM}{C0_ITEM}");
+    let own = epub_of(
+        dir.path(),
+        "own.epub",
+        META,
+        &manifest,
+        "<itemref idref=\"c0\"/>",
+        files,
+    );
+    let r = native_run(&own, |_| {}, &mut no_fetch);
+    let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
+    assert_eq!(k.info.title, "Pairing");
+    // Finishing stamps authors in sort form, whichever converter made the book.
+    assert_eq!(names(&k.info), ["Author, Test"]);
+
+    let bare = epub_of(
+        dir.path(),
+        "bare.epub",
+        "<dc:identifier>urn:isbn:9780306406157</dc:identifier><dc:language>en</dc:language>",
+        &manifest,
+        "<itemref idref=\"c0\"/>",
+        files,
+    );
+    let r = native_run(
+        &bare,
+        |o| o.metadata_fill = true,
+        &mut |url: &str| match url {
+            "https://openlibrary.org/isbn/9780306406157.json" => {
+                Ok(r#"{"title":"Filled Title","authors":[{"key":"/authors/OL1A"}]}"#.into())
+            }
+            "https://openlibrary.org/authors/OL1A.json" => Ok(r#"{"name":"Filled Author"}"#.into()),
+            _ => Err(format!("unexpected {url}")),
+        },
+    );
+    let opf = String::from_utf8(r.normalized["OEBPS/content.opf"].clone()).unwrap();
+    assert!(opf.contains(">Filled Title</dc:title>"), "{opf}");
+    let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
+    assert_eq!(k.info.title, "Filled Title");
+    assert_eq!(names(&k.info), ["Author, Filled"]);
+}
+
+fn names(info: &deckle_core::inspect::BookInfo) -> Vec<&str> {
+    info.creators.iter().map(|c| c.name.as_str()).collect()
+}
+
+/// A font the book embeds goes through `normalize` untouched and is embedded in the built-in
+/// book, byte for byte.
+#[test]
+fn an_embedded_font_survives_normalize_and_is_embedded_in_the_built_in_book() {
+    let epub = deckle_kfx::fixtures::kfxgen("sources/fonts.epub");
+    let font = zip_entries(&epub)
+        .remove("OEBPS/LiberationSerif-Regular.ttf")
+        .unwrap();
+    let r = native_run(&epub, |_| {}, &mut no_fetch);
+    assert_eq!(
+        r.normalized.get("OEBPS/LiberationSerif-Regular.ttf"),
+        Some(&font)
+    );
+    let doc = deckle_kfx::container::read_kfx(&r.kfx).unwrap();
+    let face = Sym::new("$418");
+    let faces: Vec<&[u8]> = doc
+        .fragments
+        .all(&face)
+        .filter_map(|f| f.value.as_blob())
+        .collect();
+    assert_eq!(faces, [font.as_slice()]);
+}
+
+/// A language tag `normalize` repairs (`en_GB` to `en-GB`) is the built-in book's language.
+#[test]
+fn the_language_normalize_repairs_is_the_built_in_books_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = epub_of(
+        dir.path(),
+        "language.epub",
+        "<dc:title>Pairing</dc:title><dc:creator>Test Author</dc:creator>\
+         <dc:language>en_GB</dc:language>",
+        &format!("{NAV_ITEM}{C0_ITEM}"),
+        "<itemref idref=\"c0\"/>",
+        &[
+            ("nav.xhtml", NAV),
+            ("c0.xhtml", &page("One", "<h1>One</h1><p>Colour.</p>")),
+        ],
+    );
+    let r = native_run(&epub, |_| {}, &mut no_fetch);
+    assert!(r.report.normalize.language_tags_fixed >= 1);
+    let opf = String::from_utf8(r.normalized["OEBPS/content.opf"].clone()).unwrap();
+    assert!(opf.contains(">en-GB</dc:language>"), "{opf}");
+    let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
+    assert_eq!(k.info.language, "en-GB");
+}
