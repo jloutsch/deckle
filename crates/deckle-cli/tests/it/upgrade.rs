@@ -355,8 +355,15 @@ fn an_azw3_upgrades_without_previewer() {
     );
     assert!(done.status.success(), "{text}");
     assert!(text.contains("replaced The Long Voyage.azw3"), "{text}");
+    // The book's own warning says the default stood in for Previewer; no note besides.
     assert!(
-        text.contains("Kindle Previewer is not installed; using the built-in converter."),
+        text.contains(
+            "convert: made by the built-in converter (beta); Kindle Previewer is not installed"
+        ),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Kindle Previewer is not installed; using the built-in converter."),
         "{text}"
     );
     let now = names(&out);
