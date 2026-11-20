@@ -200,17 +200,17 @@ pub const MAX_BOOK_BLOCKS: usize = 150_000;
 /// EPUB to KFX: the run units the blocks of one pass hold together, a table's cells included,
 /// counted after each file: a run (a styled part of a paragraph's text: a word in italics, a
 /// link) counts 1, a note marker [`NOTE_MARKER_RUNS`], and each place the links lead to
-/// [`LINK_TARGET_RUNS`] once. A run costs about 3.5 KB at the peak, a place a link leads to
-/// about 2.3 KB more (an anchor and a position), and a note marker, whose note is a pop-up of
-/// its own, about 8.6 KB, almost all of it while the KFX is made. Through `epub_to_kfx` at the
-/// limit (live heap, release build): 250,000 words in italics, 1,000 to a paragraph, peaked at
-/// 877 MB in 3.4 s; 249,995 links to one anchor a page at 908 MB in 6.7 s; 125,000 links each
-/// to an anchor of its own at 738 MB in 3.9 s (1,477 MB for 250,000 counted as runs alone);
-/// 62,500 note markers at 684 MB in 3.2 s; 41,666 markers whose notes each link back at 676 MB;
-/// half words in italics and half note markers at 784 MB. Counting every run alike, 122,500 note
-/// markers each with a link back peaked at 1.57 GB. The nine Gutenberg books hold at most 1,410
-/// units (pg76).
-pub const MAX_BOOK_RUNS: usize = 250_000;
+/// [`LINK_TARGET_RUNS`] once, a picture among words [`INLINE_PICTURE_RUNS`]. The generator
+/// holds about 4.1 KB a run, and while it makes a paragraph about 1.5 KB more a run of that
+/// paragraph, so the worst case is every run in one paragraph of one file: 170,000 alternating
+/// `<i>` and `<b>` peaked at 961 MB in 2.5 s through `epub_to_kfx` (live heap, release build;
+/// 240,000 at 1,354 MB, so 250,000, the limit before, let it pass 1 GiB). At the limit, 1,000
+/// to a paragraph: words in italics 596 MB; links to one anchor a page 617 MB; links each to an
+/// anchor of its own 508 MB; note markers 488 MB; markers whose notes link back 449 MB; half
+/// italics and half markers 540 MB; pictures among words 338 MB. Counting every run alike,
+/// 122,500 note markers each with a link back peaked at 1.57 GB. The nine Gutenberg books hold
+/// at most 1,410 units (pg76).
+pub const MAX_BOOK_RUNS: usize = 170_000;
 
 /// EPUB to KFX: the units of [`MAX_BOOK_RUNS`] a note marker (a link marked `noteref`) counts.
 pub const NOTE_MARKER_RUNS: usize = 3;
@@ -232,9 +232,12 @@ pub const LINK_TARGET_RUNS: usize = 1;
 /// they are made. A run of a
 /// style of its own costs about 10.6 KB at the peak against 3.5 KB for one in italics, a
 /// paragraph about 10 KB against 6 KB. Through `epub_to_kfx`: 9,900 words of styles of their
-/// own and 240,000 in italics peaked at 947 MB in 7.5 s; 9,900 paragraphs of styles of their own
-/// and 140,000 plain at 924 MB in 10.4 s; 250,000 words of styles of their own are refused at
-/// 768 MB in 4.9 s (2.6 GB before this limit) (live heap, release build). The fixtures make
+/// own and 160,000 in italics peaked at 664 MB in 5.0 s; 9,900 paragraphs of styles of their
+/// own and 140,000 plain at 923 MB in 10.7 s; 9,900 pictures of widths of their own and
+/// 140,000 sharing one at 817 MB in 16 s; 170,000 words of styles of their own are refused at
+/// 545 MB in 2.7 s, and one paragraph of 170,000 words each in a language of its own at 977 MB
+/// in 2.0 s (live heap, release build). Before this limit 250,000 words of styles of their own
+/// peaked at 2.6 GB, and 149,000 pictures of widths of their own converted at 1,205 MB. The fixtures make
 /// at most 133 styles (74 of text and paragraphs, 59 of pictures) and the nine Gutenberg books
 /// 49 (pg76).
 pub const MAX_BOOK_STYLES: usize = 10_000;

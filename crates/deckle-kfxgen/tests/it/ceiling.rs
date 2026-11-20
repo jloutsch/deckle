@@ -858,9 +858,9 @@ fn fonts_at_the_book_font_limit() {
 }
 
 /// The most a book built to sit at every limit at once may hold: it is not held under
-/// [`CEILING`], as a book at one limit is. 2,814 MB measured (31.7 s; 4.1 GB of the process's
-/// footprint, 3.8 GB resident).
-const AT_ONCE: u64 = 3_100_000_000;
+/// [`CEILING`], as a book at one limit is. 2,580 MB measured (26.5 s; 3.8 GB of the process's
+/// footprint, 3.3 GB resident).
+const AT_ONCE: u64 = 2_800_000_000;
 
 /// The share of `total` the `f`th of `files` takes.
 fn share(total: usize, files: usize, f: usize) -> usize {
@@ -1236,23 +1236,43 @@ fn pictures_of_their_own_widths_past_the_style_limit() {
     assert!(peak < CEILING, "{} MB", peak / 1_000_000);
 }
 
-/// One paragraph of 200,000 runs each in a language of its own, so each a style: past the
-/// style limit no style is made, so the paragraph holds no more than the limit's. Checked once
-/// a paragraph before, it peaked at 1,305 MB.
+/// One paragraph of `runs` runs, one file, each run given by `run(i)`.
+fn one_paragraph(runs: usize, run: impl Fn(usize) -> String) -> Vec<Part> {
+    let body: String = (0..runs).map(run).collect();
+    vec![Part::page("f0.xhtml".into(), "", &format!("<p>{body}</p>"))]
+}
+
+/// The worst case for runs: all of them in one paragraph of one file, alternating `<i>` and
+/// `<b>` (two styles). The generator holds about 4.1 KB a run and, while it makes a
+/// paragraph, about 1.5 KB more a run of that paragraph: 240,000 peaked at 1,354 MB.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn one_paragraph_of_runs_at_the_run_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let alternating = |i: usize| {
+        if i.is_multiple_of(2) {
+            "<i>w</i>"
+        } else {
+            "<b>w</b>"
+        }
+        .to_owned()
+    };
+    write_epub(&path, &one_paragraph(MAX_BOOK_RUNS, alternating));
+    converts_under_the_ceiling("one paragraph of runs at the run limit", &path);
+}
+
+/// One paragraph of runs each in a language of its own, so each a style, to the run limit:
+/// past the style limit no style is made, and the book is refused after the paragraph. Checked
+/// once a paragraph, with no stop, 200,000 peaked at 1,305 MB.
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn one_paragraph_of_runs_past_the_style_limit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    let runs: String = (0..200_000)
-        .map(|i| format!(r#"<span lang="x-a{i}">w</span>"#))
-        .collect();
-    write_epub(
-        &path,
-        &[Part::page("f0.xhtml".into(), "", &format!("<p>{runs}</p>"))],
-    );
-    let (got, peak) =
-        convert_measured("one paragraph of 200,000 runs of their own language", &path);
+    let own = |i: usize| format!(r#"<span lang="x-a{i}">w</span>"#);
+    write_epub(&path, &one_paragraph(MAX_BOOK_RUNS, own));
+    let (got, peak) = convert_measured("one paragraph of runs of their own language", &path);
     match got {
         Err(Failure {
             refusal: Refusal::TooLarge { what },
@@ -1261,7 +1281,7 @@ fn one_paragraph_of_runs_past_the_style_limit() {
         Err(f) => panic!("refused: {}", f.refusal),
         Ok(_) => panic!("converted"),
     }
-    assert!(peak < 300_000_000, "{} MB", peak / 1_000_000);
+    assert!(peak < CEILING, "{} MB", peak / 1_000_000);
 }
 
 /// Pictures among words each of a width of its own, more than the style limit holds: each

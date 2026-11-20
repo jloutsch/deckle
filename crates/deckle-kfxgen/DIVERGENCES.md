@@ -868,25 +868,34 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   pictures among words each of a width of its own. The fixtures make at most 133 styles
   (74 of text and paragraphs, 59 of pictures) and the nine Gutenberg books 49 (pg76, 3 of them
   pictures').
-- A pass whose blocks hold more than 250,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
+- A pass whose blocks hold more than 170,000 run units (`deckle_limits::MAX_BOOK_RUNS`: each
   entry of every `spans`, a table's cells included, counts 1, or `NOTE_MARKER_RUNS`, 3, when
   its flags hold `noteref`; each picture among words, a picture token in a `text` that holds
   more than that one picture, `INLINE_PICTURE_RUNS`, 2; and each distinct link target in them
   `LINK_TARGET_RUNS`, 1, once)
   is refused at the end of the file that passes it (`Error::TooLarge`, "this book has more
   styled parts and notes than the built-in converter takes"); kfxgen makes the book. Each run
-  costs about 3.5 KB while the KFX is made, a place a link leads to about 2.3 KB more, a note
+  costs about 4.1 KB while the KFX is made, and about 1.5 KB more of each run of the
+  paragraph being made, so the worst case is every run in one paragraph: 170,000 alternating
+  `<i>` and `<b>` in one paragraph peak at 961 MB (240,000 at 1,354 MB, which the limit of
+  250,000 before let through). A place a link leads to costs about 2.3 KB more, a note
   marker, whose note becomes a pop-up, about 8.6 KB. A marker whose target is not a footnote
-  counts 3 too: the footnotes are found after the pass. Smallest inputs: 251 paragraphs of
-  1,000 words in `<i>` (250 convert); 62,501 note markers each naming a note of its own in a
-  footnote aside (62,500 convert); 125,001 pictures among words, 1,000 to a paragraph
-  (125,000 convert; 400,000 peaked at 1,625 MB before they were counted). The nine Gutenberg
-  books hold at most 1,410 units (pg76, as the converter counts them).
-  Real books the weights can refuse: a study Bible whose 93,306 cross-reference links are
-  marked `noteref` counts 279,918 units for its markers, and one more for each verse they lead
-  to (up to 31,102), so about 311,000; the same links unmarked count about 155,000 with the
-  verse numbers (62%). An index or concordance of 200,000 links to 50,000 places counts
-  250,000 and is refused at one more.
+  counts 3 too: the footnotes are found after the pass. Smallest inputs: 171 paragraphs of
+  1,000 words in `<i>` (170 convert); 42,501 note markers each naming a note of its own in a
+  footnote aside (42,500 convert); 85,001 pictures among words, 1,000 to a paragraph
+  (85,000 convert; 400,000 peaked at 1,625 MB before they were counted). The nine Gutenberg
+  books hold at most 1,410 units (pg76, as the converter counts them), 1/120 of the limit.
+  Real books this refuses (worked out, not run): a study Bible whose 93,306 cross-reference
+  links are marked `noteref` counts 279,918 units for its markers and one more for each verse
+  they lead to (up to 31,102), about 311,000, 1.8 times the limit; the same links unmarked
+  count 93,306 for the links, 31,102 for the verses they lead to and 31,102 for the verse
+  numbers if each is a styled run, 155,510 (91% of the limit), and convert. An index or
+  concordance of 200,000 links to 50,000 places counts 250,000 and is refused; one of 4 links
+  a place fits up to 136,000 links to 34,000 places. A dictionary whose entries each hold a
+  bold headword and an italic part of speech fits 85,000 entries (more are refused); with a
+  cross-reference link to another entry each, 4 units an entry, 42,500. A book of 85,000
+  pictures among words (formulas set as pictures, say) fits, and no more. The largest honest
+  reference book worked out to fit: the unmarked study Bible above, at 155,510 units.
 - An `<svg>`'s own ids go on each picture block it draws (`_emit_image_block`), twice a block;
   kfxgen copies them without a limit. The port charges the copies to the same budget before
   making them, so `<svg id="(1 MiB)">` with 200 `<image href="a"/>` stops the file
