@@ -9,7 +9,7 @@ use super::block_styles::BlockStyle;
 use super::chunks::{Marker, Node};
 use super::fonts::FontTable;
 use super::page_scale::{em_percent, page_pt};
-use super::styles::{StyleArgs, Styles, g6};
+use super::styles::{Clear, StyleArgs, Styles, g6, write_clear};
 use super::table_chunks::CellInfo;
 use super::tables::{Border, ColumnWidths, Pad, Padding};
 use super::typography::Typography;
@@ -21,6 +21,7 @@ pub(crate) struct TableStyle {
     pub border: Option<Border>,
     pub width: Option<f64>,
     pub horizontal: bool,
+    pub clear: Clear,
 }
 
 /// The arguments of `build_part_style_157`.
@@ -100,6 +101,7 @@ pub(crate) fn marker_styles(
                 border: t.border.clone(),
                 width: t.width,
                 horizontal: t.horizontal,
+                clear: t.clear,
             };
             let name = styles.allocate_in(g, "_tbl", StyleArgs::Table(table), bidi);
             (Some(name), None)
@@ -300,6 +302,7 @@ pub(crate) fn build_table_style_157(g: &mut Generator, name: &str, s: &TableStyl
         unreachable!()
     };
     apply_border(&mut v, s.border.as_ref(), true);
+    write_clear(&mut v, s.clear);
     if s.horizontal {
         // A horizontal-tb table in vertical text, as Kindle Previewer 4.0.3 writes it (QA's
         // P749 Q02, #247, 0bc705d :3840).

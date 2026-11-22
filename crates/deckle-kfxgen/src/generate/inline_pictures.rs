@@ -153,6 +153,7 @@ pub(crate) fn cut_after_picture_lines(block: &Block) -> Option<Vec<Block>> {
             piece.space_above = 0.0;
             piece.margin_above = None;
             piece.tight = false;
+            piece.clear = None;
             if !empty_line_cut {
                 piece.heading_level = None;
             }
@@ -496,6 +497,7 @@ pub(crate) fn emit_entries(
                         // Its container takes the block's alignment, first-line indent and
                         // side margins (#769, PBI B07, PBK K05, K08).
                         place: (!picture.plain).then(|| Box::new(place)),
+                        clear: None,
                     };
                     chunks.push(Chunk {
                         spans: link
@@ -558,6 +560,26 @@ pub(crate) fn emit_entries(
         && let Some(c) = emitted.iter_mut().rev().find(|c| is_text(c))
     {
         c.space_below = Some(block.margin_below);
+    }
+    if block.clear.is_some() {
+        // Its first entry starts below the floats (#381): the pieces after a picture
+        // continue the paragraph. A linked picture's is its link's container (#386).
+        match emitted.iter_mut().find(|c| {
+            (c.marker.is_none() && c.rule.is_none())
+                || matches!(c.marker, Some(Marker::Open(Node::Link(_))))
+        }) {
+            Some(Chunk {
+                marker: Some(Marker::Open(Node::Link(link))),
+                ..
+            }) => link.clear = block.clear,
+            Some(c) => {
+                c.clear = block.clear;
+                if let Some(p) = &mut c.picture {
+                    p.clear = block.clear;
+                }
+            }
+            None => {}
+        }
     }
     Vec::new()
 }

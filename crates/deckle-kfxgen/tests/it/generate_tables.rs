@@ -157,12 +157,6 @@ fn keys_kfxgen_reads_on_another_block_are_refused() {
             "a direction on a rule's or box's own style",
         ),
         (
-            "boxes",
-            "box",
-            Box::new(|b| put(entry(b, "box"), "clear", PyValue::Str("both".into()))),
-            "clearing floats",
-        ),
-        (
             "rules_spaces",
             "rule",
             Box::new(|b| put(b, "text", PyValue::Str("x".into()))),

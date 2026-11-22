@@ -157,7 +157,7 @@ fn picture_sets_match_every_model() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // pictures_more's GIF, CMYK JPEG and oversize PNG, and the 17 transparent_pngs drew onto
     // white, are the 20 kfxgen made.
-    assert_eq!((as_in_the_book, made), (64, 20));
+    assert_eq!((as_in_the_book, made), (66, 20));
 }
 
 /// `transparent_pngs` (kfxgen 2c1e339): a palette PNG kfxgen drew onto white in its palette is

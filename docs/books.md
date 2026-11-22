@@ -99,8 +99,8 @@ Comics and fixed-layout EPUBs always go to Previewer.
 - SVG pictures: an SVG file in the book, or a picture drawn with SVG shapes;
 - WOFF2 fonts;
 - preformatted text, such as code listings in `<pre>` (jloutsch/deckle#101);
-- pictures in table cells and list items (jloutsch/deckle#100), and floated layouts that use
-  CSS `clear` (jloutsch/deckle#102);
+- pictures in table cells and list items (jloutsch/deckle#100), and CSS `clear` on a picture
+  in vertical text;
 - some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
 - a superscript inside a superscript (jloutsch/deckle#98), and pictures embedded in the page as
   `data:` addresses;

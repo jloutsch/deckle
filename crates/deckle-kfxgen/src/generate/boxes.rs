@@ -15,7 +15,7 @@ use super::frames;
 use super::images::{IMG_TOKEN, Images};
 use super::inline;
 use super::page_scale::{em_percent, page_pt};
-use super::styles::{LINE_EM, g6};
+use super::styles::{Clear, LINE_EM, g6, read_clear, write_clear};
 use super::table_chunks::{emit_table_chunks, link_target_index};
 use super::table_styles::{apply_border, border_style_symbol, padding_values, side_keys};
 use super::tables::{self, Border, Pad, Padding, read_border, read_padding, read_sides};
@@ -78,6 +78,8 @@ pub(crate) struct RuleStyle {
     pub fill: Option<i64>,
     /// `(n, "pt" or "em")`.
     pub height: Option<(f64, String)>,
+    /// Its block's clear (`_rule_chunk`, #381): never the model's own.
+    pub clear: Clear,
 }
 
 /// `tables::opt` of `d[key]`, its error naming the key.
@@ -115,9 +117,10 @@ pub(crate) fn read_rule(b: &PyValue, at: &str) -> Result<RuleStyle, GenerateErro
         match k.as_str() {
             Some(
                 "space_above" | "space_below" | "width" | "align" | "margin_left" | "margin_right"
-                | "border" | "fill" | "height",
+                | "border" | "fill" | "height"
+                // Its block's replaces it (`_rule_chunk`).
+                | "clear",
             ) => {}
-            Some("clear") => return Err(Unsupported("clearing floats")),
             Some(k) => {
                 return Err(model_err(format!(
                     "a model key the port does not know: {at}.{k}"
@@ -149,6 +152,7 @@ pub(crate) fn read_rule(b: &PyValue, at: &str) -> Result<RuleStyle, GenerateErro
         border,
         fill: opt_key(r, "fill", &at, "an ARGB int", PyValue::as_int)?,
         height: opt_key(r, "height", &at, "(n, unit)", measure_of)?,
+        clear: None,
     })
 }
 
@@ -189,6 +193,8 @@ pub(crate) struct BoxSpec {
     pub list: Option<ListSpec>,
     /// A list item holding several blocks, or none: a `$277` container (#768, 7511ea5).
     pub item: Option<ListItem>,
+    /// The side it starts below the floats on (#381): its own, or its block's.
+    pub clear: Clear,
 }
 
 /// A list's `list` (7511ea5): its marker style (a KFX symbol), its start, and whether its
@@ -331,9 +337,6 @@ pub(crate) fn read_box(b: &PyValue, at: &str, depth: usize) -> Result<BoxBlock, 
     if truthy(d.get("float_wrapper")) {
         return Err(Unsupported("a box marked as a float's frame"));
     }
-    if truthy(d.get("clear")) {
-        return Err(Unsupported("clearing floats"));
-    }
     let spec = BoxSpec {
         border: read_border(d.get("border"), &format!("{at_box}.border"))?,
         background: opt_key(d, "background", &at_box, "an ARGB int", PyValue::as_int)?,
@@ -356,6 +359,7 @@ pub(crate) fn read_box(b: &PyValue, at: &str, depth: usize) -> Result<BoxBlock, 
         plain: truthy(d.get("plain")),
         list: read_list(d, &at_box)?,
         item: ListItem::read(d.get("item"), &format!("{at_box}.item"))?.filter(|i| i.truthy),
+        clear: read_clear(d.get("clear"), &at_box)?,
         list_sides: {
             let em = |key: &str| -> Result<f64, GenerateError> {
                 Ok(opt_key(d, key, &at_box, "a number", number)?.unwrap_or(0.0))
@@ -421,8 +425,12 @@ pub(crate) struct BoxOpen {
 
 impl BoxOpen {
     fn of(block: &Block, b: &BoxBlock) -> Self {
+        let mut spec = b.spec.clone();
+        if block.clear.is_some() {
+            spec.clear = block.clear; // (#381)
+        }
         BoxOpen {
-            spec: b.spec.clone(),
+            spec,
             space_above: block.margin_above.flatten().unwrap_or(0.0),
             space_below: block.margin_below,
         }
@@ -601,6 +609,7 @@ pub(crate) struct BoxStyle {
     pub vertical: Option<(f64, f64)>,
     /// A horizontal block's, zero on any other box (3b514d1).
     pub list_sides: ListSides,
+    pub clear: Clear,
 }
 
 impl BoxStyle {
@@ -629,6 +638,7 @@ impl BoxStyle {
             width: open.spec.width,
             float_side: open.spec.float.clone(),
             centred: open.spec.centred,
+            clear: open.spec.clear,
             horizontal: open.spec.horizontal,
             // In the main size already (`_margin_em`; QA's U14, U15).
             vertical: open
@@ -765,6 +775,8 @@ pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -
     if s.centred {
         v.insert("$580", sym("$320"));
     }
+    // A box set to clear floats (#381).
+    write_clear(&mut v, s.clear);
     if s.horizontal {
         // A horizontal block in vertical text, as Kindle Previewer 4.0.3 writes it (P247h,
         // #247, 0bc705d :3913): horizontal-tb, the page's width, and its two fit flags.
@@ -870,6 +882,7 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
     if let Some((n, unit)) = &s.height {
         v.insert("$62", g6(*n, if unit == "pt" { "$318" } else { "$308" }));
     }
+    write_clear(&mut v, s.clear);
     Value::Struct(v)
 }
 

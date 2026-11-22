@@ -857,6 +857,51 @@ def cell_trailing_id(out):
 #: declaration, in a rule, a <font color> or a bgcolor: fixtures/kfxgen/README.md), nor an rgb() channel over 4,300
 #: digits or a percentage of 400 (its parser raises and ebook-convert fails), nor a length in
 #: inches spelled with U+0130 (it is lower-cased to "i" and U+0307 first).
+def clears(out):
+    """CSS `clear` on each kind of block the generator writes it for (kfxgen #381)."""
+    words = page(
+        "Words",
+        "<h1>Clears</h1>\n"
+        '<p class="left">Cleared on the left.</p>\n'
+        '<p class="right">Cleared on the right.</p>\n'
+        '<p class="both">Cleared on both sides.</p>\n'
+        '<h2 class="both">A cleared heading</h2>\n'
+        '<p class="both"><b>Bold</b> first in a cleared paragraph, then <i>italic</i>.</p>\n'
+        '<p class="both"><img src="dot.png" alt="A dot"/> A picture first, then words.</p>\n'
+        '<p class="both"><a href="blocks.xhtml"><img src="dot.png" alt="A linked dot"/></a> '
+        "A linked picture first.</p>\n"
+        "<p>Not cleared.</p>",
+    )
+    blocks = page(
+        "Blocks",
+        "<h1>Cleared blocks</h1>\n"
+        '<div class="box both"><p>A cleared box.</p><p>Its second paragraph.</p></div>\n'
+        '<hr class="both"/>\n'
+        '<table class="left"><tr><td>A cleared</td><td>table</td></tr></table>\n'
+        '<p class="both"><img src="wide.png" alt="A cleared picture"/></p>\n'
+        '<img class="block right" src="wide.png" alt="A cleared block picture"/>\n'
+        '<img class="float both" src="dot.png" alt="A cleared float"/>\n'
+        "<p>After the float.</p>\n"
+        '<ul><li class="both">A cleared item.</li><li>Its neighbour.</li></ul>',
+    )
+    css = CSS + (
+        ".left { clear: left }\n.right { clear: right }\n.both { clear: both }\n"
+        ".box { border: 1px solid black; padding: 0.5em }\n"
+        ".block { display: block }\n.float { float: left }\n"
+    )
+    book(
+        out,
+        "clears",
+        "Clears",
+        [("words", "Words", words), ("blocks", "Blocks", blocks)],
+        files=[
+            ("dot.png", png(12, 12, rgb=(40, 80, 160))),
+            ("wide.png", png(240, 60, grey=0x60)),
+        ],
+        css=css,
+    )
+
+
 HUGE = "9" * 400
 PERCENT = f"rgb(1{'0' * 307}%, 0, 0)"
 #: 1e307 written out: finite, infinite once kfxgen takes 72pt an inch of it (10mm a cm of
@@ -1030,6 +1075,7 @@ def main(out):
         contents_under_entries,
         transparent_pngs,
         cell_trailing_id,
+        clears,
         unreadable_values,
         deep_nesting,
     ):

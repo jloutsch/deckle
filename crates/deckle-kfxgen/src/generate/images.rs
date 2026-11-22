@@ -20,7 +20,7 @@ use super::chapters::{Block, Chapter, first_writing_mode};
 use super::chunks::Chunk;
 use super::inline::{Anchors, Flag, Span};
 use super::page_scale::{column_px, em_percent, page_pt};
-use super::styles::too_many_styles;
+use super::styles::{Clear, too_many_styles, write_clear};
 use super::table_styles::align_symbol;
 use super::{GenerateError, Generator, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
@@ -441,6 +441,8 @@ pub(crate) struct Picture {
     /// A block picture's place as its block gives it (#769, f605dd6); None for one placed
     /// as before, centred.
     pub place: Option<Box<Place>>,
+    /// Its block's clear, when it is the block's first entry (#381).
+    pub clear: Clear,
 }
 
 /// `_emit_paragraph`'s `place` of a block picture (f605dd6): its block's text-align, its
@@ -503,6 +505,7 @@ pub(crate) fn picture_of(m: &regex::Captures, images: &Images) -> Option<Picture
         ],
         own_centre: extra("c").map(str::to_owned),
         place: None,
+        clear: None,
     })
 }
 
@@ -810,6 +813,10 @@ type SizeKey = (char, f64);
 /// `_place_key` (f605dd6): a block picture's `$580` or None, and its `$48` and `$50` in %.
 type PlaceKey = (Option<&'static str>, f64, f64);
 
+/// `_floated_key`: (size, float side, clear, place). A floated picture isn't placed; a
+/// cleared one is (#769).
+type FloatKey = (SizeKey, Option<String>, Clear, Option<PlaceKey>);
+
 /// `_place_order` (f605dd6): a picture placed as before sorts first.
 fn place_order(place: &Option<PlaceKey>) -> (bool, &'static str, f64, f64) {
     match place {
@@ -820,7 +827,7 @@ fn place_order(place: &Option<PlaceKey>) -> (bool, &'static str, f64, f64) {
 
 /// `_plain_key` (a1ba662): a plain picture's size, whether the markup set it, a block
 /// picture's alignment (#247), and whether a height in em gives it `$64` (QA's Q761 E04).
-/// Its clear is never one: the port refuses a clear.
+/// Its clear is never one: the port refuses a plain picture's clear.
 type PlainKey = (SizeKey, bool, Option<String>, bool);
 
 /// `_LENGTH_RE` (a1ba662): a length, as `_img_size_hint` and `_img_inline_extras` pass it.
@@ -914,7 +921,9 @@ pub(crate) struct ImageStyles {
     main_px: Option<f64>,
     widths: Vec<((f64, Option<PlaceKey>), String)>,
     heights: Vec<((f64, Option<PlaceKey>), String)>,
-    floats: Vec<(SizeKey, String, String)>,
+    /// `_floated_key`: a floated picture's size and side, or a cleared one's size, clear and
+    /// place (#381).
+    floats: Vec<(FloatKey, String)>,
     plains: Vec<(PlainKey, String)>,
 }
 
@@ -945,11 +954,14 @@ impl ImageStyles {
                 plains.push(styles.plain_key(p)?);
                 continue;
             }
+            if let Some(key) = styles.float_key(p)? {
+                floats.push(key);
+                continue;
+            }
             let key = styles.size_key(p)?;
-            match (&p.float, key.0) {
-                (Some(side), _) => floats.push((key, side.clone())),
-                (None, 'w') => widths.push((key.1, styles.place_key(p)?)),
-                (None, _) => heights.push((key.1, styles.place_key(p)?)),
+            match key.0 {
+                'w' => widths.push((key.1, styles.place_key(p)?)),
+                _ => heights.push((key.1, styles.place_key(p)?)),
             }
         }
         // By (axis, size, sized, alignment or "", clear or "", `$64`), as kfxgen sorts them
@@ -969,11 +981,17 @@ impl ImageStyles {
             });
             v.dedup();
         }
-        floats.sort_by(|a, b| {
-            (a.0.0, a.0.1, &a.1)
-                .partial_cmp(&(b.0.0, b.0.1, &b.1))
-                .unwrap()
-        });
+        // By (axis, size, side or "", clear or "", a place's order), as kfxgen sorts them.
+        let order = |k: &FloatKey| {
+            (
+                k.0.0,
+                k.0.1,
+                k.1.clone().unwrap_or_default(),
+                k.2,
+                place_order(&k.3),
+            )
+        };
+        floats.sort_by(|a, b| order(a).partial_cmp(&order(b)).unwrap());
         floats.dedup();
         // Each is a style of the book's (`Styles::within` counts them with the others): too
         // many are refused before they are made.
@@ -982,24 +1000,25 @@ impl ImageStyles {
         }
         for (idx, key) in widths.into_iter().enumerate() {
             let name = format!("s_img_w{idx}");
-            let f = build_fragment_157_image(g, &name, ('w', key.0), None, key.1.as_ref());
+            let f = build_fragment_157_image(g, &name, ('w', key.0), None, key.1.as_ref(), None);
             g.push(f);
             extra_style_names.push(name.clone());
             styles.widths.push((key, name));
         }
         for (idx, key) in heights.into_iter().enumerate() {
             let name = format!("s_img_h{idx}");
-            let f = build_fragment_157_image(g, &name, ('h', key.0), None, key.1.as_ref());
+            let f = build_fragment_157_image(g, &name, ('h', key.0), None, key.1.as_ref(), None);
             g.push(f);
             extra_style_names.push(name.clone());
             styles.heights.push((key, name));
         }
-        for (idx, (key, side)) in floats.into_iter().enumerate() {
+        for (idx, key) in floats.into_iter().enumerate() {
             let name = format!("s_img_f{idx}");
-            let f = build_fragment_157_image(g, &name, key, Some(&side), None);
+            let f =
+                build_fragment_157_image(g, &name, key.0, key.1.as_deref(), key.3.as_ref(), key.2);
             g.push(f);
             extra_style_names.push(name.clone());
-            styles.floats.push((key, side, name));
+            styles.floats.push((key, name));
         }
         // After the others, so a book's other pictures keep their names (0bc705d :7222).
         for (idx, key) in plains.into_iter().enumerate() {
@@ -1045,8 +1064,24 @@ impl ImageStyles {
         Ok(Some((symbol, up(left)?, up(right)?)))
     }
 
+    /// `_floated` and `_floated_key`: a floated or cleared picture's key, None for any other.
+    fn float_key(&self, p: &Picture) -> Result<Option<FloatKey>, GenerateError> {
+        if p.float.is_none() && p.clear.is_none() {
+            return Ok(None);
+        }
+        let place = match p.float {
+            Some(_) => None,
+            None => self.place_key(p)?,
+        };
+        Ok(Some((self.size_key(p)?, p.float.clone(), p.clear, place)))
+    }
+
     /// `_plain_key` (a1ba662).
     fn plain_key(&self, p: &Picture) -> Result<PlainKey, GenerateError> {
+        // Its clear is part of kfxgen's key (QA's Q761 E61-E63), not ported.
+        if p.clear.is_some() {
+            return Err(Unsupported("clearing floats in vertical text"));
+        }
         if p.upright {
             let [height, width] = upright_lengths(p)?;
             let em_high = height.as_ref().is_some_and(|(_, unit)| unit == "em");
@@ -1122,14 +1157,16 @@ impl ImageStyles {
                 .find(|(k, _)| *k == key)
                 .map(|(_, n)| n.clone()));
         }
-        let key = self.size_key(p)?;
-        let name = match &p.float {
-            Some(side) => self
+        if let Some(key) = self.float_key(p)? {
+            return Ok(self
                 .floats
                 .iter()
-                .find(|(k, s, _)| *k == key && s == side)
-                .map(|(_, _, n)| n),
-            None => {
+                .find(|(k, _)| *k == key)
+                .map(|(_, n)| n.clone()));
+        }
+        let key = self.size_key(p)?;
+        let name = {
+            {
                 let place = self.place_key(p)?;
                 if key.0 == 'h' {
                     &self.heights
@@ -1152,6 +1189,7 @@ fn build_fragment_157_image(
     (axis, pct): SizeKey,
     float_side: Option<&str>,
     place: Option<&PlaceKey>,
+    clear: Clear,
 ) -> Fragment {
     g.local(name);
     let Value::Struct(mut v) = st([
@@ -1190,6 +1228,8 @@ fn build_fragment_157_image(
             }
         }
     }
+    // A picture set to clear floats (#381).
+    write_clear(&mut v, clear);
     Fragment::new("$157", Some(name), Value::Struct(v))
 }
 

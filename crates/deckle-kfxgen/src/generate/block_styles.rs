@@ -311,6 +311,7 @@ pub(crate) fn text_entry_style(
     attrs.drop_cap = drop_cap;
     attrs.space_above = chunk.space_above;
     attrs.space_below = chunk.space_below.filter(|&b| b != 0.0);
+    attrs.clear = chunk.clear; // (#381)
     let (mut blk_bold, blk_italic) = bs.map_or((false, false), |b| (b.bold, b.italic));
     if matches!(chunk.in_cell, Some(InCell::Paragraph { header_bold: true })) {
         // A paragraph in a header cell is bold, as its own text is (#261).
@@ -504,6 +505,10 @@ impl Containers {
             // In vertical text or a horizontal block of it: no style, or only the block's
             // alignment and its paragraph's indent (#247, a1ba662).
             Node::Link(open) if open.plain => {
+                // `build_picture_box_style_157`'s clear (QA's Q761 E62), not ported.
+                if open.clear.is_some() {
+                    return Err(Unsupported("clearing floats in vertical text"));
+                }
                 let align = open.align.as_deref().and_then(table_styles::align_symbol);
                 let name = (align.is_some() || open.indent.is_some()).then(|| {
                     let args = StyleArgs::PictureBox(align, open.indent.clone());
@@ -544,6 +549,7 @@ impl Containers {
                         }
                     }
                 }
+                style.clear = open.clear; // (#381)
                 (None, Some(styles.allocate(g, "", style)))
             }
             Node::Box(b) => {

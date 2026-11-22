@@ -9,6 +9,7 @@ use super::boxes::{BoxBlock, ListItem, RuleStyle, read_box, read_rule};
 use super::images;
 use super::inline::{Anchors, Span, TocLink, read_spans};
 use super::nav::{SubEntry, read_sub_entries};
+use super::styles::{Clear, read_clear};
 use super::tables::{self, Table};
 use super::writing::Bidi;
 use super::{GenerateError, model_err};
@@ -20,13 +21,12 @@ use GenerateError::Unsupported;
 const CHAPTER_UNPORTED: [(&str, &str); 1] = [("_is_cover", "a cover chapter in the arguments")];
 
 /// Block keys whose value, when true, takes kfxgen down a path not ported yet.
-const BLOCK_UNPORTED: [(&str, &str); 7] = [
+const BLOCK_UNPORTED: [(&str, &str); 6] = [
     ("preformatted", "preformatted text"),
     ("float_wrapped", "floated pictures"),
     ("in_cell_paragraph", "tables"),
     ("table", "tables"),
     ("trailing", "a block's own trailing text"),
-    ("clear", "clearing floats"),
     ("label_texts", "equations"),
 ];
 
@@ -204,6 +204,8 @@ pub(crate) struct Block {
     /// a None kfxgen reads as it is (`"margin_above" in block`).
     pub margin_above: Option<Option<f64>>,
     pub margin_below: f64,
+    /// The side it starts below the floats on (#381).
+    pub clear: Clear,
     /// A list item's line, set with no space above (#701).
     pub tight: bool,
     /// What a part cut before an empty line keeps after its words (#602, #626): never the
@@ -243,6 +245,7 @@ impl Block {
             style: None,
             margin_above: None,
             margin_below: 0.0,
+            clear: None,
             tight: false,
             trailing: String::new(),
             picture_align: None,
@@ -425,6 +428,10 @@ pub(crate) fn read_block(
             Some(_) => Some(ems(b, "margin_above", at)?),
         };
         block.margin_below = ems(b, "margin_below", at)?.unwrap_or(0.0);
+        block.clear = read_clear(b.get("clear"), at)?;
+        if let Some(rule) = &mut block.rule {
+            rule.clear = block.clear;
+        }
         block.anchors = Anchors::read(b, at)?;
         Ok(block)
     };

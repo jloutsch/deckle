@@ -149,6 +149,7 @@ pub(crate) fn emit_floated_paragraph(
     };
     let frame = BoxSpec {
         float_wrapper: true,
+        clear: block.clear, // (#381)
         ..BoxSpec::default()
     };
     chunks.push(Chunk::marker(Marker::Open(Node::Box(Box::new(BoxOpen {
@@ -162,6 +163,7 @@ pub(crate) fn emit_floated_paragraph(
         margin_above: None,
         margin_below: 0.0,
         space_above: 0.0,
+        clear: None,
         ..block.clone()
     };
     let mut unplaced = Vec::new();

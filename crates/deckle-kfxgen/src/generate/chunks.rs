@@ -9,7 +9,7 @@ use super::images::{Images, Picture, Place};
 use super::inline::{self, Anchors, Span};
 use super::inline_picture_entries::InlinePicture;
 use super::inline_pictures;
-use super::styles::LINE_EM;
+use super::styles::{Clear, LINE_EM};
 use super::table_chunks::{CellInfo, TableOpen};
 use super::tables::Border;
 use super::writing::{Bidi, Tcy, Turn};
@@ -45,6 +45,8 @@ pub(crate) struct Chunk {
     pub heading: HeadingStyle,
     /// A text entry that is a list item of one paragraph, a `$277` (#768, 7511ea5).
     pub list_item: Option<ListItem>,
+    /// A text or picture entry that starts below the floats (#381).
+    pub clear: Clear,
 }
 
 /// A table container's (#219) `open`, which takes a position, or `close`, which takes none.
@@ -103,6 +105,8 @@ pub(crate) struct LinkOpen {
     /// A block picture's container: its block's alignment, first-line indent and side
     /// margins and its boxes' (#769, f605dd6).
     pub place: Option<Box<Place>>,
+    /// Its block's clear (#381).
+    pub clear: Clear,
 }
 
 /// The chapter being written (0bc705d :5489): where its chunks start, whether it is
@@ -189,6 +193,7 @@ impl Chunk {
             style: None,
             space_above: None,
             space_below: None,
+            clear: None,
             heading: HeadingStyle::default(),
             list_item: None,
         }

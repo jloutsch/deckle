@@ -222,10 +222,7 @@ const PARAGRAPH_KEYS: [&str; 13] = [
 
 /// A block of type "table".
 pub(crate) fn read_table_block(b: &PyValue, at: &str) -> Result<Block, GenerateError> {
-    // Read by `_emit_table_chunks` (#381, #680) and `page_bidi`, and not ported.
-    if truthy(b.get("clear")) {
-        return Err(Unsupported("clearing floats"));
-    }
+    // Read by `_emit_table_chunks` (#680) and `page_bidi`, and not ported.
     if truthy(b.get("trailing_space")) {
         return Err(Unsupported("spacers"));
     }
@@ -300,6 +297,7 @@ pub(crate) fn read_table_block(b: &PyValue, at: &str) -> Result<Block, GenerateE
     }
     Ok(Block {
         anchors: Anchors::read(b, at)?,
+        clear: super::styles::read_clear(b.get("clear"), at)?,
         table: Some(Box::new(table)),
         ..Block::plain(text)
     })

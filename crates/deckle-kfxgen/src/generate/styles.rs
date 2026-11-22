@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use deckle_kfx::fragment::Fragment;
-use deckle_kfx::ion::Value;
+use deckle_kfx::ion::{Struct, Value};
 use deckle_limits::MAX_BOOK_STYLES;
 
 use super::block_styles::Length;
@@ -16,7 +16,44 @@ use super::table_styles::{
 };
 use super::typography::{Typography, on_page};
 use super::writing::{BidiKeys, bidi_value, drop_default_left, rotate_margins};
-use super::{GenerateError, Generator, measure, py, st, sym};
+use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use crate::pyvalue::PyValue;
+
+/// CSS `clear` (#381), in the order kfxgen sorts the sides by name.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub(crate) enum ClearSide {
+    Both,
+    Left,
+    Right,
+}
+
+/// A block's `clear`, or None.
+pub(crate) type Clear = Option<ClearSide>;
+
+/// A block's or box's `clear` as `_write_clear` takes it: None when falsy, and a side
+/// `_CLEAR_SYMBOLS` doesn't hold raises there.
+pub(crate) fn read_clear(v: Option<&PyValue>, at: &str) -> Result<Clear, GenerateError> {
+    match v {
+        Some(v) if v.is_truthy() => match v.as_str() {
+            Some("left") => Ok(Some(ClearSide::Left)),
+            Some("right") => Ok(Some(ClearSide::Right)),
+            Some("both") => Ok(Some(ClearSide::Both)),
+            _ => Err(model_err(format!("{at}.clear: left, right or both"))),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// `_write_clear` (:1148): `$628`, the side as written (#381).
+pub(crate) fn write_clear(v: &mut Struct, clear: Clear) {
+    let symbol = match clear {
+        Some(ClearSide::Both) => "$421",
+        Some(ClearSide::Left) => "$59",
+        Some(ClearSide::Right) => "$61",
+        None => return,
+    };
+    v.insert("$628", sym(symbol));
+}
 
 /// `_LINE_EM` (:1055): one line of space, in ems.
 pub(crate) const LINE_EM: f64 = 1.2;
@@ -53,6 +90,8 @@ pub(crate) struct Style157 {
     pub typography: Typography,
     /// ARGB: a link's own colour (#728).
     pub link_colour: Option<i64>,
+    /// The side it starts below the floats on (#381).
+    pub clear: Clear,
 }
 
 impl Default for Style157 {
@@ -80,6 +119,7 @@ impl Default for Style157 {
             drop_cap: None,
             typography: Typography::default(),
             link_colour: None,
+            clear: None,
         }
     }
 }
@@ -367,6 +407,8 @@ fn build_fragment_157(g: &mut Generator, name: &str, style: &Style157) -> Value 
             v.insert(key, st([("$19", Value::Int(link))]));
         }
     }
+    // The paragraph starts below the floats on that side (#381).
+    write_clear(&mut v, style.clear);
     if style.underline {
         v.insert("$23", sym("$328"));
     }
