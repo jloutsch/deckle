@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A log of a send, for testing.** Start the app with `DECKLE_EVENT_LOG` set to a file path and
+  each step of each book is appended there with its time and any error. Off unless set. The
+  lines hold book titles and file paths.
 - **Kindle books without Kindle Previewer (beta).** Deckle has its own converter now, a Rust
   port of kfxgen, that makes a Kindle book (KFX) from a reflowable EPUB on Mac, Windows and
   Linux, the container included, with its cover, page numbers, X-Ray and Word Wise. When

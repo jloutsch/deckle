@@ -407,6 +407,10 @@ The app ships with the PDFium library it needs; a source build of the CLI gets i
 finds that copy. Releases: [docs/release.md](docs/release.md). Word
 Wise database builder: [data/wordwise/README.md](data/wordwise/README.md).
 
+To see what a send did, start the app with `DECKLE_EVENT_LOG` set to a file path: each step of
+each book is appended there as a line with its time and any error. The lines hold book titles
+and file paths, so look before sharing the file.
+
 ## Built with AI
 
 Deckle is developed with AI assistance (Claude Code). Every feature starts as a written spec and
