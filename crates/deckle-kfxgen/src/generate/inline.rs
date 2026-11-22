@@ -75,6 +75,53 @@ pub(crate) enum Flag {
     /// last run, as the model gives it (a px still in px).
     MarginLeft(Length),
     MarginRight(Length),
+    /// `nested_shift` (#536, #638): a shift inside another, as (depth, shift, keeps its
+    /// parent's size), in the order kfxgen sorts them.
+    Nested(i64, Shift, bool),
+}
+
+/// A shift a `Flag::Nested` names, in the order of kfxgen's names for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Shift {
+    Baseline,
+    Sub,
+    Super,
+    TextBottom,
+    TextTop,
+}
+
+impl Shift {
+    fn flag(self) -> Flag {
+        match self {
+            Shift::Baseline => Flag::Baseline,
+            Shift::Sub => Flag::Sub,
+            Shift::Super => Flag::Super,
+            Shift::TextBottom => Flag::TextBottom,
+            Shift::TextTop => Flag::TextTop,
+        }
+    }
+}
+
+/// `nested_shift` (inline_style.py:33): "sub@2", with "=" after the depth when the element
+/// keeps its parent's size.
+fn nested_shift(s: &str) -> Option<Flag> {
+    let (shift, depth) = s.split_once('@')?;
+    let keeps = depth.ends_with('=');
+    let depth = depth.trim_end_matches('=');
+    let shift = match shift {
+        "baseline" => Shift::Baseline,
+        "sub" => Shift::Sub,
+        "super" => Shift::Super,
+        "text-bottom" => Shift::TextBottom,
+        "text-top" => Shift::TextTop,
+        _ => return None,
+    };
+    let digits = !depth.is_empty() && depth.bytes().all(|b| b.is_ascii_digit());
+    Some(Flag::Nested(
+        digits.then(|| depth.parse().ok())??,
+        shift,
+        keeps,
+    ))
 }
 
 /// `make_turn_flag`'s `(serial, mode, text, spans)`: `horizontal` for horizontal-tb text in
@@ -176,8 +223,7 @@ fn flag_of(f: &PyValue, at: &str) -> Result<Flag, GenerateError> {
             "underline" => Flag::Underline,
             "line-through" => Flag::Strike,
             "noteref" => Flag::NoteRef,
-            s if s.contains('@') => return Err(Unsupported("a shift inside another")),
-            _ => return Err(Unsupported("a span flag")),
+            s => nested_shift(s).ok_or(Unsupported("a span flag"))?,
         },
         PyValue::Tuple(kv) if kv.len() == 2 => match (kv[0].as_str(), &kv[1]) {
             (Some("link"), PyValue::Str(target)) => Flag::Link(target.clone()),
@@ -818,6 +864,7 @@ pub(crate) fn entry_runs(
         let mut has_emphasis = flags.iter().any(|f| match f {
             Flag::Link(_)
             | Flag::Baseline
+            | Flag::Nested(..)
             | Flag::NoteRef
             | Flag::Size(_)
             | Flag::Bidi(..)
@@ -866,6 +913,71 @@ pub(crate) fn entry_runs(
             anchor,
             ruby: None,
         });
+        // A shift inside another: a run layered on this one (#536, :8862).
+        let top = [Flag::Super, Flag::Sub, Flag::TextTop, Flag::TextBottom]
+            .into_iter()
+            .find(|f| flags.contains(f));
+        let mut levels: Vec<(Flag, bool)> = top.into_iter().map(|f| (f, false)).collect();
+        levels.extend(flags.iter().filter_map(|f| match f {
+            Flag::Nested(_, shift, keeps) => Some((shift.flag(), *keeps)),
+            _ => None,
+        }));
+        if levels.len() < 2 {
+            continue;
+        }
+        // Its size is the outer shift's, made smaller by its own.
+        let rest: Flags = flags
+            .iter()
+            .filter(|f| {
+                !matches!(
+                    f,
+                    Flag::Super
+                        | Flag::Sub
+                        | Flag::TextTop
+                        | Flag::TextBottom
+                        | Flag::Nested(..)
+                        | Flag::Size(_)
+                )
+            })
+            .cloned()
+            .collect();
+        let mut scale = 1.0;
+        for pair in levels.windows(2) {
+            let ((outer, kept), (inner, keeps)) = (&pair[0], &pair[1]);
+            if !kept && matches!(outer, Flag::Super | Flag::Sub) {
+                scale *= SHIFT_FONT_SIZE;
+            }
+            let mut inner_flags = rest.clone();
+            inner_flags.insert(inner.clone());
+            let mut style = emphasis_style(
+                &g.fonts,
+                sizes,
+                &inner_flags,
+                (run_b, run_i),
+                run_fam,
+                base,
+                link_found,
+            );
+            if *keeps {
+                // The outer shift's size, its own `font-size: 100%` (#638).
+                style.font_size = 1.0;
+            }
+            if scale != 1.0 {
+                style.font_size = py::round(style.font_size * scale, 6);
+            }
+            let name = styles.allocate(g, "_em", style);
+            if !extra_style_names.contains(&name) {
+                extra_style_names.push(name.clone());
+            }
+            runs.push(Run {
+                start,
+                len,
+                style: Some(name),
+                anchor: None,
+                popup: false,
+                ruby: None,
+            });
+        }
     }
     runs
 }

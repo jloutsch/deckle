@@ -95,7 +95,7 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 #[test]
 fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
-    assert_eq!(names.len(), 62, "the source fixtures");
+    assert_eq!(names.len(), 63, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = InlineCounts::default();
     for name in &names {
@@ -122,8 +122,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files, 225);
-    assert_eq!(calls + skipped, 2087);
+    assert_eq!(files, 226);
+    assert_eq!(calls + skipped, 2099);
 }
 
 /// What [`compare_inline`] compared, and the serial counters it moved.

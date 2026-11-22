@@ -178,6 +178,7 @@ the macOS app's).
 | `transparent_pngs` | synthetic, the same script | a palette PNG with a clear and a half-clear colour, RGBA and grey-and-alpha PNGs with clear pixels, a grey PNG with a tRNS colour, an RGBA PNG with no clear pixel; palettes with no tRNS, an all-opaque one, one longer than the palette, wrong CRCs, IEND cut short, bytes after IEND; every alpha over colour and over grey, RGB with a tRNS colour, 16-bit RGBA and grey and alpha, Adam7, an IDAT that does not inflate, an APNG, a clear cover (kfxgen 2c1e339) |
 | `cell_trailing_id` | synthetic, the same script | an id after a rule at a cell's end, rules and a spacer after the table, a cell holding only a rule and an id, links to both ids (kfxgen 6fe3d9e) |
 | `clears` | synthetic, the same script | CSS `clear` on each kind of block the generator writes it for: paragraphs (left, right, both), a heading, a paragraph opening with a picture and with a linked picture, a box, a rule, a table, a block picture, a floated picture and a list item (kfxgen #381) |
+| `shifts` | synthetic, the same script | a superscript or subscript inside another: two and three deep, mixed, a styled span in a tag, one keeping its parent's size, one back on the line, one at the top, in a link, with emphasis and in a table cell (kfxgen #536, #638) |
 | `unreadable_values` | synthetic, the same script | one file per value kfxgen `ad38ec8` raised on or read as infinite: `1ın` in a text-indent, margin and width, `width="1.2.3%"` on a table and a cell, 400-digit sizes (a picture's width and height, a float's width, padding, a hidden rule's margin), a 308-digit `rgb()` percentage as text colour, fill, `background` and border colour; and how kfxgen b6d1fa5 reads them where else they reach: a 400-digit and a 1e307-inch `text-indent`, spans' margins (400 digits, `1ın`, 1e307 inches), `rgb()` channels of 50%, `1000` and `0001`, pictures sized 1e9 and more (width, height, a float's width), `<col width="1.2.3%">`, inline `<div>`s with a 400-digit padding, a 308-digit percentage border colour and `padding-left: 1.2.3px` (kfxgen b6d1fa5) |
 | `deep_nesting` | synthetic, the same script | a file of 201 nested `<div>`s (one set centred and italic with an id, one bordered; at 100, beside the chain, wrappers with a margin, a fill, `display: none`, words of their own, and a list) and one of 300, of which calibre keeps 256 levels (kfxgen 3641f3d) |
 
@@ -327,6 +328,7 @@ The manifest is Calibre's after its transforms: the book's stylesheets are gone,
 | `transparent_pngs` | 1 | 13 KB | PNGs with transparency |
 | `cell_trailing_id` | 2 | 24 KB | an id after a rule at a table cell's end |
 | `clears` | 2 | 44 KB | CSS `clear` on each kind of block |
+| `shifts` | 1 | 32 KB | a superscript or subscript inside another |
 | `unreadable_values` | 23 | 206 KB | values kfxgen `ad38ec8` could not read, as calibre passes them on: `1ın`, `1.2.3%` attributes, 400-digit numbers, a 308-digit `rgb()` percentage |
 | `deep_nesting` | 3 | 213 KB | 201 levels of `<div>` with wrappers kfxgen keeps beside them, and 300, of which calibre's tree keeps 256 (the `<html>` counted) |
 

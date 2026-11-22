@@ -102,8 +102,7 @@ Comics and fixed-layout EPUBs always go to Previewer.
 - pictures in table cells and list items (jloutsch/deckle#100), and CSS `clear` on a picture
   in vertical text;
 - some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
-- a superscript inside a superscript (jloutsch/deckle#98), and pictures embedded in the page as
-  `data:` addresses;
+- pictures embedded in the page as `data:` addresses;
 - a book past one of the EPUB to KFX [size limits](#size-limits), or one that takes longer
   than 300 seconds to convert. A book at any one limit is converted in under 1 GiB of working
   memory, or refused before it gets there.

@@ -902,6 +902,31 @@ def clears(out):
     )
 
 
+def shifts(out):
+    """A superscript or subscript inside another: a run layered on the outer one (kfxgen
+    #536), one keeping its parent's size and one back on the line (#638)."""
+    body = page(
+        "Shifts",
+        "<h1>Shifts in shifts</h1>\n"
+        "<p>x<sup>2<sup>n</sup></sup> and H<sub>2<sub>o</sub></sub>.</p>\n"
+        "<p>Three deep: a<sup>b<sup>c<sup>d</sup></sup></sup>.</p>\n"
+        "<p>Mixed: a<sup>b<sub>c</sub></sup> and a<sub>b<sup>c</sup></sub>.</p>\n"
+        '<p>A styled span in a tag: a<sup>1<span class="up">2</span></sup>.</p>\n'
+        '<p>Keeping its size: a<sup>1<span class="up same">2</span></sup>.</p>\n'
+        '<p>Back on the line: a<sup>1<span class="base">2</span>3</sup>.</p>\n'
+        '<p>At the top: a<sup>1<span class="top">2</span></sup>.</p>\n'
+        '<p>In a link: <a href="#end">see<sup>1<sup>2</sup></sup></a>.</p>\n'
+        "<p>With emphasis: a<sup><b>b<sup><i>c</i></sup></b></sup>.</p>\n"
+        "<table><tr><td>cell<sup>1<sup>2</sup></sup></td></tr></table>\n"
+        '<p id="end">The end.</p>',
+    )
+    css = CSS + (
+        ".up { vertical-align: super }\n.same { font-size: 100% }\n"
+        ".base { vertical-align: baseline }\n.top { vertical-align: text-top }\n"
+    )
+    book(out, "shifts", "Shifts", [("shifts", "Shifts", body)], css=css)
+
+
 HUGE = "9" * 400
 PERCENT = f"rgb(1{'0' * 307}%, 0, 0)"
 #: 1e307 written out: finite, infinite once kfxgen takes 72pt an inch of it (10mm a cm of
@@ -1076,6 +1101,7 @@ def main(out):
         transparent_pngs,
         cell_trailing_id,
         clears,
+        shifts,
         unreadable_values,
         deep_nesting,
     ):
