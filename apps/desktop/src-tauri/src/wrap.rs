@@ -40,6 +40,21 @@ pub struct TauriEvents(pub AppHandle);
 
 impl deckle_app::events::Events for TauriEvents {
     fn emit(&self, event: &str, payload: serde_json::Value) {
+        // For testing: every event is also appended to the file `DECKLE_EVENT_LOG` names. Off
+        // unless set; the lines hold book titles and file paths.
+        if let Some(log) = std::env::var_os("DECKLE_EVENT_LOG") {
+            use std::io::Write;
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+            {
+                let _ = writeln!(f, "{secs} {event} {payload}");
+            }
+        }
         // As before: a closed window just misses the event.
         let _ = self.0.emit(event, payload);
     }
