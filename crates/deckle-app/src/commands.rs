@@ -28,6 +28,9 @@ pub struct BookRow {
     pub path: String,
     pub title: String,
     pub authors: String,
+    /// The same authors one by one, for the edit dialog (#24).
+    #[serde(default)]
+    pub author_list: Vec<String>,
     pub series: Option<String>,
     /// `data:image/...;base64,...` of the EPUB's cover, when it has one.
     pub cover: Option<String>,
@@ -193,9 +196,21 @@ pub struct BookEdit {
     pub title: String,
     pub authors: Vec<String>,
     pub series: Option<deckle_library::SeriesRef>,
+    /// The dialog didn't know the book's series and it wasn't typed: the book keeps its own,
+    /// whatever `series` says (#24).
+    pub keep_series: bool,
 }
 
 impl BookEdit {
+    /// [`Self::details`] for the EPUB at `epub`, whose own series stays when `keep_series`.
+    pub fn details_for(&self, epub: &Path) -> Result<deckle_library::details::Details, String> {
+        let mut d = self.details();
+        if self.keep_series {
+            d.series = deckle_library::details::read_book(epub)?.series;
+        }
+        Ok(d)
+    }
+
     /// As library details: only these three change, everything else stays the book's own.
     pub fn details(&self) -> deckle_library::details::Details {
         deckle_library::details::Details {
@@ -229,7 +244,7 @@ pub fn edited_source(
     };
     let out = dir.path().join("edited");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    let edited = deckle_library::details::edited_copy(&epub, &edit.details(), &out)?;
+    let edited = deckle_library::details::edited_copy(&epub, &edit.details_for(&epub)?, &out)?;
     Ok((dir, edited))
 }
 
@@ -592,12 +607,8 @@ pub fn book_row(path: &Path) -> BookRow {
     };
     match inspected {
         Ok(info) => {
-            let authors = info
-                .creators
-                .iter()
-                .map(|c| c.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let author_list: Vec<String> = info.creators.iter().map(|c| c.name.clone()).collect();
+            let authors = author_list.join(", ");
             let series = info.series.as_ref().map(|s| match s.index {
                 Some(i) if i.fract() == 0.0 => format!("{} #{}", s.name, i as i64),
                 Some(i) => format!("{} #{i}", s.name),
@@ -613,6 +624,7 @@ pub fn book_row(path: &Path) -> BookRow {
                 path: path.to_string_lossy().into_owned(),
                 title: info.title,
                 authors,
+                author_list,
                 series,
                 cover,
                 mode: "cover".into(),
@@ -635,6 +647,7 @@ pub fn book_row(path: &Path) -> BookRow {
             path: path.to_string_lossy().into_owned(),
             title: stem,
             authors: String::new(),
+            author_list: Vec::new(),
             series: None,
             cover: None,
             mode: "error".into(),
@@ -664,6 +677,7 @@ pub fn article_rows(targets: &[String], net: &dyn deckle_digest::Net, dir: &Path
                     path: t.clone(),
                     title,
                     authors: String::new(),
+                    author_list: Vec::new(),
                     series: None,
                     cover: None,
                     mode: "error".into(),
@@ -705,6 +719,7 @@ pub fn kfx_row(path: &Path) -> BookRow {
                     .map(|c| c.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", "),
+                author_list: k.info.creators.iter().map(|c| c.name.clone()).collect(),
                 series: None,
                 cover: k.cover.as_ref().map(|jpeg| {
                     format!(
@@ -726,6 +741,7 @@ pub fn kfx_row(path: &Path) -> BookRow {
             path: path.to_string_lossy().into_owned(),
             title: stem,
             authors: String::new(),
+            author_list: Vec::new(),
             series: None,
             cover: None,
             mode: "error".into(),
@@ -1646,6 +1662,7 @@ mod tests {
                 name: "Saga".into(),
                 index: Some(2.0),
             }),
+            keep_series: false,
         };
         let (_dir, edited) = edited_source(&src, &edit).unwrap();
         let got = deckle_library::details::read_book(&edited).unwrap();
@@ -1660,6 +1677,46 @@ mod tests {
         // an empty title is refused before anything is sent
         let bad = BookEdit::default();
         assert!(edited_source(&src, &bad).is_err());
+    }
+
+    #[test]
+    fn a_series_left_untouched_stays_the_books_own() {
+        // #24: a dialog that doesn't know the book's series sends `keep_series`, not a removal
+        let src = deckle_kfx::fixtures::path("deckle-mini.epub");
+        let with_series = BookEdit {
+            title: "T".into(),
+            authors: vec!["Ann Author".into(), "Bob Writer".into()],
+            series: Some(deckle_library::SeriesRef {
+                name: "Saga".into(),
+                index: Some(2.0),
+            }),
+            keep_series: false,
+        };
+        let (_d1, first) = edited_source(&src, &with_series).unwrap();
+        let retitle = BookEdit {
+            title: "New Title".into(),
+            authors: vec!["Ann Author".into(), "Bob Writer".into()],
+            series: None,
+            keep_series: true,
+        };
+        let (_d2, second) = edited_source(&first, &retitle).unwrap();
+        let got = deckle_library::details::read_book(&second).unwrap();
+        assert_eq!(got.title, "New Title");
+        assert_eq!(got.authors, ["Ann Author", "Bob Writer"]);
+        let s = got.series.expect("the series is kept");
+        assert_eq!((s.name.as_str(), s.index), ("Saga", Some(2.0)));
+        // without the flag, no series still means none
+        let clear = BookEdit {
+            keep_series: false,
+            ..retitle
+        };
+        let (_d3, third) = edited_source(&first, &clear).unwrap();
+        assert!(
+            deckle_library::details::read_book(&third)
+                .unwrap()
+                .series
+                .is_none()
+        );
     }
 
     #[test]

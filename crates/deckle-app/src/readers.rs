@@ -204,6 +204,7 @@ pub fn readers_edit(
                         .into(),
                 );
             }
+            let details = edit.details_for(&path)?;
             let bytes = deckle_library::details::rewrite_epub(&path, &details)?;
             write_beside(&path, &bytes)?;
             let mut note = None;

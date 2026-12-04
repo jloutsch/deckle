@@ -26,7 +26,7 @@ export default function EditDetails({ heading, initial, note, titleOnly, action,
   const [index, setIndex] = useState(initial.series?.index != null ? String(initial.series.index) : "");
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
-  const edit = editFrom(title, authors, series, index);
+  const edit = editFrom(title, authors, series, index, initial.keep_series);
   const problem = editProblem(edit);
   return (
     <div className="sheet-backdrop" onClick={onCancel}>
@@ -60,7 +60,7 @@ export default function EditDetails({ heading, initial, note, titleOnly, action,
             <div className="edit-pair">
               <label className="edit-field">
                 <span className="tk-label">Series</span>
-                <input type="text" value={series} placeholder="None" onChange={(e) => setSeries(e.target.value)} />
+                <input type="text" value={series} placeholder={initial.keep_series ? "Unchanged" : "None"} onChange={(e) => setSeries(e.target.value)} />
               </label>
               <label className="edit-field edit-index">
                 <span className="tk-label">Number</span>

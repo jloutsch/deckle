@@ -733,7 +733,7 @@ export default function DailyView({
           </>
         )}
 
-        {room === "delivery" && <DeliveryTab key={paper} draft={draft} change={change} emailBody={emailBody} setupPress={setupPress} pressBusy={pressBusy} />}
+        {room === "delivery" && <DeliveryTab key={paper} draft={draft} change={change} emailBody={emailBody} setupPress={setupPress} pressBusy={pressBusy} mainTitle={isMain ? null : mainTitle} />}
 
         {room === "sections" && (
           <SectionsTab
@@ -749,6 +749,7 @@ export default function DailyView({
             onToggle={planToggle}
             onReading={() => setRoom("reading")}
             onNotice={onNotice}
+            mainTitle={isMain ? null : mainTitle}
           />
         )}
       </div>

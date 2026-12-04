@@ -8,6 +8,8 @@ export interface BookRow {
   path: string;
   title: string;
   authors: string;
+  /** The same authors one by one. */
+  author_list: string[];
   series: string | null;
   cover: string | null;
   mode: Mode;
@@ -1602,6 +1604,8 @@ export interface BookEdit {
   title: string;
   authors: string[];
   series: { name: string; index: number | null } | null;
+  /** The dialog didn't know the book's series and none was typed: the book keeps its own. */
+  keep_series?: boolean;
 }
 
 /** Where a book on a Kindle can be rebuilt from to change its details. */

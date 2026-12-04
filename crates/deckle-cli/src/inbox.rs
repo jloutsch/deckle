@@ -116,16 +116,66 @@ pub(crate) fn pipeline_with(
 }
 
 /// `kindle` for each book, after a copy for a Kobo or a PocketBook when `kobo` is their outbox
-/// (other readers design §8): imported and cleaned, which needs no Previewer. A book the
-/// e-reader outbox took leaves the Inbox even when the Kindle's copy has to wait for Previewer.
+/// (other readers design §8): imported and cleaned, which needs no Previewer. When the Kindle's
+/// copy has to wait (for Previewer) and `kindle_in_use` (Deckle has seen a Kindle), the book
+/// stays in the Inbox with a hidden marker, so a later scan makes only the Kindle's copy (#37);
+/// with no Kindle on record it leaves with the e-reader's copy alone.
 pub(crate) fn with_readers(
     kobo: Option<Queue>,
+    kindle_in_use: bool,
     mut kindle: impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip>,
 ) -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
     move |book, outbox, owner| {
         let Some(k) = &kobo else {
             return kindle(book, outbox, owner);
         };
+        let marker = ereader_marker(book);
+        let stamp = file_stamp(book);
+        let done = stamp.is_some() && std::fs::read_to_string(&marker).ok() == stamp;
+        if !done {
+            write_ereader_copy(book, k)?;
+        }
+        match kindle(book, outbox, owner) {
+            Err(Skip::Retry(why)) if kindle_in_use => {
+                if let Some(s) = &stamp {
+                    let _ = std::fs::write(&marker, s);
+                }
+                Err(Skip::Retry(format!(
+                    "the e-reader copy is queued; the Kindle copy waits: {why}"
+                )))
+            }
+            other => {
+                let _ = std::fs::remove_file(&marker);
+                match other {
+                    Err(Skip::Retry(_)) => Ok(()),
+                    other => other,
+                }
+            }
+        }
+    }
+}
+
+/// `.<name>.ereader` beside `book`: its e-reader copy was queued while its Kindle copy waits.
+fn ereader_marker(book: &Path) -> PathBuf {
+    let name = book.file_name().unwrap_or_default().to_string_lossy();
+    book.with_file_name(format!(".{name}.ereader"))
+}
+
+/// The book's size and modified time, so a different file under the same name isn't taken as
+/// already copied.
+fn file_stamp(book: &Path) -> Option<String> {
+    let m = std::fs::metadata(book).ok()?;
+    let modified = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!("{} {}", m.len(), modified.as_nanos()))
+}
+
+/// The Kobo or PocketBook copy of `book`, into the e-reader outbox `k`.
+fn write_ereader_copy(book: &Path, k: &Queue) -> Result<(), Skip> {
+    {
         // The Kindle copy's X-Ray options: the heuristic, no LLM or Wikipedia, so no recaps.
         let opts = deckle_core::reader::BookOptions {
             whos_who: Some(Default::default()),
@@ -140,11 +190,7 @@ pub(crate) fn with_readers(
             std::fs::write(&tmp, &bytes)?;
             std::fs::rename(&tmp, k.dir.join(&name))
         };
-        write().map_err(|e| Skip::Retry(format!("e-reader outbox: {e}")))?;
-        match kindle(book, outbox, owner) {
-            Err(Skip::Retry(_)) => Ok(()),
-            other => other,
-        }
+        write().map_err(|e| Skip::Retry(format!("e-reader outbox: {e}")))
     }
 }
 
@@ -288,6 +334,62 @@ mod tests {
         assert!(s.inbox.join("Unreadable/Broken.epub").exists());
         let why = std::fs::read_to_string(s.inbox.join("Unreadable/Broken.epub.txt")).unwrap();
         assert_eq!(why, "inspect: not a zip\n");
+    }
+
+    #[test]
+    fn a_kindle_copy_that_has_to_wait_is_retried_without_a_second_ereader_copy() {
+        // #37: the Kobo's copy is written once; the book stays until the Kindle's is made
+        let s = setup();
+        let kobo = Queue::new(s._tmp.path().join("epub-outbox"));
+        let book = s.inbox.join("Book.epub");
+        std::fs::copy(deckle_kfx::fixtures::path("deckle-mini.epub"), &book).unwrap();
+        let mut tries = 0;
+        let kindle = |_: &Path, _: &Queue, _: Option<&str>| -> Result<(), Skip> {
+            tries += 1;
+            if tries == 1 {
+                Err(Skip::Retry("Kindle Previewer not found".into()))
+            } else {
+                Ok(())
+            }
+        };
+        let mut convert = with_readers(Some(kobo.clone()), true, kindle);
+        let r = scan(&s.inbox, &s.reading, &s.outbox, later(), &[], &mut convert);
+        assert_eq!(r.retry.len(), 1, "{r:?}");
+        assert!(r.retry[0].1.contains("Kindle"), "{}", r.retry[0].1);
+        assert!(book.exists(), "the book waits for its Kindle copy");
+        let copy = kobo.dir.join("Book.epub");
+        assert!(copy.exists());
+        // the Kobo takes its copy; the next scan makes only the Kindle's
+        std::fs::remove_file(&copy).unwrap();
+        let r = scan(&s.inbox, &s.reading, &s.outbox, later(), &[], &mut convert);
+        assert_eq!(r.sent.len(), 1, "{r:?}");
+        assert!(!copy.exists(), "the e-reader copy isn't written twice");
+        assert!(s.inbox.join("Sent/Book.epub").exists());
+        let left: Vec<_> = std::fs::read_dir(&s.inbox)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_type().unwrap().is_file())
+            .map(|e| e.file_name())
+            .collect();
+        assert!(left.is_empty(), "no marker is left behind: {left:?}");
+    }
+
+    #[test]
+    fn with_no_kindle_on_record_an_ereader_book_is_sent_without_waiting() {
+        let s = setup();
+        let kobo = Queue::new(s._tmp.path().join("epub-outbox"));
+        std::fs::copy(
+            deckle_kfx::fixtures::path("deckle-mini.epub"),
+            s.inbox.join("Book.epub"),
+        )
+        .unwrap();
+        let kindle = |_: &Path, _: &Queue, _: Option<&str>| -> Result<(), Skip> {
+            Err(Skip::Retry("Kindle Previewer not found".into()))
+        };
+        let mut convert = with_readers(Some(kobo.clone()), false, kindle);
+        let r = scan(&s.inbox, &s.reading, &s.outbox, later(), &[], &mut convert);
+        assert_eq!(r.sent.len(), 1, "{r:?}");
+        assert!(kobo.dir.join("Book.epub").exists());
     }
 
     #[test]

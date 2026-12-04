@@ -38,18 +38,48 @@
   readers seen and the wireless readers list and shelf rules keep a copy of a damaged file and
   start again; one that can't be read at all is never replaced. See
   [how it works](docs/how-it-works.md).
-- **The AI page tells an OpenAI endpoint by its host.** An endpoint was taken for OpenAI's own
-  whenever `api.openai.com` appeared anywhere in it, even in the path of a server on your network.
-  The page now goes by the hostname to say whether text leaves this computer.
-- **Security updates.** The app updater now uses zip 9.0.5, which fixes a critical flaw in
-  how zip files are read (the Windows updater unpacks one), and the test runner moves to vitest
-  4.1.12.
+- **Changing a book's title keeps its series and authors.** The Change title & author dialogs
+  (before a send, on a Kindle, on a Kobo or PocketBook) opened with an empty series, so saving
+  only a new title removed the book's series, for good on a library book. A book by two authors
+  was also saved with one author named "Ann Author, Bob Writer". The series now stays as it is
+  unless you type one ("Unchanged" in the empty field), and each author stays separate.
+- **An Inbox book waits for its Kindle copy.** With a Kobo or PocketBook in use, a book dropped
+  in the Inbox while the Kindle copy couldn't be made yet (no Kindle Previewer) moved to `Sent/`
+  with only the e-reader's copy, and no later run made the Kindle's. It now stays in the Inbox
+  until the Kindle copy is made, without a second e-reader copy. With no Kindle ever connected,
+  it still moves on with the e-reader's copy.
+- **A second paper shows the shared settings as set on the main paper.** On any paper but the
+  main one, the KOReader over Wi-Fi and calibre connection settings, Subscriptions, and Your
+  Reading's word count and Inbox folder could be changed, but the change was quietly dropped
+  (and Remove on a subscription changed the main paper's). These now say "Set on <main
+  paper>: every paper shares it." and are changed there.
+
+## 0.16.0 — a new look for Books, and cleaner Local news and puzzles
+
 - **The Books screen looks better.** Bigger covers with depth, headings in a book serif, a
   series' missing books as slim markers in their place (a long run as one "1–5" tile), and an
   empty To send that shows where to drop books.
 - **A scanned PDF is added at once.** Adding one to Books rendered every page before its row
   appeared, about half a minute for a 300-page scan, and the send rendered them again. The row
   now reads the PDF's title and author only; the pages are rendered once, when the book is sent.
+- **Local is about your town.** A Google News search for your place (Local's, and each extra
+  place's) also returned national stories that weren't about it, such as a New York Times story
+  under "New York City", matched only by the outlet's name. Local now keeps a story only when
+  the place appears in its headline or the first sentence of its teaser, with the outlet's name
+  left out. Feeds you add as local, and interest searches, are not filtered.
+- **Horoscopes stay off the front page.** A horoscope, lottery result, almanac or "tonight's
+  sky" item arriving through a news feed such as Entertainment could take one of the front
+  page's headline tiles, lead the paper when there was no local story, or be teased above the
+  masthead. Recurring features like these now never reach the front page, the cover's
+  headlines or Tomorrow's paper; the next news stories take their place.
+- **The daily mini stays clean.** Adult and bodily words, and clues that use them, are kept out
+  of the mini crossword's word list and clues.
+- **The AI page tells an OpenAI endpoint by its host.** An endpoint was taken for OpenAI's own
+  whenever `api.openai.com` appeared anywhere in it, even in the path of a server on your network.
+  The page now goes by the hostname to say whether text leaves this computer.
+- **Security updates.** The app updater now uses zip 9.0.5, which fixes a critical flaw in
+  how zip files are read (the Windows updater unpacks one), and the test runner moves to vitest
+  4.1.12.
 
 ## 0.15.0 — news in your language, and safer servers and fetching
 

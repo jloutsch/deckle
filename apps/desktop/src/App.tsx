@@ -275,7 +275,7 @@ function Deckle() {
   // Fixed details show in the queue at once: the row is read again from the library's copy.
   const refreshRow = async (book: BookState) => {
     const [row] = await api.inspectBooks([book.path]);
-    if (row) setBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, title: row.title, authors: row.authors, series: row.series, cover: row.cover ?? b.cover } : b)));
+    if (row) setBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, title: row.title, authors: row.authors, author_list: row.author_list, series: row.series, cover: row.cover ?? b.cover } : b)));
     await loadCatalog();
   };
 
@@ -757,7 +757,7 @@ function Deckle() {
             return (
               <EditDetails
                 heading="Change title & author for this send"
-                initial={b.edit ?? { title: b.title, authors: b.authors ? [b.authors] : [], series: null }}
+                initial={b.edit ?? { title: b.title, authors: b.author_list, series: null, keep_series: true }}
                 note={`Written into the copy that's sent${library?.root ? " and kept in your library" : ""}; the file you added isn't changed.${inLibrary ? " To change the library's copy for good, use Edit details… from the library." : ""}`}
                 action="Use these"
                 onCancel={() => setEditingId(null)}
