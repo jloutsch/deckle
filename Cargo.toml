@@ -80,3 +80,13 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# regex is many times slower unoptimized. The book reader's cost tests time a regex pass over a
+# 10 MB page against a 30 s limit (crates/deckle-kfxgen/tests/it/support.rs), and under a full
+# `cargo nextest run` it took 20 to 32 s; optimized, 10 s. The whole suite runs about a quarter
+# faster too.
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
