@@ -412,10 +412,13 @@ fn when(t: DateTime<Utc>) -> String {
         .to_string()
 }
 
+/// The host (and port) of `url`, without `www.` and never with a `user:password@` login
+/// (#40); `url` itself when it has no `://`.
 pub(crate) fn host(url: &str) -> &str {
     url.split("://")
         .nth(1)
-        .and_then(|r| r.split('/').next())
+        .and_then(|r| r.split(['/', '?', '#']).next())
+        .and_then(|a| a.rsplit('@').next())
         .map(|h| h.trim_start_matches("www."))
         .unwrap_or(url)
 }
@@ -951,6 +954,25 @@ pub fn feed_section_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_in_an_address_is_never_part_of_its_host() {
+        // #40: the host goes into the paper (Source lines, error notes)
+        assert_eq!(
+            host("https://alice:s3cret@feeds.example.test/private.rss"),
+            "feeds.example.test"
+        );
+        assert_eq!(
+            host("https://bob@www.news.example.test"),
+            "news.example.test"
+        );
+        assert_eq!(
+            host("https://news.example.test?u=a@b#c@d"),
+            "news.example.test"
+        );
+        assert_eq!(host("https://www.example.test:8443/a"), "example.test:8443");
+        assert_eq!(host("not a url"), "not a url");
+    }
 
     #[test]
     fn html_becomes_paragraphs() {

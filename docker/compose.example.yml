@@ -4,6 +4,8 @@
 # /config/deckle/digest.toml; edit it in the web UI (or the file) and restart.
 services:
   deckle:
+    # :latest is the newest release, so `docker compose pull` updates it. For an install that
+    # stays the same until you change it, name a release instead, e.g. :0.16.0.
     image: ghcr.io/casavargas/deckle:latest
     container_name: deckle
     restart: unless-stopped
@@ -21,7 +23,10 @@ services:
       - ./config:/config        # digest.toml, papers, state
       - ./data:/data            # Morgue, library, Inbox, export folders
     ports:
-      - "8080:8080"             # the web UI
+      # The web UI, over plain HTTP on every network interface, so other devices on your
+      # network can open it. On a machine with a public address, publish it on this machine
+      # only ("127.0.0.1:8080:8080") or put a firewall or a TLS proxy in front.
+      - "8080:8080"
       # The bookmarklet listener. Uncomment to save pages from a browser; set
       # DECKLE_BOOKMARKLET_URL to the address the browser reaches (behind a TLS proxy for
       # https pages).
@@ -39,7 +44,7 @@ services:
   # `docker compose exec deckle deckle llm pull` once). The address is already set below.
   # A GPU: add Ollama's `deploy.resources.reservations.devices` block from its image notes.
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:latest   # or a release, e.g. ollama/ollama:0.x.y, to stay on one
     container_name: ollama
     restart: unless-stopped
     profiles: ["ai"]

@@ -53,6 +53,20 @@
   Reading's word count and Inbox folder could be changed, but the change was quietly dropped
   (and Remove on a subscription changed the main paper's). These now say "Set on <main
   paper>: every paper shares it." and are changed there.
+- **A feed's login stays out of the paper.** A feed address with a user name and password in
+  it (`https://name:password@…`) printed them in the story's Source line and in the
+  "Unavailable today" note. Only the site's name is printed now.
+- **The bookmarklet listener keeps running.** One request with a `%` before an accented letter
+  stopped it, so both bookmarklets failed until the watcher restarted, and a client sending
+  very slowly held up every other save. Such a request is now read safely, and each one has 5
+  seconds in total to arrive.
+- **The calibre password stays off the command line.** `deckle calibre write` passed the
+  content server's password to `calibredb` as an argument, which other users of the computer
+  can see in the process list. It now goes through a file only you can read, removed when the
+  write ends.
+- **Docker builds start from fixed images.** The image is built from base images pinned by
+  digest, so two builds of one version match. The compose example now says that the web UI's
+  port is plain HTTP on every network interface, and how to keep it on the machine.
 
 ## 0.16.0 — a new look for Books, and cleaner Local news and puzzles
 

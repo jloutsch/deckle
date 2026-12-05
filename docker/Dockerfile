@@ -3,10 +3,13 @@
 # Deckle, headless: `deckle serve` on Linux, the web UI on 8080 and the `digest daemon` schedule
 # (docs/superpowers/specs/2026-10-29-linux-docker-design.md, "The image"). Built from the
 # repository root: docker build -f docker/Dockerfile .
+#
+# Base images are pinned by digest, so two builds of one commit start from the same images;
+# Dependabot (docker in .github/dependabot.yml) proposes the next digests weekly.
 
 # The web UI: the desktop app's frontend, built for the browser. pnpm pinned as in CI. The
 # output is plain files, so it's built once on the build machine's own architecture.
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable && corepack prepare pnpm@12.5.1 --activate
 WORKDIR /src/apps/desktop
@@ -19,7 +22,7 @@ COPY crates/deckle-digest/fonts /src/crates/deckle-digest/fonts
 RUN pnpm build:web
 
 # rust-toolchain.toml says stable; rust:1 tracks it.
-FROM rust:1-bookworm AS build
+FROM rust:1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS build
 ARG TARGETARCH
 # keyring's Secret Service backend links libdbus (unused in the container, still linked).
 RUN apt-get update \
@@ -44,7 +47,7 @@ RUN case "$TARGETARCH" in \
  && tools/fetch-pdfium.sh "$platform" \
  && cp target/pdfium/lib/libpdfium.so /out/libpdfium.so
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 # No Tauri/WebKit: the browser is the UI. Fonts are bundled in the binary; DejaVu covers anything
 # rendered outside it. tzdata so TZ names resolve; gosu to drop root after setup; tini as PID 1
 # so signals reach the daemon and its exited children are reaped.

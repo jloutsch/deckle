@@ -645,7 +645,9 @@ pub fn system_runner(exe: &Path, args: &[String]) -> Result<String, String> {
 
 /// The `--with-library` (and sign-in) arguments: the content server when one is set, else the
 /// library's folder.
-pub fn library_args(wb: &Writeback, library: &Path, password: Option<&str>) -> Vec<String> {
+/// `password_file` holds the content server's password; calibredb reads it from there
+/// (`<f:path>`), so it never shows in the process list (#67).
+pub fn library_args(wb: &Writeback, library: &Path, password_file: Option<&Path>) -> Vec<String> {
     let mut a = vec!["--with-library".to_owned()];
     match wb.server.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(url) => {
@@ -653,9 +655,9 @@ pub fn library_args(wb: &Writeback, library: &Path, password: Option<&str>) -> V
             if let Some(u) = wb.username.as_deref().filter(|u| !u.is_empty()) {
                 a.push("--username".into());
                 a.push(u.to_owned());
-                if let Some(p) = password {
+                if let Some(p) = password_file {
                     a.push("--password".into());
-                    a.push(p.to_owned());
+                    a.push(format!("<f:{}>", p.display()));
                 }
             }
         }
@@ -694,7 +696,20 @@ pub fn run(
     runner: &mut Runner<'_>,
 ) -> Report {
     let mut report = Report::default();
-    let base = library_args(wb, library, password);
+    // Private to the owner (tempfile makes it 0600) and removed when the run ends.
+    let password_file = match password.map(|p| -> std::io::Result<_> {
+        let f = tempfile::NamedTempFile::new()?;
+        std::fs::write(f.path(), p)?;
+        Ok(f)
+    }) {
+        Some(Err(e)) => {
+            report.stopped = Some(format!("the calibre password couldn't be passed: {e}"));
+            return report;
+        }
+        Some(Ok(f)) => Some(f),
+        None => None,
+    };
+    let base = library_args(wb, library, password_file.as_ref().map(|f| f.path()));
     for c in &plan.changes {
         let mut args = vec!["set_custom".to_owned()];
         args.extend(base.iter().cloned());
@@ -1196,6 +1211,62 @@ mod tests {
     }
 
     #[test]
+    fn the_content_server_password_goes_in_a_private_file_not_the_command_line() {
+        // #67: other local users can read a process's arguments
+        let tmp = tempfile::tempdir().unwrap();
+        library(tmp.path());
+        let mut log = ReadLog::default();
+        log.record(
+            "r",
+            &[rec(
+                "Dune",
+                "Frank Herbert",
+                Some("u-dune"),
+                50.0,
+                false,
+                "2026-10-30T00:00:00Z",
+            )],
+        );
+        let mut wb = mapped();
+        let p = plan(&log, tmp.path(), &wb).unwrap();
+        wb.server = Some("http://localhost:8080/#Books".into());
+        wb.username = Some("me".into());
+        let mut files = Vec::new();
+        let mut seen = |_: &Path, a: &[String]| -> Result<String, String> {
+            assert!(!a.iter().any(|x| x.contains("s3cret")), "{a:?}");
+            let i = a.iter().position(|x| x == "--password").unwrap();
+            let file = a[i + 1]
+                .strip_prefix("<f:")
+                .and_then(|f| f.strip_suffix('>'))
+                .unwrap()
+                .to_owned();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "s3cret");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+            }
+            files.push(file);
+            Ok(String::new())
+        };
+        let report = run(
+            &p,
+            &mut wb,
+            Path::new("calibredb"),
+            tmp.path(),
+            Some("s3cret"),
+            &mut seen,
+        );
+        assert_eq!(report.written, 3);
+        assert!(!files.is_empty());
+        assert!(
+            files.iter().all(|f| !Path::new(f).exists()),
+            "the file is gone after the run"
+        );
+    }
+
+    #[test]
     fn a_run_calls_set_custom_records_what_it_wrote_and_stops_when_calibre_is_open() {
         let tmp = tempfile::tempdir().unwrap();
         library(tmp.path());
@@ -1256,14 +1327,14 @@ mod tests {
         wb.server = Some("http://localhost:8080/#Books".into());
         wb.username = Some("me".into());
         assert_eq!(
-            library_args(&wb, tmp.path(), Some("pw")),
+            library_args(&wb, tmp.path(), Some(Path::new("/t/pw"))),
             [
                 "--with-library",
                 "http://localhost:8080/#Books",
                 "--username",
                 "me",
                 "--password",
-                "pw"
+                "<f:/t/pw>"
             ]
         );
         let mut open = |_: &Path, _: &[String]| -> Result<String, String> {
