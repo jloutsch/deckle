@@ -8,3 +8,5 @@ crates/deckle-digest/tests/fixtures/shelf/* -text
 crates/deckle-digest/tests/fixtures/cookbook/* -text
 fixtures/pdf/* -text
 tools/*.sh text eol=lf
+fixtures/kfxgen/** -text
+crates/deckle-kfxgen/DIVERGENCES.md text eol=lf

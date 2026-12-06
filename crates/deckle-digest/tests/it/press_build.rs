@@ -146,7 +146,8 @@ fn a_fresh_build_returns_its_notes() {
     // no copy in the job's folder.
     let owner = d
         .path()
-        .join("protected/puzzles.json")
+        .join("protected")
+        .join("puzzles.json")
         .display()
         .to_string();
     let note = notes
