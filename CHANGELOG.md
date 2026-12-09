@@ -38,6 +38,30 @@
   readers seen and the wireless readers list and shelf rules keep a copy of a damaged file and
   start again; one that can't be read at all is never replaced. See
   [how it works](docs/how-it-works.md).
+- **API keys move to the keychain.** The AI key (Settings → AI) and the cookbook's image key
+  were kept as plain text in `settings.json`, and the desktop app's window received them whole.
+  They now go in the system keychain, beside the email and calibre passwords, and the window
+  shows only "••••••••". A key already in `settings.json` moves the first time the app reads
+  its settings. In Docker, which has no keychain, they stay in `settings.json` as before.
+- **Release downloads can be checked.** Each release carries a `SHA256SUMS` for its files, and
+  the files and the container image carry signed build provenance (`gh attestation verify`,
+  docs/release.md). Running the workflow again no longer replaces a published release's files.
+
+## 0.16.1 — safer pictures, feeds and listeners
+
+- **A damaged picture can't stop a paper or the Inbox.** A PNG with a broken palette crashed
+  the picture decoder: one such photo on a page a feed links to stopped the whole Daily build,
+  a book or recipe holding one stopped `watch` on every restart, and a send from the app
+  stopped reporting progress. Small files could also make one picture take far more memory
+  than its size: a PNG's compressed colour profile or text (over 500 MB for one pixel), a
+  progressive JPEG of a few hundred bytes claiming 10,000 × 10,000 (900 MB), or a GIF whose
+  frame is larger than the size it reports. The palette is now refused like any picture that
+  doesn't read, the profile and compressed text are left out before decoding (pictures don't
+  need them), a JPEG is refused when its decode would take over 512 MiB, every GIF frame is held
+  to the pixel limit, and any other crash inside a picture decoder is an error for that picture
+  only. Comic pages get the same checks. A progressive JPEG in colour can now be up to about
+  59 megapixels (49 in CMYK), still far above any photo on the web; other JPEGs keep the
+  100-megapixel limit.
 - **Changing a book's title keeps its series and authors.** The Change title & author dialogs
   (before a send, on a Kindle, on a Kobo or PocketBook) opened with an empty series, so saving
   only a new title removed the book's series, for good on a library book. A book by two authors
@@ -67,6 +91,13 @@
 - **Docker builds start from fixed images.** The image is built from base images pinned by
   digest, so two builds of one version match. The compose example now says that the web UI's
   port is plain HTTP on every network interface, and how to keep it on the machine.
+- **Security updates in the libraries Deckle uses.** lettre, which sends email to a Kindle,
+  fixes six flaws, among them a mail server reply a man-in-the-middle could forge during
+  STARTTLS and a bare line break that could inject mail commands. SQLite (3.54) no longer can
+  return uninitialized memory from a database in WAL mode, the RSA code used for SSH keys no
+  longer leaks timing, and the bundled root certificates drop a distrusted authority. serde_json,
+  which reads Deckle's JSON, no longer can overflow the stack on deeply nested input or let an
+  unchecked raw value through. CI now fails on a dependency with a known vulnerability.
 
 ## 0.16.0 — a new look for Books, and cleaner Local news and puzzles
 

@@ -11,13 +11,21 @@
    `latest.json`, and attaches them to a **draft** release. The draft's description is the
    tag's `CHANGELOG.md` section with the install footer, from `tools/release-notes.sh` (run it
    with the tag to see what the draft will say; a tag with no changelog section fails the
-   run). `check-updater-json` fails the run if `latest.json` lacks a platform.
+   run). `check-updater-json` fails the run if `latest.json` lacks a platform. Last, once the
+   Linux tarballs are in, `checksums` attaches a `SHA256SUMS` for every file in the draft, with
+   signed build provenance.
 4. Download one installer per platform, install, send a book, look over Settings, and paste a
    web address on the Books tab (⌘V / Ctrl+V). Then publish the draft, as a
    normal release (not a pre-release). **Publishing ships the update:** every installed copy
    offers it at its next launch, so test first.
 
-Rebuild an existing tag: *Actions → release → Run workflow* with the tag name.
+Rebuild an existing tag: *Actions → release → Run workflow* with the tag name. This replaces
+the files of a draft only: once the release is published, a run fails rather than overwrite them.
+
+**Checking a download.** `sha256sum -c SHA256SUMS --ignore-missing` beside the downloaded files,
+and `gh attestation verify <file> -R CasaVargas/deckle` to see that this repository's release
+workflow built it. The image: `gh attestation verify oci://ghcr.io/casavargas/deckle:<version>
+-R CasaVargas/deckle`.
 
 **Dry run.** *Actions → release → Run workflow* on a branch, with **dry_run** ticked and no tag:
 it builds, signs and notarizes every platform exactly as a release does, checks the bundled
@@ -42,6 +50,20 @@ the bundle changes.
   `gh release upload` step found the draft and the tarballs are on it.
 - **Dry run.** *Actions → release-linux → Run workflow* with **dry_run** builds and smoke-tests
   both architectures and pushes nothing.
+
+## Who can run a build with the signing keys (owner, one time)
+
+The `bundle` jobs run in the `release` environment. Until it has rules it changes nothing, and
+anyone with write access can start a dry run on any branch with the signing keys in reach. To
+close that (Settings → Environments → `release`):
+
+1. **Required reviewers:** you. Each release and dry run then waits for your approval.
+2. **Deployment branches and tags:** `main` and tags `v*`, if dry runs from other branches
+   should stop.
+3. Move `TAURI_SIGNING_PRIVATE_KEY`, the `APPLE_*` and the `AZURE_*` secrets from the
+   repository's secrets to the environment's.
+
+The Apple secrets reach the build step only: no other step or action in the job sees them.
 
 ## Updater key (owner, one time)
 

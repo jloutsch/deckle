@@ -182,7 +182,7 @@ fn page_image(bytes: &[u8], screen: Screen) -> Result<PageImage, String> {
     let fitted = fit(bytes, screen)?;
     let bytes = fitted.as_deref().unwrap_or(bytes);
     let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
-    let img = image::load_from_memory_with_format(bytes, format).map_err(|e| e.to_string())?;
+    let img = crate::pages::decode(bytes, format)?;
     let (w, h) = (img.width(), img.height());
     // A baseline JPEG in grey or RGB goes in whole; anything else (CMYK, 16-bit) is decoded.
     if format == ImageFormat::Jpeg && matches!(img.color(), ColorType::L8 | ColorType::Rgb8) {

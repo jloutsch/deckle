@@ -20,7 +20,7 @@ use deckle_digest::cookbook::store::{
 use deckle_digest::cookbook::{Chapter, EVERYTHING_ELSE, book};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::{AppState, Settings, load_settings_from};
+use crate::commands::{AppState, Settings};
 use crate::events::Events;
 
 /// The folder the commands work on: `DECKLE_COOKBOOK_DIR`, else beside `digest.toml`.
@@ -829,7 +829,7 @@ pub fn cookbook_illustrate(
     redraw: bool,
 ) -> Result<IllustrateDto, String> {
     let key = image_key(
-        &load_settings_from(&state.settings_file)?,
+        &crate::commands::get_settings(state)?,
         illustrate::api_key(),
     );
     if ILLUSTRATING.swap(true, Ordering::SeqCst) {

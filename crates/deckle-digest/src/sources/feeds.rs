@@ -49,53 +49,10 @@ pub fn google_news_url(
     )
 }
 
-thread_local! {
-    /// Set while [`quietly`] runs on this thread: a panic here is caught and reported as an
-    /// unreadable feed, so the panic hook stays silent.
-    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// `f`, with a panic caught and not printed; the error is the panic's message.
-///
-/// The app shows the last lines of a Daily run's stderr as its log, so a parser panic Deckle
-/// catches must not print there. The global hook is replaced once, by one that stays silent on
-/// a thread inside `quietly` and passes every other panic to the hook it replaced. Swapping the
-/// hook around each call instead would race with feeds parsed on other threads at once. A hook
-/// set later by anyone else replaces this one, and caught panics then print again.
-///
-/// So that a parser bug can still be found, the message travels in the feed's "unreadable"
-/// error: the payload text alone, on one line, cut to 200 characters. The file and line, which
-/// name the dependency's path on this machine, stay out. A payload that is not text says only
-/// that the parser failed.
+/// `f`, with a panic caught and not printed ([`deckle_limits::quietly`]); the error is
+/// "the feed's parser failed: " and the panic's message.
 fn quietly<T>(f: impl FnOnce() -> T + std::panic::UnwindSafe) -> Result<T, String> {
-    static HOOK: std::sync::Once = std::sync::Once::new();
-    HOOK.call_once(|| {
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            if !QUIET.with(std::cell::Cell::get) {
-                previous(info);
-            }
-        }));
-    });
-    let was = QUIET.with(|q| q.replace(true));
-    let result = std::panic::catch_unwind(f);
-    QUIET.with(|q| q.set(was));
-    result.map_err(|payload| {
-        let message = payload
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-        let Some(message) = message else {
-            return "the feed's parser failed".to_owned();
-        };
-        // One line, and at most 200 characters: a message that quotes the feed must not fill
-        // the Daily's log.
-        let mut text = message.split_whitespace().collect::<Vec<_>>().join(" ");
-        if text.chars().count() > 200 {
-            text = text.chars().take(199).chain(['…']).collect();
-        }
-        format!("the feed's parser failed: {text}")
-    })
+    deckle_limits::quietly("the feed's parser", f)
 }
 
 /// The error for a feed whose parser panicked, `parser` from [`quietly`].

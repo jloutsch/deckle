@@ -14,6 +14,28 @@ pub struct Screen {
     pub color: bool,
 }
 
+/// `bytes` decoded as `format`. A PNG goes through [`deckle_limits::png::defused`] first, a
+/// JPEG whose decode would pass `image`'s own allocation limit is refused ([`jpeg_fits`]), and
+/// a decoder panic is an error, not a crash.
+pub(crate) fn decode(bytes: &[u8], format: ImageFormat) -> Result<DynamicImage, String> {
+    let bytes = deckle_limits::png::defused(bytes).map_err(|e| e.to_string())?;
+    if !jpeg_fits(&bytes) {
+        return Err("this page is too large to decode".to_owned());
+    }
+    deckle_limits::quietly("the page's decoder", || {
+        image::load_from_memory_with_format(&bytes, format)
+    })?
+    .map_err(|e| e.to_string())
+}
+
+/// Whether a JPEG page's decode fits `image`'s own allocation limit, the bound on a page's
+/// decode. A progressive JPEG's coefficients are not counted by that limit, so they are
+/// estimated from the header ([`deckle_limits::picture::jpeg_fits`]). Anything that is not a
+/// JPEG fits here.
+pub(crate) fn jpeg_fits(bytes: &[u8]) -> bool {
+    deckle_limits::picture::jpeg_fits(bytes)
+}
+
 /// JPEG quality for a fitted page.
 const FIT_QUALITY: u8 = 85;
 /// JPEG quality for a spread's halves, which may be fitted again later.
@@ -24,7 +46,7 @@ const SPLIT_QUALITY: u8 = 90;
 /// fits as it is; an error when it isn't an image that decodes.
 pub fn fit(bytes: &[u8], screen: Screen) -> Result<Option<Vec<u8>>, String> {
     let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
-    let img = image::load_from_memory_with_format(bytes, format).map_err(|e| e.to_string())?;
+    let img = decode(bytes, format)?;
     let too_big = img.width() > screen.width || img.height() > screen.height;
     let grey = matches!(img.color(), image::ColorType::L8 | image::ColorType::La8);
     if !too_big && (screen.color || grey) {
@@ -101,7 +123,7 @@ pub enum Half {
 /// format.
 pub fn split(bytes: &[u8], half: Half) -> Result<(Vec<u8>, ImageFormat), String> {
     let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
-    let img = image::load_from_memory_with_format(bytes, format).map_err(|e| e.to_string())?;
+    let img = decode(bytes, format)?;
     let (w, h) = (img.width(), img.height());
     let left = w / 2;
     let cut = match half {
@@ -159,6 +181,30 @@ fn ensure_jfif(jpeg: Vec<u8>) -> Vec<u8> {
     } else {
         jpeg
     }
+}
+
+/// A 1×1 palette PNG whose `PLTE` is 4 bytes, not whole RGB entries: before the PNG guards it
+/// panicked the decoder while it read the header.
+#[cfg(test)]
+pub(crate) fn damaged_palette_png() -> Vec<u8> {
+    use std::io::Write;
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        let mut crc = flate2::Crc::new();
+        crc.update(kind);
+        crc.update(data);
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&crc.sum().to_be_bytes());
+    }
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(&[0, 0]).unwrap();
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut out, b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 3, 0, 0, 0]);
+    chunk(&mut out, b"PLTE", &[7; 4]);
+    chunk(&mut out, b"IDAT", &z.finish().unwrap());
+    chunk(&mut out, b"IEND", &[]);
+    out
 }
 
 #[cfg(test)]
@@ -234,6 +280,25 @@ mod tests {
         .unwrap();
         assert_eq!(image::guess_format(&fitted).unwrap(), ImageFormat::Gif);
         assert!(fit(b"not an image", KINDLE).is_err());
+    }
+
+    #[test]
+    fn a_progressive_jpeg_too_costly_to_decode_is_an_error() {
+        let mut jpeg = image(16, 16, ImageFormat::Jpeg);
+        let sof = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
+        jpeg[sof + 1] = 0xC2;
+        jpeg[sof + 5..sof + 9].copy_from_slice(&[0x34, 0x3A, 0x34, 0x3A]);
+        assert!(!jpeg_fits(&jpeg));
+        assert!(fit(&jpeg, KINDLE).is_err());
+        assert!(split(&jpeg, Half::Left).is_err());
+        assert!(jpeg_fits(&image(16, 16, ImageFormat::Jpeg)));
+    }
+
+    #[test]
+    fn a_damaged_png_palette_is_an_error_not_a_crash() {
+        let png = damaged_palette_png();
+        assert!(fit(&png, KINDLE).is_err());
+        assert!(split(&png, Half::Left).is_err());
     }
 
     #[test]

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "data/wordwise", "apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.16.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/CasaVargas/deckle"
@@ -41,12 +41,16 @@ thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
 html5ever = "=0.39.0"
 cssparser = "=0.37.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# The JPEG decoder `image` uses, for `deckle-limits` to read a JPEG's header the way it will be
+# decoded. Keep it on the version `image` resolves to (`cargo tree -i zune-jpeg` shows one).
+zune-jpeg = { version = "0.5.5", default-features = false }
+zune-core = { version = "0.5", default-features = false }
 csv = "1"
 tempfile = "3"
 sha1 = "0.11"

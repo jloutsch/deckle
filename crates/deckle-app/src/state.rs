@@ -13,4 +13,13 @@ pub struct AppState {
     pub preload_target: Mutex<Option<String>>,
     /// `--daily` / `--kindle`: open on that tab (else `books`).
     pub start_tab: &'static str,
+    /// Where the AI and image API keys are kept (#28): the system keychain, or a stand-in in
+    /// tests. With none (Docker) they stay in the settings file.
+    pub keys: Box<dyn deckle_digest::secret::Keyring + Send + Sync>,
+}
+
+/// The system keychain, for [`AppState::keys`]; in a container it reports none, so the keys
+/// stay in the settings file there.
+pub fn system_keys() -> Box<dyn deckle_digest::secret::Keyring + Send + Sync> {
+    Box::new(deckle_digest::secret::SystemKeyring)
 }

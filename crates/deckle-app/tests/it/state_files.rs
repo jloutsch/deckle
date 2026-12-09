@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use deckle_app::commands::{AppState, Settings, get_settings, set_settings};
+use deckle_app::commands::{AppState, Settings, get_settings, get_settings_shown, set_settings};
 use deckle_core::shelves::{Diff, Shelves, ours, record_ours};
 use deckle_core::state_file::{self, Loaded};
 use deckle_digest::chrono::{Duration, Utc};
@@ -84,8 +84,10 @@ fn no_copy_kept_in_a_writable_folder_refuses_every_save() {
         preload: Default::default(),
         preload_target: Default::default(),
         start_tab: "books",
+        keys: Box::new(deckle_digest::secret::MemoryKeyring::default()),
     };
-    assert!(get_settings(&state).damaged.is_some());
+    assert!(get_settings_shown(&state).damaged.is_some());
+    assert!(get_settings(&state).is_err());
     assert!(set_settings(&state, Settings::default()).is_err());
 
     for name in [

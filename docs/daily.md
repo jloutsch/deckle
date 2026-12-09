@@ -1367,8 +1367,9 @@ paper on this computer must also be removed or corrected before setup can succee
 
 In **Daily → The paper → AI editor**, turn on cross-feed duplicate removal, short news-section
 briefs, AI-written horoscopes and interest scoring. It's off by default. The editor runs where
-**Settings → AI** says, the same choice as X-Ray and chapter recaps, with the key saved there
-(or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` in the environment running Deckle, which wins). A
+**Settings → AI** says, the same choice as X-Ray and chapter recaps, with the key saved there,
+in the system keychain (or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` in the environment running
+Deckle, which wins). A
 paper that should use a different service names it under **Advanced**, which is this table:
 
 ```toml

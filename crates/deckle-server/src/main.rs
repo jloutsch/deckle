@@ -189,6 +189,7 @@ fn ctx(roots: Vec<PathBuf>) -> Ctx {
             preload: Mutex::new(Vec::new()),
             preload_target: Mutex::new(None),
             start_tab: "books",
+            keys: deckle_app::state::system_keys(),
         },
         events: Arc::new(SseEvents),
         exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("deckle-web")),
