@@ -9,7 +9,7 @@ use deckle_kfx::ion::Value;
 use super::chunks::{Marker, Node};
 use super::inline_picture_entries;
 use super::text::ChapterData;
-use super::{Generator, place, py, st, sym};
+use super::{Generator, ion_struct, place, py, st, sym};
 
 /// `POSITIONS_PER_LOCATION` (:1591), `POSITIONS_PER_PAGE` and `MAX_PAGE_BREAK_ADJUST` (:1638).
 const POSITIONS_PER_LOCATION: i64 = 110;
@@ -218,11 +218,7 @@ pub(crate) fn build_fragment_265(entries: &[(i64, i64, i64)]) -> Fragment {
     let entries = entries
         .iter()
         .map(|&(offset, pid, at)| {
-            let Value::Struct(mut entry) =
-                st([("$184", Value::Int(offset)), ("$185", Value::Int(pid))])
-            else {
-                unreachable!()
-            };
+            let mut entry = ion_struct([("$184", Value::Int(offset)), ("$185", Value::Int(pid))]);
             if at != 0 {
                 entry.insert("$143", Value::Int(at));
             }

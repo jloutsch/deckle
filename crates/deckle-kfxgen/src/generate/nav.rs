@@ -11,7 +11,7 @@ use super::chunks::Chunk;
 use super::inline::id_maps;
 use super::pages::BookNav;
 use super::text::ChapterData;
-use super::{GenerateError, Generator, annotated, model_err, place, st, sym};
+use super::{GenerateError, Generator, annotated, ion_struct, model_err, place, st, sym};
 use crate::pyvalue::PyValue;
 
 /// A contents entry: a chapter's title, where it starts and its depth, or a place inside it.
@@ -188,12 +188,10 @@ const MAX_NAV_DEPTH: usize = 32;
 
 fn nav_unit(entries: &[NavEntry], children: &[Vec<usize>], i: usize) -> Value {
     let entry = &entries[i];
-    let Value::Struct(mut fields) = st([
+    let mut fields = ion_struct([
         ("$241", st([("$244", Value::string(&entry.title))])),
         ("$246", place(entry.position, entry.offset)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if !children[i].is_empty() {
         let kids = children[i]
             .iter()

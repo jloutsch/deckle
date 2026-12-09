@@ -7,7 +7,7 @@ use std::sync::Arc;
 use deckle_kfx::fragment::Fragment;
 use deckle_kfx::ion::Value;
 
-use super::{GenerateError, Generator, model_err, st, sym};
+use super::{GenerateError, Generator, ion_struct, model_err, sym};
 use crate::pyvalue::PyValue;
 
 /// `font_table.BOLD_WEIGHT_THRESHOLD`: a face this heavy is bold.
@@ -143,12 +143,10 @@ impl FontTable {
             // strings; weight and style written only when not the default.
             g.local(&face.emitted_family);
             g.local(&face.location);
-            let Value::Struct(mut value) = st([
+            let mut value = ion_struct([
                 ("$11", Value::string(&face.emitted_family)),
                 ("$165", Value::string(&face.location)),
-            ]) else {
-                unreachable!()
-            };
+            ]);
             if face.bold() {
                 value.insert("$13", sym("$361"));
             }

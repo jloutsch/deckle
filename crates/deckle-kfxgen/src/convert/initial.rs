@@ -24,7 +24,7 @@ use crate::generate::py;
 use crate::pyvalue::PyValue;
 
 /// Characters of category P (punctuation) or Z (separators), from the start.
-static PUNCTUATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{P}\p{Z}]*").unwrap());
+static PUNCTUATION: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"^[\p{P}\p{Z}]*"));
 
 /// `_first_letter_length(text)`: the punctuation before the first letter and the letter, in
 /// code points; 0 when the text opens on no letter or digit.

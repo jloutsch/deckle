@@ -17,3 +17,10 @@ pub mod pyvalue;
 mod run;
 
 pub use run::{Failure, Native, Refusal, epub_to_kfx};
+
+/// A regex from a pattern written in this crate's source.
+fn fixed_regex(pattern: &str) -> regex::Regex {
+    // INFALLIBLE: every pattern given here is fixed in the source (some built with `format!`
+    // from constants), and each is compiled by a test: `cargo llvm-cov` reaches all of them.
+    regex::Regex::new(pattern).expect("a fixed pattern")
+}

@@ -13,7 +13,7 @@ use super::styles::{Clear, StyleArgs, Styles, g6, write_clear};
 use super::table_chunks::CellInfo;
 use super::tables::{Border, ColumnWidths, Pad, Padding};
 use super::typography::Typography;
-use super::{Generator, measure, py, st, sym};
+use super::{Generator, ion_struct, measure, py, st, sym};
 
 /// The arguments of `build_table_style_157` the ported paths set.
 #[derive(Debug, Clone, PartialEq)]
@@ -186,6 +186,7 @@ pub(crate) fn apply_border(value: &mut Struct, border: Option<&Border>, is_table
     if sides.len() == 4 && sides.iter().all(|(_, spec)| spec == first) {
         let (kind, width, colour) = first;
         value.insert("$93", g6(*width, "$318"));
+        // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
         value.insert("$88", sym(border_style_symbol(kind).unwrap()));
         match colour_of(colour) {
             Some(c) => value.insert("$83", Value::Int(c)),
@@ -199,6 +200,7 @@ pub(crate) fn apply_border(value: &mut Struct, border: Option<&Border>, is_table
     for (side, (kind, width, colour)) in sides {
         let [w, s, c] = side_keys(side);
         value.insert(w, g6(*width, "$318"));
+        // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
         value.insert(s, sym(border_style_symbol(kind).unwrap()));
         if let Some(colour) = colour_of(colour) {
             value.insert(c, Value::Int(colour));
@@ -241,9 +243,7 @@ pub(crate) fn column_widths_152(widths: Option<&ColumnWidths>) -> Option<Value> 
         out.push(match w {
             None => Value::Struct(Struct::new()),
             Some(w) => {
-                let Value::Struct(mut entry) = st([("$56", pct(w))]) else {
-                    unreachable!()
-                };
+                let mut entry = ion_struct([("$56", pct(w))]);
                 if n > 1 {
                     entry.insert("$118", Value::Int(n as i64));
                 }
@@ -292,15 +292,13 @@ pub(crate) fn padding_values(
 /// `build_table_style_157` (:3808).
 pub(crate) fn build_table_style_157(g: &mut Generator, name: &str, s: &TableStyle) -> Value {
     g.local(name);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         ("$16", measure(py::decimal("1"), "$505")),
         ("$65", measure(py::decimal("100"), "$314")),
         ("$42", measure(py::decimal("1"), "$310")),
         ("$173", sym(name)),
         ("$83", Value::Int(4286611584)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     apply_border(&mut v, s.border.as_ref(), true);
     write_clear(&mut v, s.clear);
     if s.horizontal {
@@ -323,9 +321,7 @@ pub(crate) fn build_table_style_157(g: &mut Generator, name: &str, s: &TableStyl
 /// `build_part_style_157` (:4007).
 pub(crate) fn build_part_style_157(g: &mut Generator, name: &str, s: &PartStyle) -> Value {
     g.local(name);
-    let Value::Struct(mut v) = st([("$173", sym(name))]) else {
-        unreachable!()
-    };
+    let mut v = ion_struct([("$173", sym(name))]);
     apply_border(&mut v, s.border.as_ref(), false);
     Value::Struct(v)
 }
@@ -337,15 +333,13 @@ pub(crate) fn build_cell_style_157(g: &mut Generator, name: &str, s: &CellStyle)
     let pct = |v: &str| measure(py::decimal(v), "$314");
     // 1px (0.45pt) at the sides, as a share of the page (#754, 0bc705d :4057).
     let side = py::format_g(py::round(0.45 / page_pt() * 100.0, 3), 6);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         ("$52", lh("0.03125")),
         ("$53", pct(&side)),
         ("$54", lh("0.03125")),
         ("$55", pct(&side)),
         ("$173", sym(name)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if let Some(valign) = cell_valign_symbol(&s.valign) {
         // First, where it has always been written.
         v.0.insert(0, ("$633".into(), sym(valign)));
@@ -379,6 +373,7 @@ pub(crate) fn build_cell_style_157(g: &mut Generator, name: &str, s: &CellStyle)
             v.remove(key);
         }
         let values = padding_values(padding, s.table_width)
+            // INFALLIBLE: `tables::read_table_block` checked this value when the table was read.
             .expect("checked when the table was read (tables::read_table_block)");
         for (key, value) in values {
             v.insert(key, value);

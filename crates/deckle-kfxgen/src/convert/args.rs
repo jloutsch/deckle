@@ -93,8 +93,7 @@ pub fn book_args(book: &Book, opf: &CalibreOpf, opts: &ConvertOptions) -> Vec<(S
 }
 
 /// `_FULL_DATE_RE`; `\d` is any decimal digit, as in Python.
-static FULL_DATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}").expect("a valid pattern"));
+static FULL_DATE: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"^\d{4}-\d{2}-\d{2}"));
 
 /// `extract_metadata`'s `issue_date` from the first date text of Calibre's OPF: its first ten
 /// characters when, stripped, it starts as a full date, else None (a year alone is not one).
@@ -174,8 +173,9 @@ fn book_writing_mode(language: &str, rtl: bool) -> &'static str {
 /// the start or a space, comma or semicolon, then `=` and a digit. `\s` is Python's: Unicode
 /// white space and U+001C to U+001F.
 static PIXEL_VIEWPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[\s\x1C-\x1F,;])[wW][iIİı][dD][tT][hH][\s\x1C-\x1F]*=[\s\x1C-\x1F]*\d")
-        .expect("a valid pattern")
+    crate::fixed_regex(
+        r"(?:^|[\s\x1C-\x1F,;])[wW][iIİı][dD][tT][hH][\s\x1C-\x1F]*=[\s\x1C-\x1F]*\d",
+    )
 });
 
 /// `_fixed_layout`: whether most of the spine's pages carry a `<meta name="viewport">` sized
@@ -298,27 +298,26 @@ fn book_landmarks(
 /// inside them left out; else all of it.
 static PAGE_LABEL_WRAP: LazyLock<Regex> = LazyLock::new(|| {
     let s = r"[\s\x1C-\x1F]*";
-    Regex::new(&format!(
+    crate::fixed_regex(&format!(
         r"(?s)^(?:\[{s}(.*?){s}\]|\{{{s}(.*?){s}\}}|\({s}(.*?){s}\)|(.*))$"
     ))
-    .expect("a valid pattern")
 });
 
 /// `_PAGE_LABEL_PREFIX_RE` (`re.I`): "page", "pg" or "p", a dot, spaces.
-static PAGE_LABEL_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:[pP][aA][gG][eE]|[pP][gG]|[pP])\.?[\s\x1C-\x1F]*").expect("a valid pattern")
-});
+static PAGE_LABEL_PREFIX: LazyLock<Regex> =
+    LazyLock::new(|| crate::fixed_regex(r"^(?:[pP][aA][gG][eE]|[pP][gG]|[pP])\.?[\s\x1C-\x1F]*"));
 
 /// `_PAGE_LABEL_RE` (`re.I`), matched whole: decimal digits, or the letters of a roman
 /// numeral (`i` also `İ` or `ı`, as Python folds it).
 static PAGE_LABEL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:\d+|[ivxlcdmIVXLCDMİı]+)$").expect("a valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"^(?:\d+|[ivxlcdmIVXLCDMİı]+)$"));
 
 /// `_page_label`: a page label stripped, out of its brackets, without "Page", "Pg" or "p.".
 fn page_label(text: &str) -> String {
     let text = py::strip(text);
     let caps = PAGE_LABEL_WRAP
         .captures(text)
+        // INFALLIBLE: the pattern's last branch, `(.*)` under `(?s)`, matches any text.
         .expect("the last branch matches anything");
     let inner = (1..=4).find_map(|i| caps.get(i)).map_or("", |m| m.as_str());
     let inner = py::strip(inner);

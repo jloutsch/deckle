@@ -16,7 +16,7 @@ use super::writing::{
     Bidi, direction_layers, read_bidi_flag, read_ruby_flag, read_tcy_flag, read_turn_flag,
     without_entries,
 };
-use super::{GenerateError, Generator, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, model_err, py, st, sym};
 use crate::pyvalue::{PyValue, truthy};
 
 use GenerateError::Unsupported;
@@ -576,9 +576,7 @@ pub(crate) fn trim(spans: &mut Vec<Span>, anchors: &mut Anchors, cut: i64, rest:
 /// `build_fragment_266` (:4155).
 fn build_fragment_266(g: &mut Generator, name: &str, position: i64, offset: i64) -> Fragment {
     g.local(name);
-    let Value::Struct(mut target) = st([("$155", Value::Int(position))]) else {
-        unreachable!()
-    };
+    let mut target = ion_struct([("$155", Value::Int(position))]);
     if offset != 0 {
         target.insert("$143", Value::Int(offset));
     }
@@ -1061,12 +1059,10 @@ pub(crate) fn write_runs(
         if run.style.is_none() && run.anchor.is_none() && run.ruby.is_none() {
             continue;
         }
-        let Value::Struct(mut span) = st([
+        let mut span = ion_struct([
             ("$143", Value::Int(run.start)),
             ("$144", Value::Int(run.len)),
-        ]) else {
-            unreachable!()
-        };
+        ]);
         if let Some(anchor) = &run.anchor {
             g.local(anchor);
             if run.popup {

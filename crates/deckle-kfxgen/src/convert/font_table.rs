@@ -163,8 +163,7 @@ fn normalize_family(name: Option<&str>) -> String {
 
 /// `_URL_RE`, with Python's `\s`.
 static URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"url\([\s\x1C-\x1F]*['"]?([^'")]+)['"]?[\s\x1C-\x1F]*\)"#)
-        .expect("a valid pattern")
+    crate::fixed_regex(r#"url\([\s\x1C-\x1F]*['"]?([^'")]+)['"]?[\s\x1C-\x1F]*\)"#)
 });
 
 /// `extract_src_urls`: the `url()`s of a `src`, else the value itself.
@@ -183,8 +182,7 @@ fn src_urls(src: Option<&str>) -> Vec<String> {
     }
 }
 
-static NOT_SLUG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new("[^a-z0-9]+").expect("a valid pattern"));
+static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex("[^a-z0-9]+"));
 
 /// `_slug`: the family's name in `[a-z0-9-]`, with 8 hex digits of its sha1 when it is not
 /// ASCII.
@@ -461,7 +459,7 @@ impl<'a> Fonts<'a> {
             if pos + WOFF_ENTRY_LEN > data.len() {
                 return Ok(None);
             }
-            let tag: [u8; 4] = data[pos..pos + 4].try_into().expect("4 bytes");
+            let tag = [data[pos], data[pos + 1], data[pos + 2], data[pos + 3]];
             let (offset, length, orig) = (
                 be32(data, pos + 4) as usize,
                 be32(data, pos + 8) as usize,
@@ -541,7 +539,7 @@ fn be16(data: &[u8], at: usize) -> u16 {
 }
 
 fn be32(data: &[u8], at: usize) -> u32 {
-    u32::from_be_bytes(data[at..at + 4].try_into().expect("4 bytes"))
+    u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
 }
 
 /// A zlib stream inflated no further than just past `orig` bytes, and whether it reached its

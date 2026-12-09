@@ -22,20 +22,20 @@ use super::inline::{Anchors, Flag, Span};
 use super::page_scale::{column_px, em_percent, page_pt};
 use super::styles::{Clear, too_many_styles, write_clear};
 use super::table_styles::align_symbol;
-use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
 
 use GenerateError::Unsupported;
 
 /// `_img_tokens.IMG_TOKEN_RE`: a picture in the text, `(href, alt, size, float, extra)`.
 const TOKEN: &str = r"\x00IMG\x01([^\x01]*)\x01([^\x00\x01]*)(?:\x01([^\x00\x01]*))?(?:\x01([^\x00\x01]*))?(?:\x01([^\x00]*))?\x00";
-pub(crate) static IMG_TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(TOKEN).unwrap());
+pub(crate) static IMG_TOKEN: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(TOKEN));
 /// `IMG_TOKEN_RE.fullmatch`.
 pub(crate) static WHOLE_TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"\A(?:{TOKEN})\z")).unwrap());
+    LazyLock::new(|| crate::fixed_regex(&format!(r"\A(?:{TOKEN})\z")));
 /// `_SIZE_HINT_RE` (:59), its `$` also before a final line break, as Python's is.
 pub(crate) static SIZE_HINT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A([wh])=(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z").unwrap());
+    LazyLock::new(|| crate::fixed_regex(r"\A([wh])=(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z"));
 
 pub(crate) const COVER_RESOURCE: &str = "cover_img";
 const COVER_LOCATION: &str = "resource/cover_img";
@@ -220,9 +220,15 @@ fn detect_image_dimensions(data: &[u8]) -> Option<(i64, i64)> {
             i += 2 + length;
         }
     } else if data.starts_with(b"\x89PNG") && data.len() > 24 {
-        let int =
-            |r: std::ops::Range<usize>| i64::from(u32::from_be_bytes(data[r].try_into().unwrap()));
-        return Some((int(16..20), int(20..24)));
+        let int = |at: usize| {
+            i64::from(u32::from_be_bytes([
+                data[at],
+                data[at + 1],
+                data[at + 2],
+                data[at + 3],
+            ]))
+        };
+        return Some((int(16), int(20)));
     }
     None
 }
@@ -237,13 +243,11 @@ fn build_fragment_164(
 ) -> Fragment {
     g.local(resource);
     g.local(location);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         ("$175", sym(resource)),
         ("$161", sym(if jpeg { "$285" } else { "$284" })),
         ("$165", Value::string(location)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if let Some((w, h)) = size.filter(|&(w, h)| w != 0 && h != 0) {
         v.insert("$422", Value::Int(w));
         v.insert("$423", Value::Int(h));
@@ -516,7 +520,7 @@ pub(crate) fn picture_of(m: &regex::Captures, images: &Images) -> Option<Picture
 /// (an ASCII pattern, finite numbers only) gives no other answer here.
 fn parse_css_length(value: &str) -> Option<Length> {
     static CSS_LENGTH: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A([+-]?[0-9]*\.?[0-9]+)((?i:em|rem|%|pt|px|mm|in|cm|ex))\z").unwrap()
+        crate::fixed_regex(r"\A([+-]?[0-9]*\.?[0-9]+)((?i:em|rem|%|pt|px|mm|in|cm|ex))\z")
     });
     let m = CSS_LENGTH.captures(value.trim_matches(py::is_space))?;
     let number: f64 = m[1].parse().ok()?;
@@ -755,6 +759,7 @@ fn drop_leading_cover(blocks: &mut Vec<Block>, images: &Images) -> Option<Option
                 .map(|k| k.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n\n");
+            // INFALLIBLE: this block was matched as a box above.
             block.boxed.as_mut().unwrap().blocks = kids;
             return Some(None);
         }
@@ -788,6 +793,7 @@ fn parse_size_hint(hint: &str) -> Result<Option<(char, f64)>, GenerateError> {
         return Err(Unsupported("a picture size in other than ASCII digits"));
     }
     let axis = if &m[1] == "w" { 'w' } else { 'h' };
+    // INFALLIBLE: ASCII digits with an optional fraction (checked above), which f64 parses.
     let number: f64 = m[2].parse().unwrap();
     let pct = match m.get(3).map_or("px", |u| u.as_str()) {
         "%" => number,
@@ -832,7 +838,7 @@ type PlainKey = (SizeKey, bool, Option<String>, bool);
 
 /// `_LENGTH_RE` (a1ba662): a length, as `_img_size_hint` and `_img_inline_extras` pass it.
 static LENGTH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z").unwrap());
+    LazyLock::new(|| crate::fixed_regex(r"\A(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z"));
 
 /// `_up` (a1ba662): a picture's percentage, at most 100, to three places rounded half up, as
 /// Previewer rounds it (7.813, where `round` gives 7.812; QA's Q761 E32):
@@ -855,6 +861,7 @@ pub(crate) fn up(pct: f64) -> Result<f64, GenerateError> {
     if digits.trim_start_matches('0').len() > 28 {
         return Err(cannot());
     }
+    // INFALLIBLE: at most 28 ASCII digits this function formatted, within i128.
     let mut milli: i128 = digits.parse().unwrap();
     if frac.as_bytes()[3] >= b'5' {
         milli += 1;
@@ -863,6 +870,7 @@ pub(crate) fn up(pct: f64) -> Result<f64, GenerateError> {
     let sign = if x.is_sign_negative() { "-" } else { "" };
     Ok(format!("{sign}{}.{:03}", milli / 1000, milli % 1000)
         .parse()
+        // INFALLIBLE: the text is digits, a dot and three digits this function formatted, which f64 parses.
         .unwrap())
 }
 
@@ -904,6 +912,7 @@ fn upright_lengths(p: &Picture) -> Result<[Option<(f64, String)>; 2], GenerateEr
         if !m[1].is_ascii() {
             return Err(Unsupported("a picture size in other than ASCII digits"));
         }
+        // INFALLIBLE: ASCII digits with an optional fraction (checked above), which f64 parses.
         let number: f64 = m[1].parse().unwrap();
         if number > 0.0 {
             *slot = Some((number, m.get(2).map_or("px", |u| u.as_str()).to_owned()));
@@ -969,6 +978,7 @@ impl ImageStyles {
         plains.sort_by(|a, b| {
             (a.0.0, a.0.1, a.1, a.2.as_deref().unwrap_or(""), a.3)
                 .partial_cmp(&(b.0.0, b.0.1, b.1, b.2.as_deref().unwrap_or(""), b.3))
+                // INFALLIBLE: sizes are rounded and capped at 100, and places pass `up`, which refuses non-finite numbers: no NaN.
                 .unwrap()
         });
         plains.dedup();
@@ -977,6 +987,7 @@ impl ImageStyles {
             v.sort_by(|a, b| {
                 (a.0, place_order(&a.1))
                     .partial_cmp(&(b.0, place_order(&b.1)))
+                    // INFALLIBLE: sizes are rounded and capped at 100, and places pass `up`, which refuses non-finite numbers: no NaN.
                     .unwrap()
             });
             v.dedup();
@@ -991,6 +1002,7 @@ impl ImageStyles {
                 place_order(&k.3),
             )
         };
+        // INFALLIBLE: sizes are rounded and capped at 100, and places pass `up`, which refuses non-finite numbers: no NaN.
         floats.sort_by(|a, b| order(a).partial_cmp(&order(b)).unwrap());
         floats.dedup();
         // Each is a style of the book's (`Styles::within` counts them with the others): too
@@ -1192,7 +1204,7 @@ fn build_fragment_157_image(
     clear: Clear,
 ) -> Fragment {
     g.local(name);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         (
             if axis == 'h' { "$57" } else { "$56" },
             measure(py::decimal_of_float(pct), "$314"),
@@ -1206,9 +1218,7 @@ fn build_fragment_157_image(
         ("$42", measure(py::decimal("1"), "$310")),
         ("$580", sym("$320")),
         ("$173", sym(name)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if let Some(side) = float_side {
         // Floated: not centred, the text after it wraps beside it (#243).
         v.remove("$580");
@@ -1242,15 +1252,13 @@ fn build_plain_image_style_157(
     ((axis, pct), sized, box_align, em_high): &PlainKey,
 ) -> Fragment {
     g.local(name);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         (
             if *axis == 'h' { "$57" } else { "$56" },
             measure(py::decimal_of_float(*pct), "$314"),
         ),
         ("$173", sym(name)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if *sized {
         v.insert("$546", sym("$377"));
     }
@@ -1366,10 +1374,12 @@ pub(crate) fn entity_dependencies(fragments: &FragmentList) -> Vec<Value> {
             let found: Vec<Value> = order
                 .iter()
                 .filter(|&&j| seen[j] && frags[j].ftype.as_str() == dependant)
+                // INFALLIBLE: `$260`, `$164` and `$417` fragments are only made with an id.
                 .map(|&j| sym(frags[j].fid.as_ref().unwrap().as_str()))
                 .collect();
             if !found.is_empty() {
                 out.push(st([
+                    // INFALLIBLE: `$260`, `$164` and `$417` fragments are only made with an id.
                     ("$155", sym(frags[i].fid.as_ref().unwrap().as_str())),
                     ("$254", Value::List(found)),
                 ]));
@@ -1428,15 +1438,13 @@ pub(crate) fn picture_entry(
     style: &str,
 ) -> deckle_kfx::ion::Struct {
     g.local(&p.resource);
-    let Value::Struct(mut entry) = st([
+    let mut entry = ion_struct([
         ("$155", Value::Int(position)),
         ("$157", sym(style)),
         ("$159", sym("$271")),
         ("$584", Value::string(&p.alt)),
         ("$175", sym(&p.resource)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if p.inline {
         entry.insert("$601", sym("$283"));
     }

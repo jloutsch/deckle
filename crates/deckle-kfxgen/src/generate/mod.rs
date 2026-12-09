@@ -138,11 +138,16 @@ impl Generator {
 
 /// An Ion struct, its fields in order: kfxgen's `IonStruct(k1, v1, k2, v2, ...)`.
 fn st<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Struct(ion_struct(fields))
+}
+
+/// [`st`]'s struct itself, for a caller that adds fields to it.
+fn ion_struct<const N: usize>(fields: [(&str, Value); N]) -> Struct {
     let mut s = Struct::new();
     for (key, value) in fields {
         s.insert(key, value);
     }
-    Value::Struct(s)
+    s
 }
 
 fn sym(name: &str) -> Value {

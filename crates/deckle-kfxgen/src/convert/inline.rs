@@ -855,6 +855,7 @@ impl<'a, 's> Walk<'a, 's> {
                 }
             }
             let Some(&mut (m, ref mut left)) = open.last_mut() else {
+                // INFALLIBLE: the loop returns its answer when `open` is empty.
                 unreachable!("an open element or an answer");
             };
             if *left == 0 {
@@ -974,6 +975,7 @@ impl<'a, 's> Walk<'a, 's> {
         let mut node = elem;
         let mut reached = loop {
             let Some(parent) = dom.parent(node) else {
+                // INFALLIBLE: `elem` was found inside this link, so walking up reaches it before the root.
                 unreachable!("the link is above `elem`");
             };
             steps.push((parent, node));
@@ -1090,6 +1092,7 @@ impl<'a, 's> Walk<'a, 's> {
         match &self.quotes {
             Some(Ok(m)) => Ok(m.get(&q).cloned().unwrap_or_default()),
             Some(Err(r)) => Err(ItemError::Raised(r.clone())),
+            // INFALLIBLE: `self.quotes` is set just above when it was None.
             None => unreachable!("worked out above"),
         }
     }
@@ -1347,6 +1350,7 @@ impl<'a, 's> Walk<'a, 's> {
                 }
                 After::Worded(child) => {
                     let Kind::Tcy { worded, .. } = &mut job.kind else {
+                        // INFALLIBLE: `After::Worded` is queued only by a tate-chu-yoko job.
                         unreachable!("only a tate-chu-yoko reads its children's words");
                     };
                     for s in bufs[job.inner].drain(..) {
@@ -1372,6 +1376,7 @@ impl<'a, 's> Walk<'a, 's> {
                 dom.tag(child)
             };
             match &job.kind {
+                // INFALLIBLE: a switch job returns before its children are walked.
                 Kind::Switch(_) => unreachable!("answered above"),
                 Kind::Ruby if clocal == "rt" => {
                     self.ruby_reading(job, child, bufs)?;

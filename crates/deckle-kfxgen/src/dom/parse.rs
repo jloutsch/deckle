@@ -248,14 +248,18 @@ const ENCODING_PATS: [&str; 3] = [
 static ENCODING_PATS_BYTES: LazyLock<Vec<BytesRegex>> = LazyLock::new(|| {
     ENCODING_PATS
         .iter()
-        .map(|p| BytesRegex::new(&format!("(?i-u){p}")).expect("valid pattern"))
+        .map(|p| {
+            // INFALLIBLE: the same fixed patterns `fixed_regex` takes, as bytes; compiled by
+            // the tests that parse a document.
+            BytesRegex::new(&format!("(?i-u){p}")).expect("a fixed pattern")
+        })
         .collect()
 });
 
 static ENCODING_PATS_STR: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ENCODING_PATS
         .iter()
-        .map(|p| Regex::new(&format!("(?i){p}")).expect("valid pattern"))
+        .map(|p| crate::fixed_regex(&format!("(?i){p}")))
         .collect()
 });
 
@@ -280,11 +284,11 @@ fn strip_encoding_declarations(raw: &str) -> String {
 // ---------------------------------------------------------------------------------------
 
 static HTML4_DOCTYPE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<!DOCTYPE\s+[^>]+HTML\s+4.0[^.]+>").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"<!DOCTYPE\s+[^>]+HTML\s+4.0[^.]+>"));
 static USER_ENTITY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<!ENTITY\s+(\S+)\s+([^>]+)").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"<!ENTITY\s+(\S+)\s+([^>]+)"));
 static HTML5_DOCTYPE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)<!DOCTYPE\s+html\s*>").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"(?i)<!DOCTYPE\s+html\s*>"));
 
 /// `parse_html`: the entities the DOCTYPE before `<html` defines, replaced in `data`.
 /// [`Error::EntityText`] when the text they produce would pass
@@ -337,12 +341,11 @@ const LIGATURES: [(char, &str); 7] = [
 ];
 
 static HEAD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<head[^>]*>(.*?)</head>").expect("valid pattern"));
-static SPAN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<span.*?</span>").expect("valid pattern"));
-static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(\S+?);").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"(?is)<head[^>]*>(.*?)</head>"));
+static SPAN: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"(?is)<span.*?</span>"));
+static ENTITY: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"&(\S+?);"));
 static MS_IF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)</{0,1}!\[(end){0,1}if\]{0,1}>").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"(?i)</{0,1}!\[(end){0,1}if\]{0,1}>"));
 
 /// Python's `str.isspace`, which `\s` follows in a `str` pattern.
 pub(crate) fn py_space(c: char) -> bool {
@@ -511,7 +514,7 @@ fn add_entity(entity: &[u8], out: &mut Vec<u8>, keep_xml: bool) {
 }
 
 static MS_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"xmlns:(\S+?)=".*?microsoft.*?""#).expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r#"xmlns:(\S+?)=".*?microsoft.*?""#));
 
 /// `parse_utils.py` `clean_word_doc`: empty elements in a Microsoft namespace removed. Calibre's
 /// patterns match the same prefix and name at both ends with back references; the `regex`

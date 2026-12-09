@@ -708,7 +708,7 @@ fn opf2_field(meta: &[Node], name: &str) -> Option<String> {
 /// `ebooks/metadata/__init__.py` `string_to_authors`, with the default `authors_split_regex`.
 fn string_to_authors(raw: &str) -> Vec<String> {
     static SPLIT: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i),?\s+(and|with)\s+").unwrap());
+        std::sync::LazyLock::new(|| crate::fixed_regex(r"(?i),?\s+(and|with)\s+"));
     let raw = raw.replace("&&", "\u{ffff}");
     let raw = SPLIT.replace_all(&raw, "&");
     raw.split('&')
@@ -795,6 +795,7 @@ pub(crate) struct Date(NaiveDateTime);
 impl Date {
     /// `utils/date.py` `is_date_undefined`: before 101-01-02 (`UNDEFINED_DATE` is 101-01-01).
     fn is_undefined(&self) -> bool {
+        // INFALLIBLE: 101-01-02 is a valid date.
         self.0.date() < NaiveDate::from_ymd_opt(101, 1, 2).expect("a valid date")
     }
 

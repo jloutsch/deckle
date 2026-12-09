@@ -122,6 +122,7 @@ pub fn convert_into(
     warn_all(warnings, pictures.warnings);
     let title = match book_level.iter().find(|(k, _)| k == "title") {
         Some((_, PyValue::Str(t))) => t.clone(),
+        // INFALLIBLE: `book_args` always gives `title` as a string.
         _ => unreachable!("book_args gives a title"),
     };
     let cover_href = pictures.cover_href.as_deref();
@@ -143,6 +144,7 @@ pub fn convert_into(
     let mut arg = |key: &str| {
         let at = book_level.iter().position(|(k, _)| k == key);
         at.map(|i| book_level.swap_remove(i).1)
+            // INFALLIBLE: `book_args` gives every key asked for here.
             .unwrap_or_else(|| unreachable!("book_args gives {key}"))
     };
     // `generate_full_book`'s parameters in its order, as the model holds them.

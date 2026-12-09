@@ -79,6 +79,7 @@ fn size_in_box(
         "pt" => 4.0 / 3.0,
         _ => 1.0,
     };
+    // INFALLIBLE: ASCII digits with an optional fraction (checked above), which f64 parses.
     let px = m[2].parse::<f64>().unwrap() * per_unit;
     let pct = match nonzero(width_px) {
         Some(box_px) => px / box_px * 100.0,
@@ -90,7 +91,7 @@ fn size_in_box(
 /// A token's float side, and no link covering it: the Voyage drops a floated picture's link
 /// (#378), so a linked one stays in the words.
 fn floats(text: &str, m: &Captures, spans: &[Span]) -> bool {
-    let whole = m.get(0).unwrap();
+    let whole = m.get_match();
     m.get(4).is_some_and(|f| !f.as_str().is_empty())
         && picture_link(spans, py::len(&text[..whole.start()]) as i64).is_none()
 }
@@ -119,7 +120,7 @@ pub(crate) fn emit_floated_paragraph(
     let text = &block.text;
     let mut lead = 0;
     for m in IMG_TOKEN.captures_iter(text) {
-        let whole = m.get(0).unwrap();
+        let whole = m.get_match();
         if !floats(text, &m, &block.spans)
             || !text[lead..whole.start()]
                 .trim_matches(ASCII_SPACE)

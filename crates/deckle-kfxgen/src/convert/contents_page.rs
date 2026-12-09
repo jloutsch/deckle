@@ -654,6 +654,7 @@ fn rebuild_contents_page(chapters: &mut [Chapter], c: usize) -> Result<(), Error
                 line
             }
             Event::Heading(line) => line,
+            // INFALLIBLE: the loop above sends links to `next`; only headings are in `placed`.
             Event::Link(_) => unreachable!("links are not placed"),
         };
         before[place].push(line);

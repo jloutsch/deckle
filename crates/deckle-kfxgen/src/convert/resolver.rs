@@ -233,7 +233,7 @@ const FONT_KEYWORD_PX: [(&str, f64); 8] = [
 /// `_FONT_SIZE_RE`. Its `$` would also match before a final newline; every value it is
 /// given has been stripped.
 static FONT_SIZE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([0-9]*\.?[0-9]+)(em|rem|ex|ch|%|[a-z]+)$").unwrap());
+    LazyLock::new(|| crate::fixed_regex(r"^([0-9]*\.?[0-9]+)(em|rem|ex|ch|%|[a-z]+)$"));
 
 /// The tags whose own fill kfxgen draws (`_BOX_TAGS | _CELL_TAGS`).
 const FILL_TAGS: [&str; 9] = [

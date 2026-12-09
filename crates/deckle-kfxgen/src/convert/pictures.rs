@@ -307,10 +307,9 @@ pub(crate) fn img_float(
 
 /// `_CSS_URL_RE`: `url\(\s*['"]?([^'")]+)`, `\s` being Python's white space.
 static CSS_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    crate::fixed_regex(
         r#"url\([\t\n\x0B\x0C\r\x1C-\x1F \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]*['"]?([^'")]+)"#,
     )
-    .unwrap()
 });
 
 /// `_css_background_image(elem, css)`: the href of a picture an element with nothing else in

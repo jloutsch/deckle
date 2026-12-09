@@ -222,7 +222,7 @@ fn inline_pictures(
     let mut cuts: Vec<(i64, i64, i64)> = Vec::new();
     let (mut last, mut last_chars) = (0, 0);
     for m in &tokens {
-        let whole = m.get(0).unwrap();
+        let whole = m.get_match();
         text.push_str(&para[last..whole.start()]);
         let start = last_chars + py::len(&para[last..whole.start()]) as i64;
         let side = group(m, 4);
@@ -314,7 +314,7 @@ fn emit_text_chunks(para: &str, trailing: &str, images: &Images) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut last = 0;
     for m in IMG_TOKEN.captures_iter(para) {
-        let whole = m.get(0).unwrap();
+        let whole = m.get_match();
         if let Some(seg) = words(&para[last..whole.start()]) {
             out.push(Piece::Text(seg));
         }

@@ -108,13 +108,13 @@ const CUSTOM_GUIDE_TYPE_PREFIX: &str = "other.calibre-epub-type-";
 
 /// `base.py` `_css_url_re` and `_css_import_re`.
 static CSS_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)url\s*\(['"]?(.*?)['"]?\)"#).unwrap());
-static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"@import "(.*?)""#).unwrap());
+    LazyLock::new(|| crate::fixed_regex(r#"(?i)url\s*\(['"]?(.*?)['"]?\)"#));
+static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r#"@import "(.*?)""#));
 /// An `@import` in a stylesheet, quoted or as `url()`.
 static SHEET_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)@import\s+(?:url\(\s*['"]?([^'")]*)['"]?\s*\)|['"]([^'"]*)['"])"#).unwrap()
+    crate::fixed_regex(r#"(?i)@import\s+(?:url\(\s*['"]?([^'")]*)['"]?\s*\)|['"]([^'"]*)['"])"#)
 });
-static CSS_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").unwrap());
+static CSS_COMMENT: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"(?s)/\*.*?\*/"));
 
 /// `_manifest_from_opf`: the media type Calibre's manifest gives an OPF item of `href` whose
 /// `media-type` is `written`: guessed from the extension when empty or `text/xml`, lower-cased.
@@ -1144,6 +1144,8 @@ struct State {
 
 impl State {
     fn item(&self, i: usize) -> &MItem {
+        // INFALLIBLE: every `i` comes from `ids`, `hrefs` or the spine, which `remove` clears
+        // along with the item.
         self.items[i].as_ref().expect("a live manifest item")
     }
 
@@ -1545,6 +1547,7 @@ impl State {
         if !find(&self.toc, rc, &mut path) {
             return;
         }
+        // INFALLIBLE: `find` returned true, so it pushed at least the found entry.
         let (last, parents) = path.split_last().expect("a found path");
         let mut nodes = &mut self.toc;
         for &p in parents {

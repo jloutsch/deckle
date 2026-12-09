@@ -322,9 +322,9 @@ fn matches(re: &Regex, c: char) -> bool {
 }
 
 /// Python's `isalpha` is exactly category L, and `isalnum` L or N.
-static ALPHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{L}$").unwrap());
-static ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}]$").unwrap());
-static DIGIT_ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
+static ALPHA: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"^\p{L}$"));
+static ALNUM: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"^[\p{L}\p{N}]$"));
+static DIGIT_ND: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"^\p{Nd}$"));
 
 pub(crate) fn is_space(c: char) -> bool {
     SPACE.contains(&c)

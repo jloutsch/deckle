@@ -810,6 +810,7 @@ pub fn split_by_writing_mode(chapters: Vec<Chapter>) -> Result<Vec<Chapter>, Err
         let Field::Blocks(blocks) =
             std::mem::replace(&mut ch.fields[at].1, Field::Blocks(Vec::new()))
         else {
+            // INFALLIBLE: the field at `at` was found as `Field::Blocks` just above.
             unreachable!("found as blocks above");
         };
         let mut groups: Vec<(Option<PyValue>, Vec<Block>)> = Vec::new();

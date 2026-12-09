@@ -310,6 +310,7 @@ pub(crate) fn build_chapter_content(
                     let at = blocks
                         .iter()
                         .position(|b| std::ptr::eq(b, first))
+                        // INFALLIBLE: `first` was taken from `blocks`.
                         .expect("first is one of the blocks");
                     for b in &blocks[at + 1..] {
                         if let Some(rule) = &b.rule {
@@ -384,16 +385,22 @@ pub(crate) fn build_chapter_content(
     let section_positions = (0..chapters.len() as i64)
         .map(|i| section_base + i * SECTION_POS_STEP)
         .collect();
-    // `_first_leaf_position` (:6713): a contents entry lands on a leaf, never a container.
+    // `_first_leaf_position` (:6713): a contents entry lands on a leaf, never a container;
+    // with none, the chapter's first chunk (an empty chapter's is the next one's). Past the
+    // last chunk kfxgen raises IndexError.
     let chapter_start_positions: Vec<i64> = chapter_chunk_ranges
         .iter()
         .map(|&(start, end)| {
-            (start..end)
-                .find(|&i| chunks[i].is_leaf())
-                .and_then(|i| chunk_positions[i])
-                .expect("every chapter has an entry to land on")
+            let at = (start..end).find(|&i| chunks[i].is_leaf()).unwrap_or(start);
+            chunk_positions
+                .get(at)
+                .copied()
+                .flatten()
+                .ok_or(Unsupported(
+                    "a chapter with nothing in it at the end of the book",
+                ))
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     let key_positions = nav::key_positions(chapters, &chunks, &chunk_positions)?;
 

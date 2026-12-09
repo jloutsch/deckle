@@ -82,11 +82,12 @@ const Q_PLAIN: &str = "\"\"''";
 
 /// `_CSS_STRING_RE`.
 static CSS_STRING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'"#).unwrap());
+    LazyLock::new(|| crate::fixed_regex(r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'"#));
 /// `_CONTENT_TOKEN_RE`.
 static CONTENT_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([a-zA-Z-]+)\(([^)]*)\)|([a-zA-Z-]+)"#)
-        .unwrap()
+    crate::fixed_regex(
+        r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([a-zA-Z-]+)\(([^)]*)\)|([a-zA-Z-]+)"#,
+    )
 });
 
 const CHR_RANGE: Raised = Raised {

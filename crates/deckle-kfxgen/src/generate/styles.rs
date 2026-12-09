@@ -16,7 +16,7 @@ use super::table_styles::{
 };
 use super::typography::{Typography, on_page};
 use super::writing::{BidiKeys, bidi_value, drop_default_left, rotate_margins};
-use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
 
 /// CSS `clear` (#381), in the order kfxgen sorts the sides by name.
@@ -296,9 +296,7 @@ impl Styles {
             // text-indent (PVA H02).
             StyleArgs::PictureBox(align, indent) => {
                 g.local(&name);
-                let Value::Struct(mut v) = st([("$173", sym(&name))]) else {
-                    unreachable!()
-                };
+                let mut v = ion_struct([("$173", sym(&name))]);
                 if let Some(align) = align {
                     v.insert("$34", sym(align));
                 }
@@ -343,7 +341,7 @@ fn build_fragment_157(g: &mut Generator, name: &str, style: &Style157) -> Value 
         .and_then(align_symbol)
         .unwrap_or("$321");
     let zero_pct = || measure(py::decimal("0"), "$314");
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         (
             "$48",
             style
@@ -362,9 +360,7 @@ fn build_fragment_157(g: &mut Generator, name: &str, style: &Style157) -> Value 
         ),
         ("$173", sym(name)),
         ("$13", sym(if style.bold { "$361" } else { "$350" })),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     let lh = style.line_height;
     if let Some(below) = style.space_below.filter(|&b| b != 0.0) {
         v.insert("$49", g6(below / LINE_EM / lh, "$310"));

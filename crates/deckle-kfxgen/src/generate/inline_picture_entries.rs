@@ -88,15 +88,15 @@ fn inline_valign_symbol(va: &str) -> Option<&'static str> {
 }
 
 /// `_VALIGN_LENGTH_RE` (:258), its `$` also before a final line break.
-static VALIGN_LENGTH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em|rem|%)?\n?\z").unwrap()
-});
+static VALIGN_LENGTH: LazyLock<Regex> =
+    LazyLock::new(|| crate::fixed_regex(r"\A([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em|rem|%)?\n?\z"));
 
 /// `float(text)` of a number a regex matched, which may be in other than ASCII digits.
 fn number_of(text: &str) -> Result<f64, GenerateError> {
     if !text.is_ascii() {
         return Err(Unsupported("a picture size in other than ASCII digits"));
     }
+    // INFALLIBLE: ASCII digits with an optional fraction and sign (checked above), which f64 parses.
     Ok(text.parse().unwrap())
 }
 
@@ -228,6 +228,7 @@ fn inline_key(
     if axis == Some("h") && unit == "%" {
         pct_h = Some(number);
     } else if axis == Some("w") && given_unit == Some("%") {
+        // INFALLIBLE: `given_unit` is Some only when `given` is.
         pct_h = Some(number_of(&given.as_ref().unwrap()[2])?);
         w_text = Some(match unit.as_str() {
             "em" => {

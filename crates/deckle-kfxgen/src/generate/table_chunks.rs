@@ -221,6 +221,7 @@ pub(crate) fn link_target_index(chunks: &[Chunk], index: usize) -> usize {
         Some(Marker::Open(Node::Box(_))) => {
             return (index..chunks.len())
                 .find(|&i| chunks[i].is_content())
+                // INFALLIBLE: a box is opened only around at least one entry.
                 .expect("a box is opened only around an entry");
         }
         _ => return index,

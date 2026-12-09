@@ -21,7 +21,7 @@ use super::table_styles::{apply_border, border_style_symbol, padding_values, sid
 use super::tables::{self, Border, Pad, Padding, read_border, read_padding, read_sides};
 use super::title::opens_with_title;
 use super::writing::Bidi;
-use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, sym};
 use crate::pyvalue::{PyValue, truthy};
 
 use GenerateError::Unsupported;
@@ -106,12 +106,9 @@ fn measure_of(v: &PyValue) -> Option<(f64, String)> {
 /// A rule block's `rule`.
 pub(crate) fn read_rule(b: &PyValue, at: &str) -> Result<RuleStyle, GenerateError> {
     let at = format!("{at}.rule");
-    let r = match b.get("rule") {
-        Some(r @ PyValue::Dict(_)) => r,
+    let (r, pairs) = match b.get("rule") {
+        Some(r @ PyValue::Dict(pairs)) => (r, pairs),
         _ => return Err(model_err(format!("{at}: a dict"))),
-    };
-    let PyValue::Dict(pairs) = r else {
-        unreachable!()
     };
     for (k, _) in pairs {
         match k.as_str() {
@@ -658,15 +655,14 @@ impl BoxStyle {
 /// writes it.
 pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -> Value {
     g.local(name);
-    let Value::Struct(mut v) = st([("$173", sym(name))]) else {
-        unreachable!()
-    };
+    let mut v = ion_struct([("$173", sym(name))]);
     apply_border(&mut v, s.border.as_ref(), false);
     if let Some(fill) = s.background {
         v.insert("$70", Value::Int(fill));
     }
     if let Some(p) = &s.padding {
         let values =
+            // INFALLIBLE: `BoxStyle::check` read these values before the style was allocated.
             padding_values(p, None).expect("checked before it was allocated (BoxStyle::check)");
         for (key, value) in values {
             v.insert(key, value);
@@ -811,9 +807,7 @@ impl BoxStyle {
 /// `build_rule_style_157` (:3915): an `<hr>` as Kindle Previewer 4.0.3 writes it (#722).
 pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle) -> Value {
     g.local(name);
-    let Value::Struct(mut v) = st([("$173", sym(name))]) else {
-        unreachable!()
-    };
+    let mut v = ion_struct([("$173", sym(name))]);
     for (key, em) in [("$47", s.space_above), ("$49", s.space_below)] {
         if let Some(em) = em.filter(|&e| e != 0.0) {
             v.insert(key, g6(em / LINE_EM, "$310"));
@@ -854,6 +848,7 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
         let (kind, width, colour) = &sides[0].1;
         v.insert("$93", border_width(width));
         if !(kind == "inset" && colour.is_none()) {
+            // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
             v.insert("$88", sym(border_style_symbol(kind).unwrap()));
         }
         if let Some(c) = colour_of(colour) {
@@ -867,6 +862,7 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
                 continue;
             };
             v.insert(w, border_width(width));
+            // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
             v.insert(st_key, sym(border_style_symbol(kind).unwrap()));
             if let Some(colour) = colour_of(colour) {
                 v.insert(c, Value::Int(colour));
@@ -952,6 +948,7 @@ pub(crate) fn box_heading(
     heading: usize,
     close: bool,
 ) -> usize {
+    // INFALLIBLE: the one caller passes the box `cut_title_from_box` matched.
     let bx = block.boxed.as_deref().expect("a box block");
     chunks.insert(
         heading,
@@ -1012,6 +1009,7 @@ pub(crate) fn drop_box_lines(
     path: &[usize],
     row: Option<usize>,
 ) -> (Option<Block>, Vec<String>) {
+    // INFALLIBLE: callers pass a box block: `drop_box_lines` follows a box path from `box_title_lines`.
     let bx = block.boxed.as_deref().expect("a box block");
     let kids = &bx.blocks;
     let j = path[0];
@@ -1020,6 +1018,7 @@ pub(crate) fn drop_box_lines(
     match (path.len(), row) {
         (1, None) => carried.extend(kids[j].anchors.keys.iter().cloned()),
         (1, Some(r)) => {
+            // INFALLIBLE: a path with a row ends at a table line (`box_title_lines`).
             let t = kids[j].table.as_deref().expect("a table line");
             let order = tables::source_order(&t.rows);
             let upto = order.iter().position(|&o| o == r).unwrap_or(0);
@@ -1074,8 +1073,10 @@ pub(crate) fn cut_title_in_box(
     };
     let first = iter_blocks.remove(0);
     carried.extend(keys);
+    // INFALLIBLE: `cut_title_from_box` returned Some, which it does only for a box block.
     let first_box = first.boxed.as_deref().expect("a box");
     let kept_fewer = kept.as_ref().is_none_or(|k| {
+        // INFALLIBLE: `k` is `kept`, cut from a box by `cut_title_from_box`, and still a box.
         let kids = &k.boxed.as_deref().expect("a box").blocks;
         kids.len() < first_box.blocks.len()
     });

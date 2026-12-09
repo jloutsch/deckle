@@ -26,7 +26,9 @@ use super::positions::{
 use super::standard_symbols::YJ_SYMBOLS_MAX_ID;
 use super::text::build_chapter_content;
 use super::writing;
-use super::{GenerateError, GenerateOutput, Generator, measure, model_err, py, st, sym};
+use super::{
+    GenerateError, GenerateOutput, Generator, ion_struct, measure, model_err, py, st, sym,
+};
 use super::{table_chunks, tables};
 use crate::pyvalue::{PyValue, truthy};
 
@@ -562,7 +564,7 @@ fn build_fragment_538(
         g.local(name);
     }
     let vertical = writing_mode == Some("vertical-rl");
-    let Value::Struct(mut value) = st([
+    let mut value = ion_struct([
         (
             "$560",
             sym(writing::writing_mode_symbol(writing_mode).unwrap_or("$557")),
@@ -584,9 +586,7 @@ fn build_fragment_538(
         ("$436", sym("$441")),
         ("max_id", Value::Int(0)),
         ("$42", measure(py::decimal("1.2"), "$308")),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if !vertical {
         // Previewer writes no $477 in a vertical book (P247a).
         value.insert("$477", sym("$56"));
@@ -686,13 +686,12 @@ fn symbols_used(fragments: &FragmentList) -> BTreeSet<String> {
 
 /// `_SHORT_ID` (:115): a Kindle Previewer short id, its digits captured.
 static SHORT_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
+    crate::fixed_regex(concat!(
         r"^(?:resource/rsrc|resource/e|rsrc|[a-z])([0-9A-HJKMNPR-Z]{1,6})",
         r"(?:(?:-hd|-first-frame|-thumb)?(?:-resized-[0-9]+-[0-9]+|-hd-tile-[0-9]+-[0-9]+)?|",
         r"-ad|-spm|_thumbnail|-transcoded|(?:_thumb)?\.jpg|\.ttf|\.otf|\.woff|\.woff2|\.eot|",
         r"\.dfont|\.bin)?$",
     ))
-    .unwrap()
 });
 
 /// `_ID_DIGITS` (:110): Previewer's base-32 digits.

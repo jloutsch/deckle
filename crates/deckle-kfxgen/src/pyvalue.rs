@@ -100,6 +100,7 @@ impl PyValue {
             J::Bool(b) => PyValue::Bool(*b),
             J::Number(n) => match (n.as_i64(), n.is_f64()) {
                 (Some(i), _) => PyValue::Int(i),
+                // INFALLIBLE: serde_json gives every number that `is_f64` as an f64.
                 (None, true) => PyValue::Float(n.as_f64().unwrap()),
                 _ => return Err(shape("an int that fits in 64 bits")),
             },

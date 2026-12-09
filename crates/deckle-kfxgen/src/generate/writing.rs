@@ -14,7 +14,7 @@ use super::chapters::{Block, Chapter};
 use super::chunks::Chunk;
 use super::fragments::{MAX_CONTENT_FRAGMENT_SIZE, build_fragment_145};
 use super::inline::{Flag, Flags, Run, Span, Turned, read_spans, title_spans};
-use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
 
 /// `_BIDI_KEYS` (:71): the converter's names, and the `$157` keys Previewer writes.
@@ -369,6 +369,7 @@ pub(crate) fn direction_layers(spans: &[Span]) -> Vec<Layer> {
         let mut flags = r.flags.clone();
         for &o in &around[i] {
             if layers[o].level < r.level {
+                // INFALLIBLE: layers are walked lowest level first, so a lower one is already carried.
                 let c = carried[o].as_ref().expect("a lower layer is carried first");
                 flags.retain(|f| !c.contains(f));
             }
@@ -869,21 +870,17 @@ pub(crate) fn turn_entry(g: &mut Generator, turn: &Turn) -> Value {
     g.tcy.turns.insert(turn.turned.horizontal);
     g.local(name);
     let note = math_note(g, &turn.turned.text);
-    let Value::Struct(mut inner) = st([
+    let mut inner = ion_struct([
         ("$155", Value::Int(turn.eids.1)),
         ("$159", sym("$269")),
         ("$145", note),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     let mut spans = Vec::new();
     for run in &turn.runs {
-        let Value::Struct(mut span) = st([
+        let mut span = ion_struct([
             ("$143", Value::Int(run.start)),
             ("$144", Value::Int(run.len)),
-        ]) else {
-            unreachable!()
-        };
+        ]);
         if let Some(anchor) = &run.anchor {
             g.local(anchor);
             span.insert("$179", sym(anchor));
@@ -973,6 +970,7 @@ fn math_note(g: &mut Generator, text: &str) -> Value {
         g.local(&name);
         g.tcy.groups.push((name, Vec::new()));
     }
+    // INFALLIBLE: with no group, `full` is true and one is pushed just above.
     let (name, strings) = g.tcy.groups.last_mut().expect("a group was just made");
     strings.push(text.to_owned());
     st([
