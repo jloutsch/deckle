@@ -1315,7 +1315,8 @@ switch off nothing changes.
 kfxgen embeds a picture whose source is a `data:` address. The port refuses a book holding one
 (`Error::Unsupported`, "pictures embedded as data: URIs"), as before. With
 `ConvertOptions::unsupported_as_text` on, an `<img>` with a `data:` source is written as its
-`alt` text instead (nothing when it has none), charged to the file's text budget like any text;
+`alt` text instead (nothing when it has none; one standing alone as a block becomes its own
+paragraph of that text, or no block), charged to the file's text budget like any text;
 the source is not copied. An SVG `<image>` or a CSS background picture with a `data:` address
 is refused still, with the switch on or off. One warning per book says how many `<img>`s were
 written so: "pictures with data: addresses written as their alt text in N places". A file left

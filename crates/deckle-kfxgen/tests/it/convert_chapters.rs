@@ -284,6 +284,48 @@ fn a_file_left_out_does_not_count_its_text_in_the_warnings() {
     );
 }
 
+/// A block-level `data:` `<img>` written as its alt text is a text paragraph with no picture
+/// fields; with no alt it is no block at all. Both count in the warning.
+#[test]
+fn a_block_level_data_picture_is_a_text_paragraph_or_nothing() {
+    let (mut book, opf) = book_of_pages(
+        &[(
+            "a.xhtml",
+            r#"<p>One.</p><img src="data:image/png;base64,AAAA" alt=" a   map "/><img src="data:image/png;base64,AAAA"/><p>Two.</p>"#,
+        )],
+        "",
+    );
+    let opts = ConvertOptions {
+        unsupported_as_text: true,
+        ..ConvertOptions::default()
+    };
+    let mut warnings = Vec::new();
+    let (items, _) = spine_items(
+        &mut book,
+        &opf,
+        &opts,
+        &mut Serials::default(),
+        false,
+        &mut warnings,
+    )
+    .unwrap();
+    let blocks: Vec<PyValue> = items[0].blocks.iter().map(|b| b.to_py()).collect();
+    let texts: Vec<&str> = blocks
+        .iter()
+        .map(|b| b.get("text").and_then(PyValue::as_str).unwrap())
+        .collect();
+    assert_eq!(texts, ["One.", "a map", "Two."]);
+    for key in ["picture_align", "picture_block"] {
+        assert!(blocks[1].get(key).is_none(), "{key}");
+    }
+    assert!(
+        warnings.contains(
+            &"pictures with data: addresses written as their alt text in 2 places".to_owned()
+        ),
+        "{warnings:?}"
+    );
+}
+
 fn strings(v: Option<&PyValue>) -> Vec<String> {
     v.and_then(PyValue::as_list)
         .unwrap_or(&[])

@@ -657,6 +657,11 @@ impl<'a, 's> Walk<'a, 's> {
         self
     }
 
+    /// Whether `img` is a `data:` picture this walk writes as its alt text.
+    pub(super) fn is_data_picture_as_text(&self, img: NodeId) -> bool {
+        self.data_pictures_as_text && is_data_uri(self.dom.attr(img, "src").unwrap_or(""))
+    }
+
     /// How many `<img>`s this walk has written as their alt text.
     pub fn picture_texts(&self) -> usize {
         self.picture_texts.get()

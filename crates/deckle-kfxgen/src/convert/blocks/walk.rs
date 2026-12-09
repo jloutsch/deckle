@@ -938,9 +938,35 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
     /// element draws (its background, or an `<svg>`'s `<image>`).
     fn image_block(&mut self, elem: NodeId, token: Option<String>) -> Result<(), ItemError> {
         let dom = self.dom;
+        let as_text = token.is_none() && self.w.is_data_picture_as_text(elem);
         let mut ids = self.take_pending();
         ids.extend(own_anchor_ids(dom, elem).map(str::to_owned));
         let block_ids = dedupe(ids);
+        if as_text {
+            // A `data:` picture written as its alt text: a paragraph of that text, or with no
+            // words nothing, its ids going on to the next block as an empty leaf's do.
+            let alt = self.w.picture_token(elem, dom.parent(elem))?;
+            let seg = Segment {
+                text: alt,
+                flags: Flags::default(),
+            };
+            let (text, spans, _) = normalize_runs_with_anchors(&[seg]);
+            if !has_words(&text) {
+                self.pending_ids.extend(block_ids);
+                return Ok(());
+            }
+            let spans = PyValue::List(spans.iter().map(|s| s.to_py()).collect());
+            let fields: Vec<(&'static str, Field)> = vec![
+                ("text", Field::Py(PyValue::Str(text))),
+                ("spans", Field::Py(spans)),
+                ("block_style", Field::Py(PyValue::None)),
+                ("anchor_ids", Field::Py(strs(&block_ids))),
+                ("anchor_offsets", Field::Py(offsets(&block_ids, &[]))),
+            ];
+            let block = self.new_block(fields);
+            self.blocks.push(block);
+            return Ok(());
+        }
         let token = match token {
             Some(t) => t,
             None => self.w.picture_token(elem, dom.parent(elem))?,
