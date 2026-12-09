@@ -4,7 +4,7 @@
 
 **Goal:** A book with math is made by the built-in converter when Kindle Previewer is missing, large books convert several times faster, the phase 3 and 4 leftovers are closed, and, once the owner has checked a built-in book on a real Kindle, `auto` becomes the default.
 
-**Architecture:** Part A adds one `ConvertOptions` switch that writes math and data-URI pictures as their text or alt text, and has `deckle-core` convert again with it when Previewer is missing. Part B keeps each parsed stylesheet once per book and each node's resolved style once per file. Part C closes two leftovers. Part D is the owner's device check, then the default switch.
+**Architecture:** Part A adds one `ConvertOptions` switch that writes math and data-URI pictures as their text or alt text, and has `deckle-core` convert again with it when Previewer is missing. Part B keeps each parsed stylesheet once per book and each node's resolved style once per file. Part C closes two leftovers. Part D is the owner's device check, then the default switch, with a one-time question for owners upgrading from a Deckle that saved `previewer`.
 
 **Tech stack:** Rust workspace (`deckle-kfxgen`, `deckle-core`, `deckle-cli`, `deckle-app`), React/TypeScript under `apps/desktop`. No new dependency.
 
@@ -16,9 +16,9 @@
 2. **When text is used.** Only when Previewer is missing and the setting is not `native`. That covers `auto`, and the current default when Previewer is missing. With Previewer found, `auto` sends the book to Previewer as it does today. `native` refuses as it does today.
 3. **How.** `deckle-core` converts a second time with the switch on, and only after a refusal that names math or `data:` pictures. A book with no such content is converted once, as now.
 4. **Gate 4 (`fit_image` at Calibre 9.18) is closed with no code change.** Checked on 2026-12-09: between calibre `ca05b8602e3e` (8.12) and `v9.18.0`, `fit_image` in `src/calibre/__init__.py` and `scale_image` in `src/calibre/utils/img.py` differ only in formatting and type hints. Task 6 records this.
-5. **Default switch scope.** Only an unset setting changes meaning. A `kindle_converter` word already saved in the app's `settings.json` stays. The app writes `"previewer"` for everyone who saved settings once, so existing app users keep Previewer until they choose `auto`. The alternative is to rewrite a saved `"previewer"` to `"auto"` once.
+5. **Default switch scope, and the question on upgrade (the owner's choice, 2026-12-09).** Only an unset setting changes meaning: new installs get `auto`. A `kindle_converter` word already saved in the app's `settings.json` stays. The app has written `"previewer"` for everyone who saved settings once, so on the first start after the upgrade the app asks those owners once whether to use the built-in converter (Task 9). It asks only when Previewer is found, because without Previewer the built-in converter already makes their books. The command line asks nothing; its help and the CHANGELOG say the default changed.
 6. **The Kindle-copy hold** (`deckle-cli/src/lib.rs:1260`: no Previewer and no Kindle known, so no Kindle copy) applies to every setting except `native`. Under the new default, a home with only a Kobo then gets what it got before. This changes the phase 4 ruling that `auto` always makes the copy.
-7. **Order.** Parts A to C need nothing from the owner. Task 8 (the default) waits for the owner's results from Task 7.
+7. **Order.** Parts A to C need nothing from the owner. Tasks 8 and 9 (the default, and the question on upgrade) wait for the owner's results from Task 7.
 
 ## Global Constraints
 
@@ -29,7 +29,7 @@
 - Smallest complete change. TDD: the failing test first. No new abstraction a task does not need.
 - A deliberate difference from kfxgen goes in `crates/deckle-kfxgen/DIVERGENCES.md`, and a changed limit goes in `docs/books.md` "Size limits", in the same commit.
 - User-visible wording is plain. The converter is "the built-in converter (beta)". README, `docs/`, CHANGELOG (Unreleased) and spec notes change in the same commit as the behaviour.
-- Before each commit, run `cargo fmt --check`, `cargo clippy --workspace --all-targets`, and the touched crates' `cargo nextest run`. For Task 8 also run `cd apps/desktop && pnpm build && pnpm test`.
+- Before each commit, run `cargo fmt --check`, `cargo clippy --workspace --all-targets`, and the touched crates' `cargo nextest run`. For Tasks 8 and 9 also run `cd apps/desktop && pnpm build && pnpm test`.
 - Build env: `export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`. Timing tests are `#[ignore]` and run with `cargo test --release -p deckle-kfxgen --test it -- --ignored --test-threads=1 --exact <mod>::<name> --nocapture`.
 
 ## Review Focus
@@ -197,4 +197,47 @@
 - [ ] **Step 4:** Update the docs (cli.md, books.md, README, spec phase table). Add a CHANGELOG line: "New installs make Kindle books with the built-in converter and use Kindle Previewer only for books it can't convert. A saved setting is kept."
 - [ ] **Step 5:** Commit `feat: the built-in converter is the default, with Previewer for what it can't convert`. Add the phase 5 result to the outcome note.
 
+### Task 9: Ask once, on upgrade, whether to use the built-in converter
 
+**Files:**
+- `crates/deckle-app/src/commands.rs:80-160` (the `Settings` struct and its `Default`), and its tests;
+- `apps/desktop/src/types.ts:241`, `apps/desktop/src/App.tsx:44-65,310-325,932`;
+- `apps/desktop/src/converter.ts`, `apps/desktop/src/converter.test.ts`;
+- new `apps/desktop/src/ConverterOffer.tsx` and `ConverterOffer.test.tsx`, following `Welcome.tsx`;
+- `apps/desktop/src/locales/{en,de,es,fr,it,pt-BR}.json`;
+- `docs/books.md`, `README.md` (the converter lines), `CHANGELOG.md`.
+
+**Interfaces:**
+- Consumes: `api.previewerStatus()` (`PreviewerStatus.found`), `api.getSettings()`, `saveSettings`, and the `auto` default from Task 8.
+- Produces: the setting `converter_offer_seen: bool`, and `export function offerConverter(s: Settings, previewer: PreviewerStatus | null): boolean` in `converter.ts`.
+
+- [ ] **Step 1:** Write the Rust tests in `commands.rs`:
+  - `an_existing_settings_file_without_the_offer_key_has_not_seen_it`: `{"kindle_converter":"previewer"}` reads `converter_offer_seen == false`. The field needs its own `#[serde(default)]` (false); the struct-level default would give `true`.
+  - `a_new_install_has_seen_the_offer`: `Settings::default().converter_offer_seen == true`.
+  
+  Write the `converter.test.ts` cases for `offerConverter`. It is true only when all of these hold: the setting is `"previewer"`, `converter_offer_seen` is false, `welcome_seen` is true, the settings are not damaged, and `previewer.found`. It is false when any one fails, and false while `previewer` is `null` (not yet known).
+  
+  Write `ConverterOffer.test.tsx`:
+  - "Use the built-in converter" saves `kindle_converter: "auto"` and `converter_offer_seen: true`;
+  - "Keep Kindle Previewer" saves only `converter_offer_seen: true`;
+  - closing with Escape is the same as Keep.
+  
+  Run: FAIL.
+- [ ] **Step 2:** Implement:
+  - the field in Rust, `types.ts`, and `App.tsx` `DEFAULT_SETTINGS` (`true`, so nothing flashes before the file is read, as with `welcome_seen`);
+  - `offerConverter`;
+  - `ConverterOffer`, rendered in `App.tsx` beside `Welcome` when `offerConverter(settings, previewer)` is true.
+  
+  The words, as `t()` keys `converterOffer.*` in `en.json`:
+  - title: "Make Kindle books without Kindle Previewer?"
+  - body: "This version of Deckle can make Kindle books itself. It is faster and doesn't start Kindle Previewer. Books it can't convert yet still go to Kindle Previewer. The built-in converter is in beta."
+  - buttons: "Use the built-in converter", "Keep Kindle Previewer"
+  - note: "You can change this later in Settings → Sending."
+  
+  Draft the same keys in de, es, fr, it and pt-BR, and say in the commit message that those drafts are AI's.
+- [ ] **Step 3:** Run `cargo nextest run -p deckle-app` and `cd apps/desktop && pnpm build && pnpm test`: PASS.
+- [ ] **Step 4:** Update the docs:
+  - `docs/books.md`: the converter section gets a sentence on the question.
+  - README: the Kindle converter line says owners upgrading with Previewer are asked once.
+  - CHANGELOG: "If Kindle Previewer is installed, the first start after this update asks once whether to make Kindle books with the built-in converter."
+- [ ] **Step 5:** Commit `feat(app): ask once, after the update, whether to use the built-in converter`.
