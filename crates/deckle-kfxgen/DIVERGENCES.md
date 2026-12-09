@@ -509,12 +509,14 @@ checked against calibre). It differs on spellings books rarely use:
 - A number with a signed exponent (`1e+3`) is two items to css_parser (`1e +3`) and one to the
   port (`1e+3`). `1e3%` is dropped by css_parser and kept by the port.
 - A colour function holding a number of two points (`color: hsl(1.2.3, 50%, 50%)`,
-  `rgba(0, 0, 200, 1.2.3)`) is dropped by css_parser: Calibre 9.18.0 keeps the rule with no
-  declaration. The port keeps the declaration (`hsl(1.2 0.3, 50%, 50%)`) and reads it as no
-  colour. With `.r { color: red } .h { color: hsl(1.2.3, 50%, 50%) }`,
-  `<div class="r"><p class="h">a</p></div>` is red from kfxgen through Calibre (the paragraph
-  inherits red, as the declaration is gone) and black from the port. A span holding it in a red
-  paragraph gives the same runs in both.
+  `rgba(0, 0, 200, 1.2.3)`) is read as `hsl(1.2 0.3, 50%, 50%)` by the port and kept as written
+  by css_parser, but the books agree. In Calibre 9.20.0 (checked 2026-12-09; 9.18.0 was not
+  run) nothing drops the declaration: the first-pass rules and the element's specified style
+  hold it, and Calibre's `Style.color` turns it down (`validate_color`) and gives `black`, its
+  default, not the parent's colour. So with `.r { color: red } .h { color: hsl(1.2.3, 50%, 50%) }`,
+  `<div class="r"><p class="h">a</p></div>` is black from kfxgen and from the port, and a span
+  holding it in a red paragraph stays red in both. The model and KFX are the same bytes, for
+  both spellings with and without spaces.
 - An `rgb()` percentage or an `hsl()` hue of 400 digits fails the whole Calibre conversion
   (`OverflowError` in css_parser); the port writes the book, reading the channel as 255 and the
   hue as no colour.

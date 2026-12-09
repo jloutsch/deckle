@@ -131,12 +131,12 @@ under cssselect's licence:
 src/convert/images.rs ports calibre's `fit_image` (src/calibre/__init__.py) and the steps of
 `scale_image` (src/calibre/utils/img.py) that kfxgen's picture optimizer runs, under the same
 notice. They were read at calibre commit ca05b8602e3e (v8.12.0-77); kfxgen runs under calibre
-9.18.0, which was not compared. The size the picture is then drawn at follows the behaviour of
-Qt's `QImage::scaled` with `Qt::KeepAspectRatio` (`QSize::scaled`); no Qt code is copied. The
-pixels of a transparent PNG drawn onto white follow calibre's `blend_image` (white canvas,
-`imageops.overlay`) and Qt's premultiplying and rounding as calibre 9.18.0 gives them: the
-arithmetic was checked against kfxgen's recorded pictures (`transparent_pngs`), every pixel; no
-calibre or Qt code is copied.
+9.18.0. Compared with v9.18.0 on 2026-12-09: unchanged apart from formatting and type hints.
+The size the picture is then drawn at follows the behaviour of Qt's `QImage::scaled` with
+`Qt::KeepAspectRatio` (`QSize::scaled`); no Qt code is copied. The pixels of a transparent PNG
+drawn onto white follow calibre's `blend_image` (white canvas, `imageops.overlay`) and Qt's
+premultiplying and rounding as calibre 9.18.0 gives them: the arithmetic was checked against
+kfxgen's recorded pictures (`transparent_pngs`), every pixel; no calibre or Qt code is copied.
 
 src/convert/font_table.rs ports how fontTools 4.60.1 (https://github.com/fonttools/fonttools)
 writes the font it reads from a WOFF file, as kfxgen has it do: `SFNTWriter` and
