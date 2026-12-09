@@ -537,6 +537,28 @@ fn convert(
             }
             Err(f) => f,
         };
+        // The second run is a whole conversion of the same book, so its notes replace the first's.
+        if matches!(
+            located,
+            Err(previewer::ConvertError::PreviewerMissing { .. })
+        ) && converter != KindleConverter::Native
+            && can_be_text(&failure.refusal)
+        {
+            let as_text = deckle_kfxgen::convert::ConvertOptions {
+                unsupported_as_text: true,
+                ..Default::default()
+            };
+            return match built_in(normalized, &kfx, &as_text) {
+                Ok(said) => {
+                    warnings.extend(converter_notes(&said));
+                    Ok((kfx, BookKind::Kfx))
+                }
+                Err(again) => {
+                    warnings.extend(converter_notes(&again.warnings));
+                    Err(again.refusal.to_string())
+                }
+            };
+        }
         warnings.extend(converter_notes(&failure.warnings));
         match located {
             Ok(_) if auto => warnings.push(trying_previewer(&failure.refusal)),
@@ -545,24 +567,6 @@ fn convert(
                     "convert: couldn't fall back to Kindle Previewer: {e}"
                 ));
                 return Err(failure.refusal.to_string());
-            }
-            Err(previewer::ConvertError::PreviewerMissing { .. })
-                if converter != KindleConverter::Native && can_be_text(&failure.refusal) =>
-            {
-                let as_text = deckle_kfxgen::convert::ConvertOptions {
-                    unsupported_as_text: true,
-                    ..Default::default()
-                };
-                return match built_in(normalized, &kfx, &as_text) {
-                    Ok(said) => {
-                        warnings.extend(converter_notes(&said));
-                        Ok((kfx, BookKind::Kfx))
-                    }
-                    Err(again) => {
-                        warnings.extend(converter_notes(&again.warnings));
-                        Err(again.refusal.to_string())
-                    }
-                };
             }
             _ => return Err(failure.refusal.to_string()),
         }

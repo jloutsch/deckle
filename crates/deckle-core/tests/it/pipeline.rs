@@ -2256,7 +2256,40 @@ fn a_math_book_without_previewer_is_made_with_its_math_as_text() {
             .collect();
         assert_eq!(said.len(), 1, "{c:?}: {:?}", prepared.report.warnings);
         assert!(said[0].ends_with("the built-in converter can't draw math yet"));
+        let mut seen = std::collections::HashSet::new();
+        for w in &prepared.report.warnings {
+            assert!(seen.insert(w), "{c:?}: {w:?} twice");
+        }
     }
+}
+
+/// A `data:` picture is written as its alt text the same way.
+#[test]
+fn a_data_picture_book_without_previewer_is_made_with_its_alt_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = book_of(
+        dir.path(),
+        "map.epub",
+        "<h1>One</h1><p>Look.</p><p><img alt=\"a map\" \
+         src=\"data:image/png;base64,iVBORw0KGgo=\"/></p>",
+    );
+    let opts = converter_opts(dir.path(), KindleConverter::Auto, no_previewer());
+    let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+    assert_eq!(prepared.kind, BookKind::Kfx);
+    let kfx = std::fs::read(&prepared.book).unwrap();
+    assert!(
+        kfx.windows(5).any(|w| w == b"a map"),
+        "no alt text in the KFX"
+    );
+    assert!(
+        prepared
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("pictures with data: addresses written as their alt text")),
+        "{:?}",
+        prepared.report.warnings
+    );
 }
 
 /// `native` is the owner's choice of the built-in converter alone: it keeps refusing math.
