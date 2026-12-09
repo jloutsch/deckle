@@ -177,17 +177,17 @@ pub(crate) fn apply_border(value: &mut Struct, border: Option<&Border>, is_table
     let sides: Vec<_> = border
         .into_iter()
         .flatten()
-        .filter(|(_, (kind, width, _))| border_style_symbol(kind).is_some() && *width > 0.0)
+        .filter(|(_, (_, width, _))| *width > 0.0)
+        .filter_map(|(side, spec)| Some((side, spec, border_style_symbol(&spec.0)?)))
         .collect();
-    let Some((_, first)) = sides.first() else {
+    let Some(&(_, first, symbol)) = sides.first() else {
         return;
     };
     let colour_of = |c: &Option<i64>| c.filter(|&c| c != 0);
-    if sides.len() == 4 && sides.iter().all(|(_, spec)| spec == first) {
-        let (kind, width, colour) = first;
+    if sides.len() == 4 && sides.iter().all(|(_, spec, _)| *spec == first) {
+        let (_, width, colour) = first;
         value.insert("$93", g6(*width, "$318"));
-        // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
-        value.insert("$88", sym(border_style_symbol(kind).unwrap()));
+        value.insert("$88", sym(symbol));
         match colour_of(colour) {
             Some(c) => value.insert("$83", Value::Int(c)),
             None if is_table => {
@@ -197,11 +197,10 @@ pub(crate) fn apply_border(value: &mut Struct, border: Option<&Border>, is_table
         }
         return;
     }
-    for (side, (kind, width, colour)) in sides {
+    for (side, (_, width, colour), symbol) in sides {
         let [w, s, c] = side_keys(side);
         value.insert(w, g6(*width, "$318"));
-        // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
-        value.insert(s, sym(border_style_symbol(kind).unwrap()));
+        value.insert(s, sym(symbol));
         if let Some(colour) = colour_of(colour) {
             value.insert(c, Value::Int(colour));
         }

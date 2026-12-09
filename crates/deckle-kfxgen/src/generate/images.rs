@@ -19,6 +19,7 @@ use super::block_styles::Length;
 use super::chapters::{Block, Chapter, first_writing_mode};
 use super::chunks::Chunk;
 use super::inline::{Anchors, Flag, Span};
+use super::inline_picture_entries::number_of;
 use super::page_scale::{column_px, em_percent, page_pt};
 use super::styles::{Clear, too_many_styles, write_clear};
 use super::table_styles::align_symbol;
@@ -746,28 +747,27 @@ fn with_anchors(anchors: &mut Anchors, source: Anchors) {
 fn drop_leading_cover(blocks: &mut Vec<Block>, images: &Images) -> Option<Option<Anchors>> {
     let n = blocks.iter().position(|b| !py::strip(&b.text).is_empty())?;
     let mut pending = blocks[n].anchors.clone();
-    if let Some(boxed) = &blocks[n].boxed {
+    let block = &mut blocks[n];
+    if let Some(boxed) = block.boxed.as_mut() {
         let mut kids = boxed.blocks.clone();
         let inner = drop_leading_cover(&mut kids, images)?;
         if !kids.is_empty() {
             if let Some(inner) = inner {
                 with_anchors(&mut kids[0].anchors, inner);
             }
-            let block = &mut blocks[n];
             block.text = kids
                 .iter()
                 .map(|k| k.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            // INFALLIBLE: this block was matched as a box above.
-            block.boxed.as_mut().unwrap().blocks = kids;
+            boxed.blocks = kids;
             return Some(None);
         }
         if let Some(inner) = inner {
             with_anchors(&mut pending, inner);
         }
     } else {
-        let m = WHOLE_TOKEN.captures(py::strip(&blocks[n].text))?;
+        let m = WHOLE_TOKEN.captures(py::strip(&block.text))?;
         let (resource, _) = images.resource(&m[1])?;
         if resource != COVER_RESOURCE {
             return None;
@@ -789,12 +789,8 @@ fn parse_size_hint(hint: &str) -> Result<Option<(char, f64)>, GenerateError> {
     let Some(m) = SIZE_HINT.captures(hint) else {
         return Ok(None);
     };
-    if !m[2].is_ascii() {
-        return Err(Unsupported("a picture size in other than ASCII digits"));
-    }
+    let number = number_of(&m[2])?;
     let axis = if &m[1] == "w" { 'w' } else { 'h' };
-    // INFALLIBLE: ASCII digits with an optional fraction (checked above), which f64 parses.
-    let number: f64 = m[2].parse().unwrap();
     let pct = match m.get(3).map_or("px", |u| u.as_str()) {
         "%" => number,
         _ if axis == 'h' => return Ok(None),
@@ -824,10 +820,44 @@ type PlaceKey = (Option<&'static str>, f64, f64);
 type FloatKey = (SizeKey, Option<String>, Clear, Option<PlaceKey>);
 
 /// `_place_order` (f605dd6): a picture placed as before sorts first.
-fn place_order(place: &Option<PlaceKey>) -> (bool, &'static str, f64, f64) {
+fn place_order(place: &Option<PlaceKey>) -> (bool, &'static str, Num, Num) {
     match place {
-        None => (false, "", 0.0, 0.0),
-        Some((align, left, right)) => (true, align.unwrap_or(""), *left, *right),
+        None => (false, "", Num::new(0.0), Num::new(0.0)),
+        Some((align, left, right)) => {
+            (true, align.unwrap_or(""), Num::new(*left), Num::new(*right))
+        }
+    }
+}
+
+/// A size or place in a picture style's sort key, ordered as Python's `<` orders them: -0.0
+/// as 0.0. They are never NaN (sizes are rounded and capped, places pass [`up`]), and
+/// `total_cmp` orders every other float as `<` does.
+#[derive(Debug, Clone, Copy)]
+struct Num(f64);
+
+impl Num {
+    fn new(x: f64) -> Num {
+        Num(x + 0.0)
+    }
+}
+
+impl PartialEq for Num {
+    fn eq(&self, other: &Num) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Num {}
+
+impl PartialOrd for Num {
+    fn partial_cmp(&self, other: &Num) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Num {
+    fn cmp(&self, other: &Num) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
     }
 }
 
@@ -861,8 +891,8 @@ pub(crate) fn up(pct: f64) -> Result<f64, GenerateError> {
     if digits.trim_start_matches('0').len() > 28 {
         return Err(cannot());
     }
-    // INFALLIBLE: at most 28 ASCII digits this function formatted, within i128.
-    let mut milli: i128 = digits.parse().unwrap();
+    // At most 28 digits past the leading zeros: within an i128.
+    let mut milli = (digits.bytes()).fold(0i128, |n, d| n * 10 + i128::from(d - b'0'));
     if frac.as_bytes()[3] >= b'5' {
         milli += 1;
     }
@@ -909,11 +939,7 @@ fn upright_lengths(p: &Picture) -> Result<[Option<(f64, String)>; 2], GenerateEr
         let Some(m) = LENGTH.captures(text) else {
             continue;
         };
-        if !m[1].is_ascii() {
-            return Err(Unsupported("a picture size in other than ASCII digits"));
-        }
-        // INFALLIBLE: ASCII digits with an optional fraction (checked above), which f64 parses.
-        let number: f64 = m[1].parse().unwrap();
+        let number = number_of(&m[1])?;
         if number > 0.0 {
             *slot = Some((number, m.get(2).map_or("px", |u| u.as_str()).to_owned()));
         }
@@ -976,19 +1002,26 @@ impl ImageStyles {
         // By (axis, size, sized, alignment or "", clear or "", `$64`), as kfxgen sorts them
         // (a1ba662).
         plains.sort_by(|a, b| {
-            (a.0.0, a.0.1, a.1, a.2.as_deref().unwrap_or(""), a.3)
-                .partial_cmp(&(b.0.0, b.0.1, b.1, b.2.as_deref().unwrap_or(""), b.3))
-                // INFALLIBLE: sizes are rounded and capped at 100, and places pass `up`, which refuses non-finite numbers: no NaN.
-                .unwrap()
+            (
+                a.0.0,
+                Num::new(a.0.1),
+                a.1,
+                a.2.as_deref().unwrap_or(""),
+                a.3,
+            )
+                .cmp(&(
+                    b.0.0,
+                    Num::new(b.0.1),
+                    b.1,
+                    b.2.as_deref().unwrap_or(""),
+                    b.3,
+                ))
         });
         plains.dedup();
         // By (size, a place's order), as kfxgen sorts them (f605dd6).
         for v in [&mut widths, &mut heights] {
             v.sort_by(|a, b| {
-                (a.0, place_order(&a.1))
-                    .partial_cmp(&(b.0, place_order(&b.1)))
-                    // INFALLIBLE: sizes are rounded and capped at 100, and places pass `up`, which refuses non-finite numbers: no NaN.
-                    .unwrap()
+                (Num::new(a.0), place_order(&a.1)).cmp(&(Num::new(b.0), place_order(&b.1)))
             });
             v.dedup();
         }
@@ -996,14 +1029,13 @@ impl ImageStyles {
         let order = |k: &FloatKey| {
             (
                 k.0.0,
-                k.0.1,
+                Num::new(k.0.1),
                 k.1.clone().unwrap_or_default(),
                 k.2,
                 place_order(&k.3),
             )
         };
-        // INFALLIBLE: sizes are rounded and capped at 100, and places pass `up`, which refuses non-finite numbers: no NaN.
-        floats.sort_by(|a, b| order(a).partial_cmp(&order(b)).unwrap());
+        floats.sort_by_key(order);
         floats.dedup();
         // Each is a style of the book's (`Styles::within` counts them with the others): too
         // many are refused before they are made.

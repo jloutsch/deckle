@@ -962,16 +962,19 @@ pub(crate) struct TcyNotes {
 /// `_math_note` (:2380): a content reference to `text`. A fragment takes strings until it
 /// holds `MAX_CONTENT_FRAGMENT_SIZE` bytes, which leaves out its last string.
 fn math_note(g: &mut Generator, text: &str) -> Value {
-    let full = g.tcy.groups.last().is_none_or(|(_, strings)| {
-        strings.iter().map(String::len).sum::<usize>() >= MAX_CONTENT_FRAGMENT_SIZE
+    let open = g.tcy.groups.len().checked_sub(1).filter(|&i| {
+        g.tcy.groups[i].1.iter().map(String::len).sum::<usize>() < MAX_CONTENT_FRAGMENT_SIZE
     });
-    if full {
-        let name = format!("content_math{}", g.tcy.groups.len() + 1);
-        g.local(&name);
-        g.tcy.groups.push((name, Vec::new()));
-    }
-    // INFALLIBLE: with no group, `full` is true and one is pushed just above.
-    let (name, strings) = g.tcy.groups.last_mut().expect("a group was just made");
+    let at = match open {
+        Some(i) => i,
+        None => {
+            let name = format!("content_math{}", g.tcy.groups.len() + 1);
+            g.local(&name);
+            g.tcy.groups.push((name, Vec::new()));
+            g.tcy.groups.len() - 1
+        }
+    };
+    let (name, strings) = &mut g.tcy.groups[at];
     strings.push(text.to_owned());
     st([
         ("$4", sym(name)),

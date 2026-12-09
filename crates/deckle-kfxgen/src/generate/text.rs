@@ -97,7 +97,9 @@ pub(crate) fn build_chapter_content(
         let mut title = chapter.title.clone();
         let mut title_spans = None;
         let matched = label_blocks(&all, &title);
-        let first_block = drop_edge_rules(blocks).first();
+        // `drop_edge_rules(blocks)[0]`: the first block that isn't a rule, and where it is.
+        let first_at = blocks.iter().position(|b| b.rule.is_none());
+        let first_block = first_at.map(|i| &blocks[i]);
         let book_block = if matched == 1 {
             first_block
         } else if matched == 0 {
@@ -295,9 +297,10 @@ pub(crate) fn build_chapter_content(
                 for b in blocks {
                     carried.extend(boxes::block_keys(b));
                 }
-                if let (Some(h), Some(first)) = (heading_chunk, first_block)
-                    && py::strip(&first.text) == title
+                if let (Some(h), Some(at)) = (heading_chunk, first_at)
+                    && py::strip(&blocks[at].text) == title
                 {
+                    let first = &blocks[at];
                     // A box holding the heading and only rules is drawn round it (#646).
                     if first.boxed.as_deref().is_some_and(|bx| {
                         bx.blocks[0].boxed.is_none()
@@ -307,11 +310,6 @@ pub(crate) fn build_chapter_content(
                     }
                     heading_offsets = inline::heading_offsets(&first.text, &first.anchors, &title);
                     print_book_heading(&mut chunks[h], first, &title);
-                    let at = blocks
-                        .iter()
-                        .position(|b| std::ptr::eq(b, first))
-                        // INFALLIBLE: `first` was taken from `blocks`.
-                        .expect("first is one of the blocks");
                     for b in &blocks[at + 1..] {
                         if let Some(rule) = &b.rule {
                             chunks.push(rule_chunk(rule));

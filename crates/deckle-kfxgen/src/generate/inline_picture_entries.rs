@@ -92,12 +92,11 @@ static VALIGN_LENGTH: LazyLock<Regex> =
     LazyLock::new(|| crate::fixed_regex(r"\A([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em|rem|%)?\n?\z"));
 
 /// `float(text)` of a number a regex matched, which may be in other than ASCII digits.
-fn number_of(text: &str) -> Result<f64, GenerateError> {
-    if !text.is_ascii() {
-        return Err(Unsupported("a picture size in other than ASCII digits"));
-    }
-    // INFALLIBLE: ASCII digits with an optional fraction and sign (checked above), which f64 parses.
-    Ok(text.parse().unwrap())
+/// The patterns' `\d` is any decimal digit; Rust reads only ASCII ones, so a number in other
+/// digits, which `float()` reads, is refused.
+pub(crate) fn number_of(text: &str) -> Result<f64, GenerateError> {
+    text.parse()
+        .map_err(|_| Unsupported("a picture size in other than ASCII digits"))
 }
 
 /// `f"{x:g}"`, which kfxgen writes as a decimal: a finite one.
@@ -227,9 +226,10 @@ fn inline_key(
     let (mut pct_h, mut w_text) = (None, None);
     if axis == Some("h") && unit == "%" {
         pct_h = Some(number);
-    } else if axis == Some("w") && given_unit == Some("%") {
-        // INFALLIBLE: `given_unit` is Some only when `given` is.
-        pct_h = Some(number_of(&given.as_ref().unwrap()[2])?);
+    } else if axis == Some("w")
+        && let Some(g) = given.as_ref().filter(|_| given_unit == Some("%"))
+    {
+        pct_h = Some(number_of(&g[2])?);
         w_text = Some(match unit.as_str() {
             "em" => {
                 fill = true;

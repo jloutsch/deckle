@@ -20,7 +20,7 @@ use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sy
 use crate::pyvalue::PyValue;
 
 /// CSS `clear` (#381), in the order kfxgen sorts the sides by name.
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ClearSide {
     Both,
     Left,

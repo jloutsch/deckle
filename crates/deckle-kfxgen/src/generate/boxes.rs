@@ -837,19 +837,18 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
         .border
         .iter()
         .flatten()
-        .filter(|(_, (kind, ..))| border_style_symbol(kind).is_some())
+        .filter_map(|(side, spec)| Some((side, spec, border_style_symbol(&spec.0)?)))
         .collect();
     let colour_of = |c: &Option<i64>| c.filter(|&c| c != 0);
     let border_width = |w: &RuleWidth| match *w {
         RuleWidth::Pt(pt) => g6(pt, "$318"),
         RuleWidth::Em(em) => g6(em, "$308"),
     };
-    if sides.len() == 4 && sides.iter().all(|(_, spec)| *spec == sides[0].1) {
-        let (kind, width, colour) = &sides[0].1;
+    if sides.len() == 4 && sides.iter().all(|(_, spec, _)| *spec == sides[0].1) {
+        let ((kind, width, colour), symbol) = (sides[0].1, sides[0].2);
         v.insert("$93", border_width(width));
         if !(kind == "inset" && colour.is_none()) {
-            // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
-            v.insert("$88", sym(border_style_symbol(kind).unwrap()));
+            v.insert("$88", sym(symbol));
         }
         if let Some(c) = colour_of(colour) {
             v.insert("$83", Value::Int(c));
@@ -857,13 +856,13 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
     } else if !sides.is_empty() {
         for side in ["top", "right", "bottom", "left"] {
             let [w, st_key, c] = side_keys(side);
-            let Some((_, (kind, width, colour))) = sides.iter().find(|(s, _)| s == side) else {
+            let Some((_, (_, width, colour), symbol)) = sides.iter().find(|(s, ..)| *s == side)
+            else {
                 v.insert(w, g6(0.0, "$318"));
                 continue;
             };
             v.insert(w, border_width(width));
-            // INFALLIBLE: `sides` keeps only kinds `border_style_symbol` knows (the filter above).
-            v.insert(st_key, sym(border_style_symbol(kind).unwrap()));
+            v.insert(st_key, sym(symbol));
             if let Some(colour) = colour_of(colour) {
                 v.insert(c, Value::Int(colour));
             }

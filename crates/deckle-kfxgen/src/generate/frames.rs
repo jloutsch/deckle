@@ -15,11 +15,10 @@ use super::chunks::{
 };
 use super::images::{IMG_TOKEN, Images, SIZE_HINT, picture_link};
 use super::inline::{Anchors, Span};
+use super::inline_picture_entries::number_of;
 use super::page_scale::column_px;
 use super::styles::LINE_EM;
 use super::{GenerateError, py};
-
-use GenerateError::Unsupported;
 
 /// Python's truth of a number from the model.
 fn nonzero(n: Option<f64>) -> Option<f64> {
@@ -70,17 +69,13 @@ fn size_in_box(
     if &m[1] != "w" || unit == "%" {
         return Ok(hint.to_owned());
     }
-    if !m[2].is_ascii() {
-        return Err(Unsupported("a picture size in other than ASCII digits"));
-    }
     // `_CSS_PX_PER_UNIT` (:60).
     let per_unit = match unit {
         "em" => 16.0,
         "pt" => 4.0 / 3.0,
         _ => 1.0,
     };
-    // INFALLIBLE: ASCII digits with an optional fraction (checked above), which f64 parses.
-    let px = m[2].parse::<f64>().unwrap() * per_unit;
+    let px = number_of(&m[2])? * per_unit;
     let pct = match nonzero(width_px) {
         Some(box_px) => px / box_px * 100.0,
         None => px / column_px() * 100.0 / width * 100.0,

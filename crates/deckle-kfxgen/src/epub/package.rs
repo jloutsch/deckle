@@ -795,8 +795,7 @@ pub(crate) struct Date(NaiveDateTime);
 impl Date {
     /// `utils/date.py` `is_date_undefined`: before 101-01-02 (`UNDEFINED_DATE` is 101-01-01).
     fn is_undefined(&self) -> bool {
-        // INFALLIBLE: 101-01-02 is a valid date.
-        self.0.date() < NaiveDate::from_ymd_opt(101, 1, 2).expect("a valid date")
+        (self.0.year(), self.0.ordinal()) < (101, 2)
     }
 
     /// Python's `datetime.isoformat()` of the date in UTC, as `utils/date.py` `isoformat`
