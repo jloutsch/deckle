@@ -173,6 +173,8 @@ pub struct Book {
     pub zip: EpubReader,
     /// The manifest's stylesheets, as paths from the EPUB root.
     pub css_items: std::collections::HashSet<String>,
+    /// The linked sheets its files have read, as `read_book` keeps them.
+    pub linked: book::LinkedSheets,
     /// Spine href → `NNN`, the dump's name for the file (`files.json`).
     pub files: BTreeMap<String, String>,
     /// `fixtures/kfxgen/cascade/<book>`.
@@ -190,6 +192,7 @@ impl Book {
         Book {
             zip,
             css_items,
+            linked: book::LinkedSheets::default(),
             files,
             dir,
         }
@@ -205,7 +208,7 @@ impl Book {
 
     /// The stylesheets of the spine file `href`, whose tree is `dom` ([`file_sheets`]).
     pub fn sheets(&mut self, href: &str, dom: &Dom) -> Vec<Sheet> {
-        file_sheets(&mut self.zip, &self.css_items, href, dom).unwrap()
+        file_sheets(&mut self.zip, &self.css_items, &mut self.linked, href, dom).unwrap()
     }
 }
 

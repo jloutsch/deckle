@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use deckle_kfx::epub_zip::{EpubReader, percent_decode};
 use deckle_kfx::fixtures;
+use deckle_kfxgen::book::LinkedSheets;
 use deckle_kfxgen::css::{
     DEFAULT_PROFILE, Decl, Decls, Error, HTML_CSS, Origin, Sheet, media_ok, parse_sheet,
     parse_style_attr, serialize_value,
@@ -149,11 +150,12 @@ fn first_difference(got: &[Flat], want: &[Flat]) -> String {
     )
 }
 
-/// A spine file's stylesheets in Calibre's order (`book::file_sheets`) and their
-/// `@font-face` rules.
+/// A spine file's stylesheets in Calibre's order (`book::file_sheets`, with the sheets the
+/// book's files read before it in `linked`) and their `@font-face` rules.
 fn spine_file_sheets(
     zip: &mut EpubReader,
     css_items: &std::collections::HashSet<String>,
+    linked: &mut LinkedSheets,
     href: &str,
 ) -> (Vec<Sheet>, Vec<Decls>) {
     let bytes = zip
@@ -161,7 +163,7 @@ fn spine_file_sheets(
         .or_else(|_| zip.read_bytes(&percent_decode(href)))
         .unwrap();
     let dom = dom::parse(&bytes).unwrap();
-    let sheets = deckle_kfxgen::book::file_sheets(zip, css_items, href, &dom).unwrap();
+    let sheets = deckle_kfxgen::book::file_sheets(zip, css_items, linked, href, &dom).unwrap();
     let font_face = support::font_faces(&sheets);
     (sheets, font_face)
 }
@@ -194,13 +196,15 @@ fn book_rules_match_calibre_in_text_and_order() {
         let mut zip = EpubReader::open(&path).unwrap();
         let pkg = read_package(&mut zip).unwrap();
         let css_items = deckle_kfxgen::book::stylesheets(&pkg);
+        let mut linked = LinkedSheets::default();
         for (href, n) in &files {
             total += 1;
             let dump: RulesDump = serde_json::from_slice(
                 &std::fs::read(dir.join(format!("rules/{n}.json"))).unwrap(),
             )
             .unwrap();
-            let (mut sheets, font_face) = spine_file_sheets(&mut zip, &css_items, href);
+            let (mut sheets, font_face) =
+                spine_file_sheets(&mut zip, &css_items, &mut linked, href);
             let got = port_in_source_order(&mut sheets);
             let want = dump_in_source_order(&dump.rules);
             let got_ff: Vec<Vec<(String, String)>> = font_face
@@ -248,7 +252,12 @@ fn sheet_quirks_match_calibre() {
             .iter()
             .map(|n| format!("OEBPS/{n}.css"))
             .collect();
-    let (sheets, font_face) = spine_file_sheets(&mut zip, &css, "OEBPS/sheet.xhtml");
+    let (sheets, font_face) = spine_file_sheets(
+        &mut zip,
+        &css,
+        &mut LinkedSheets::default(),
+        "OEBPS/sheet.xhtml",
+    );
     let got: Vec<(String, Vec<(String, String)>)> = sheets
         .iter()
         .flat_map(|s| &s.rules)
