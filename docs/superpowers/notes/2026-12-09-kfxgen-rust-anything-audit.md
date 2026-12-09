@@ -41,6 +41,24 @@ The 1,833 cases with no counterpart are equations and pictures inside a paragrap
 the port refuses (Previewer makes those books under `auto`), and `without_ruby`-style functions
 that the port's typed flags make unnecessary. The port never panicked.
 
+### More recordings: `font_table.py` and `image_optimize.py`
+Recorded the same way after step 5. kfxgen's tests that use each module all passed (1,277 and
+82; the picture tests need Pillow 13.0.0, which kfxgen's `requirements-dev.txt` pins).
+
+- **`font_table.py`:** 1,217 cases, 55% of its lines. The rest of the file reads Calibre's book
+  objects, which can't be recorded. Of 98 cases the port's functions take, 96 match:
+  - `normalize_family` (23), `parse_weight` (22), `parse_style` (16), `extract_src_urls` (15)
+    and `emitted_name` (12) all match;
+  - `sfnt_from_woff` at kfxgen's 50 MiB cap: 4 WOFF fonts unpack to exactly the bytes
+    fontTools writes, and 4 damaged fonts are refused by both. This checks the hand-written
+    copy of fontTools found under step 5;
+  - the 2 that differ are valid WOFF2 fonts, which kfxgen unpacks and the port refuses by
+    design ("can't do WOFF2 fonts yet").
+- **`image_optimize.py`:** 1,219 cases, 57% of its lines. Not compared function by function:
+  the port does the same work in a different split inside `convert/images.rs`, with no function
+  matching kfxgen's `cmyk_to_rgb`, `gif_to_png` or `optimize_image`. The fixture tests already
+  compare its pictures with kfxgen's byte for byte.
+
 ### `gate`'s rules (step 5)
 Checked by reading the code and with `cargo llvm-cov`. `gate` itself wasn't run: the port wasn't
 made with `bridge`, so `gate` has no crate to check.
@@ -105,7 +123,7 @@ goes to Previewer. Line coverage of `src/` is 95.9%.
 | `// INFALLIBLE: <why>` on the 119 panic sites, or `Err` where a reason doesn't hold | 0.5 day |
 | Tests for the 5 unreached places where kfxgen raises | 0.5 day |
 | Optional, not a `gate` rule: tests for the port's 26 unreached `Unsupported` refusals | 1 day |
-| Record `font_table.py` and `image_optimize.py` with `--from-tests` and replay them, as for `inline_style.py` | 0.5 day |
+| Record `font_table.py` and `image_optimize.py` with `--from-tests` and replay them, as for `inline_style.py` | 0.5 day (done: see above) |
 | **Total** | **about 1.5 days, 2.5 with the optional tests** |
 
 Then, optionally, a **one-unit trial of part 2**: `bridge`, port and `gate` `inline_style.py`
