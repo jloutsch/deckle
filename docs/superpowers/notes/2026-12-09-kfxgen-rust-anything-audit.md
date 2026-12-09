@@ -9,7 +9,7 @@ export.
 ## Verdict
 
 **No-go on converting kfxgen again in full (part 2 as written). Go on two smaller things:
-bring the current port up to `gate`'s rules in place (about 2 days), and a one-unit trial
+bring the current port up to `gate`'s rules in place (about 1.5 days), and a one-unit trial
 of rust-anything's own conversion to measure it against ours (about 1 day).**
 
 The current port matched kfxgen on every recorded case it could take. The gaps the audit found
@@ -58,10 +58,16 @@ A panic can't crash Deckle: `run.rs` turns it into `Refusal::Invalid`, and under
 goes to Previewer. Line coverage of `src/` is 95.9%.
 
 ### Test findings outside the rules
-- **Two timing tests depend on machine load.**
+- **Two timing tests fail when many tests share one process.**
   `a_table_of_20000_cells_converts_under_the_cost_limit` and
-  `many_pictures_and_svg_parts_take_linear_time` fail when run alongside the other heavy tests,
-  and pass alone.
+  `many_pictures_and_svg_parts_take_linear_time` take 0.7 s and 0.9 s of CPU alone in a release
+  build. Run as threads of one `cargo test` process with four other heavy tests, they take 5.1 s
+  and 5.6 s of CPU, over the 5 s release limit. Machine load isn't the cause: the extra time is
+  CPU time on their own thread, which suggests contention inside the process, most likely for
+  the memory allocator (not proven). Under `nextest`, which runs each test in its own process
+  and is what CI and this repository's checks use, all six pass every time, in parallel, in
+  about 1.1 s. No change is needed. Run coverage with `cargo llvm-cov nextest` to avoid the
+  problem.
 - **Six timing tests fail under coverage instrumentation,** at 11 to 52 s. That's expected, but
   it means `cargo llvm-cov` needs `--ignore-run-fail` to write its report.
 
@@ -99,9 +105,8 @@ goes to Previewer. Line coverage of `src/` is 95.9%.
 | `// INFALLIBLE: <why>` on the 119 panic sites, or `Err` where a reason doesn't hold | 0.5 day |
 | Tests for the 5 unreached places where kfxgen raises | 0.5 day |
 | Optional, not a `gate` rule: tests for the port's 26 unreached `Unsupported` refusals | 1 day |
-| Make the two timing tests independent of machine load | 0.5 day |
 | Record `font_table.py` and `image_optimize.py` with `--from-tests` and replay them, as for `inline_style.py` | 0.5 day |
-| **Total** | **about 2 days, 3 with the optional tests** |
+| **Total** | **about 1.5 days, 2.5 with the optional tests** |
 
 Then, optionally, a **one-unit trial of part 2**: `bridge`, port and `gate` `inline_style.py`
 with rust-anything on its own branch, reusing the 11,285 recorded cases. Compare it with
@@ -114,3 +119,7 @@ The first version of this note counted 31 unreached failure sites as mirroring k
 5 raises and 26 `Unsupported`. Only the 5 raises mirror kfxgen. `Unsupported` is the port
 refusing a book kfxgen converts, so `gate`'s rule about the original's failures doesn't cover
 it. The table and the estimate above are corrected.
+
+It also said two timing tests "depend on machine load". They fail only when many tests share
+one `cargo test` process; under `nextest` they pass. That finding is corrected above, and its
+0.5 day dropped from the estimate.
