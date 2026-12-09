@@ -8,7 +8,9 @@ use std::time::Instant;
 
 use deckle_kfx::fixtures;
 use deckle_kfxgen::book::{Book, File, read_book};
-use deckle_kfxgen::convert::{Resolver, StyleError, TextBudget, compute_block_style};
+use deckle_kfxgen::convert::{
+    ConvertOptions, Resolver, StyleError, TextBudget, compute_block_style, convert,
+};
 use deckle_kfxgen::css::{
     self, ClassNamer, DEFAULT_PROFILE, Origin, cascade, flatten, parse_sheet, prepare_body,
 };
@@ -653,4 +655,82 @@ fn a_long_first_letter_rule_is_too_large() {
     );
     assert!((450..=501).contains(&resolved), "{resolved}");
     assert!(took < COST_LIMIT, "took {took:?}");
+}
+
+/// Every element of every source fixture resolved twice, once in document order and once in
+/// reverse: the second gives what the first gave, value for value, and charges what the third
+/// does (a node resolved again is charged again for what it copies and reads).
+#[test]
+fn a_node_resolved_twice_gives_equal_values() {
+    for name in sources() {
+        let book = read_book(&fixtures::kfxgen(&format!("sources/{name}.epub")))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        for file in &book.files {
+            let budget = TextBudget::new();
+            let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+            let all: Vec<NodeId> = file.dom.descendants().collect();
+            let resolved = |n: NodeId| {
+                let r = resolver.resolve(n).unwrap();
+                r.map(|r| r.to_py().unwrap())
+            };
+            let first: Vec<Option<PyValue>> = all.iter().map(|&n| resolved(n)).collect();
+            for (&n, want) in all.iter().zip(&first).rev() {
+                let before = budget.charged();
+                assert_eq!(&resolved(n), want, "{name} {}: {n:?}", file.href);
+                let second = budget.charged() - before;
+                let before = budget.charged();
+                resolved(n);
+                assert_eq!(budget.charged() - before, second, "{name} {}", file.href);
+            }
+        }
+    }
+}
+
+/// The values `resolve` keeps are few, however many elements a file has: resolving each of
+/// 10,000 anchors holds under 1 KB an element, memos and kept values together (637 bytes; the
+/// memos alone 260; about 3.9 KB when every element's values were kept, 1.1 GB for one file of
+/// 245,000 anchors).
+#[test]
+fn resolving_every_element_keeps_little() {
+    const ANCHORS: usize = 10_000;
+    let (mut dom, body) = empty_page();
+    for _ in 0..ANCHORS {
+        let a = dom.append_child(body, "a");
+        dom.set_attr(a, "id", Some("x"));
+    }
+    let file = file_of(dom, "a { color: red }");
+    let budget = TextBudget::new();
+    let ((), peak) = crate::support::peak_by(|| {
+        let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+        for n in file.dom.descendants() {
+            resolver.resolve(n).unwrap();
+            resolver.resolve(n).unwrap();
+        }
+    });
+    let each = peak / ANCHORS as u64;
+    eprintln!("{ANCHORS} anchors resolved: {each} bytes an element at most");
+    assert!(each < 1_000, "{each} bytes an element");
+}
+
+/// One file of 100,000 empty `<a id>` in its `<body>`, then a paragraph, converts in a release
+/// build in under 1.2 s (0.8 s): the walks ask each anchor's style 7 times, one call after the
+/// other, and it is worked out once (3.34 s in phase 3, 3.47 s before, when every call worked
+/// it out again; anchors inside paragraphs, asked about once each, took 0.9 s). Run as
+/// `ceiling.rs`'s tests are: `cargo test --release -p
+/// deckle-kfxgen --test it -- --ignored --test-threads=1 --exact
+/// convert_resolver::a_hundred_thousand_anchors_resolve_in_time --nocapture`.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn a_hundred_thousand_anchors_resolve_in_time() {
+    const ANCHORS: usize = 100_000;
+    let mut body: String = (0..ANCHORS).map(|i| format!(r#"<a id="a{i}"/>"#)).collect();
+    body += "<p>w</p>";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    crate::convert_book::book_of_pages(&path, &[("a.xhtml", &body)], &[("One", "a.xhtml")]);
+    let start = Instant::now();
+    convert(&path, &ConvertOptions::default()).unwrap();
+    let took = start.elapsed();
+    eprintln!("{ANCHORS} anchors: {took:?}");
+    assert!(took.as_secs_f64() < 1.2, "took {took:?}");
 }

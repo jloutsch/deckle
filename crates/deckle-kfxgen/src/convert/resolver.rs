@@ -9,7 +9,8 @@
 //! recurses once per level. Here every walk up the tree is a loop that stops at the nearest
 //! element already answered and gives each element on the way the answer, so each element is
 //! walked through once per kind of walk, however many descendants ask: a file costs one pass.
-//! The memos hold a few words per element. Every copy, parse or case-fold of a value from the
+//! The memos hold a few words per element; the values `resolve` keeps, those of [`KEPT`]
+//! elements, about 4 MB at most. Every copy, parse or case-fold of a value from the
 //! book is charged first ([`Resolver::charge`]), so a long value read for many elements ends in
 //! [`css::Error::Cascade`] after bounded work; kfxgen does that work for every element.
 
@@ -84,7 +85,11 @@ impl TextBudget {
     /// Charges `bytes` of book text about to be copied or read through. A value under
     /// [`TEXT_UNIT`] bytes costs nothing, so the free work of each read is a constant.
     pub(crate) fn charge(&self, bytes: usize) -> Result<(), css::Error> {
-        let units = bytes / TEXT_UNIT;
+        self.charge_units(bytes / TEXT_UNIT)
+    }
+
+    /// Charges `units` units, as [`Self::charge`] charges a value of that many.
+    fn charge_units(&self, units: usize) -> Result<(), css::Error> {
         if let Some(book) = &self.book {
             book.set(book.get().saturating_add(units));
             if book.get() > MAX_BOOK_TEXT_BUDGET {
@@ -112,40 +117,55 @@ fn cost(v: &PyValue) -> usize {
     }
 }
 
+/// What `resolve` works out for an element, kept for its next call ([`Resolver::resolve`]).
+#[derive(Default)]
+struct Values {
+    /// Each key, its value and the value's [`cost`].
+    entries: Vec<(&'static str, PyValue, usize)>,
+    /// The units charged while it was worked out that working it out again would charge again,
+    /// in order: the first charge, and each of a unit or more. A charge of no units does
+    /// nothing but fail a budget already spent, and only the first can meet one: each charge
+    /// that passes leaves the budget unspent. The walks up the ancestors are not among them:
+    /// their memos answer them the next time, uncharged.
+    replay: Box<[usize]>,
+}
+
+impl Values {
+    fn push(&mut self, key: &'static str, value: PyValue) {
+        let c = cost(&value);
+        self.entries.push((key, value, c));
+    }
+
+    fn set(&mut self, key: &str, value: PyValue) {
+        let c = cost(&value);
+        if let Some(slot) = self.entries.iter_mut().find(|(k, _, _)| *k == key) {
+            slot.1 = value;
+            slot.2 = c;
+        }
+    }
+}
+
 /// An element's resolved CSS: `resolve(elem)`'s dict, its keys in kfxgen's order. Every value
 /// read out of it is charged to the file's [`TextBudget`] first ([`Resolved::get`],
 /// [`Resolved::to_py`], [`Resolved::typography`]), so a caller cannot hand a long value to a
 /// parser for every element without paying for it. It cannot be cloned.
 pub struct Resolved<'b> {
-    /// Each key, its value and the value's [`cost`].
-    values: Vec<(&'static str, PyValue, usize)>,
+    values: Rc<Values>,
     budget: &'b TextBudget,
 }
 
 impl<'b> Resolved<'b> {
     fn new(budget: &'b TextBudget) -> Resolved<'b> {
         Resolved {
-            values: Vec::with_capacity(48),
+            values: Rc::default(),
             budget,
-        }
-    }
-
-    fn push(&mut self, key: &'static str, value: PyValue) {
-        let c = cost(&value);
-        self.values.push((key, value, c));
-    }
-
-    fn set(&mut self, key: &str, value: PyValue) {
-        let c = cost(&value);
-        if let Some(slot) = self.values.iter_mut().find(|(k, _, _)| *k == key) {
-            slot.1 = value;
-            slot.2 = c;
         }
     }
 
     /// The value of `key`, uncharged: only for what charges it first.
     fn raw(&self, key: &str) -> Option<&PyValue> {
         self.values
+            .entries
             .iter()
             .find(|(k, _, _)| *k == key)
             .map(|(_, v, _)| v)
@@ -154,7 +174,7 @@ impl<'b> Resolved<'b> {
     /// `css.get(key)`, its value charged: `Some(&PyValue::None)` for a key holding None, None
     /// for a key the dict does not have.
     pub fn get(&self, key: &str) -> Result<Option<&PyValue>, css::Error> {
-        let Some((_, v, c)) = self.values.iter().find(|(k, _, _)| *k == key) else {
+        let Some((_, v, c)) = self.values.entries.iter().find(|(k, _, _)| *k == key) else {
             return Ok(None);
         };
         self.budget.charge(*c)?;
@@ -168,8 +188,8 @@ impl<'b> Resolved<'b> {
 
     /// The dict as Python had it, every value charged.
     pub fn to_py(&self) -> Result<PyValue, css::Error> {
-        let mut pairs = Vec::with_capacity(self.values.len());
-        for (k, v, c) in &self.values {
+        let mut pairs = Vec::with_capacity(self.values.entries.len());
+        for (k, v, c) in &self.values.entries {
             self.budget.charge(*c)?;
             pairs.push((PyValue::Str((*k).to_owned()), v.clone()));
         }
@@ -200,11 +220,14 @@ impl<'b> Resolved<'b> {
     /// A dict of the given keys only, as kfxgen's tests hand `compute_block_style`.
     #[cfg(test)]
     pub(super) fn of(pairs: Vec<(&'static str, PyValue)>, budget: &'b TextBudget) -> Self {
-        let mut r = Resolved::new(budget);
+        let mut values = Values::default();
         for (k, v) in pairs {
-            r.push(k, v);
+            values.push(k, v);
         }
-        r
+        Resolved {
+            values: Rc::new(values),
+            budget,
+        }
     }
 }
 
@@ -298,6 +321,16 @@ enum Step {
 /// raised for the box it reached.
 type Fill = Result<Option<i64>, Raised>;
 
+/// How many elements' values [`Resolver::resolve`] keeps, an element in the slot of its index
+/// modulo this. An element's values take about 4 KB. The walks ask an element again soon
+/// after they first ask it (most within 16 calls; a paragraph or cell 4 to 7 times), elements
+/// near in the file one after the other, so these slots catch most of the calls again. Keeping
+/// every element's values took 1.1 GB for a file of 245,000 anchors.
+const KEPT: usize = 1024;
+
+/// A slot of [`Resolver::kept`]: an element and what `resolve` gave it.
+type Kept = (NodeId, Option<Rc<Values>>);
+
 fn memos<T: Copy>(n: usize, v: T) -> Box<[Cell<T>]> {
     (0..n).map(|_| Cell::new(v)).collect()
 }
@@ -327,6 +360,14 @@ pub struct Resolver<'a> {
     quotes: Box<[Cell<Memo>]>,
     /// `fills`: the fill behind each element, or what `_box_background` raised.
     fills: RefCell<Vec<Option<Fill>>>,
+    /// What `resolve` last gave the elements it was asked (None where it caught an exception),
+    /// [`KEPT`] slots, an element in the slot of its index.
+    kept: RefCell<Box<[Option<Kept>]>>,
+    /// The charges of the `resolve` being worked out that a later call makes again
+    /// ([`Values::replay`]); None between calls.
+    replay: RefCell<Option<Vec<usize>>>,
+    /// How many walks up the ancestors are under way: their charges are not made again.
+    walking: Cell<u32>,
 }
 
 impl<'a> Resolver<'a> {
@@ -349,12 +390,32 @@ impl<'a> Resolver<'a> {
             lang: memos(n, Memo::Unknown),
             quotes: memos(n, Memo::Unknown),
             fills: RefCell::new(vec![None; n]),
+            kept: RefCell::new((0..KEPT).map(|_| None).collect()),
+            replay: RefCell::new(None),
+            walking: Cell::new(0),
         }
     }
 
     /// [`TextBudget::charge`]: called before every copy, parse or case-fold of a value.
     pub(crate) fn charge(&self, bytes: usize) -> Result<(), css::Error> {
+        if self.walking.get() == 0
+            && let Some(replay) = self.replay.borrow_mut().as_mut()
+        {
+            let units = bytes / TEXT_UNIT;
+            if units > 0 || replay.is_empty() {
+                replay.push(units);
+            }
+        }
         self.budget.charge(bytes)
+    }
+
+    /// `f`, a walk up the ancestors whose answers the memos keep: what it charges is charged
+    /// once, not again when `resolve` is asked again ([`Values::replay`]).
+    fn walk<T>(&self, f: impl FnOnce() -> T) -> T {
+        self.walking.set(self.walking.get().saturating_add(1));
+        let out = f();
+        self.walking.set(self.walking.get().saturating_sub(1));
+        out
     }
 
     /// `{}`: a style with no values, as kfxgen hands `compute_block_style({})`.
@@ -364,10 +425,56 @@ impl<'a> Resolver<'a> {
 
     /// `resolve(elem)`: the element's resolved CSS, or None where kfxgen's `resolve` catches an
     /// exception (the fill behind it, `_box_background` on a colour Python's `float()` or
-    /// `int()` refuses). A new value on every call, as kfxgen's; a caller that needs it again
-    /// keeps it. [`css::Error::Cascade`] once the text copied and read passes the budget
-    /// ([`Self::charge`]).
+    /// `int()` refuses). [`css::Error::Cascade`] once the text copied and read passes the
+    /// budget ([`Self::charge`]).
+    ///
+    /// Kept once worked out, as long as no element of the same slot is asked after it
+    /// ([`KEPT`]): the walks ask most elements again soon after. What it gives depends on the
+    /// element, its styles and what the memos keep for it, none of which changes once asked,
+    /// and on its tag, which [`Dom::walk_as_span`](crate::dom::Dom::walk_as_span) changes for
+    /// one extraction: an element named `span` for now is worked out on each call and not
+    /// kept. A call that finds the values kept charges what working them out again would
+    /// ([`Values::replay`]), and each value read out of them is charged as it is read, so the
+    /// budget runs out where it did when every call worked them out. A call that fails keeps
+    /// nothing.
     pub fn resolve(&self, n: NodeId) -> Result<Option<Resolved<'a>>, css::Error> {
+        let slot = (!self.dom.walked_as_span(n)).then_some(n.index() % KEPT);
+        let found = slot.and_then(|s| match self.kept.borrow().get(s) {
+            Some(Some((m, values))) if *m == n => Some(values.clone()),
+            _ => None,
+        });
+        if let Some(found) = found {
+            let Some(values) = found else {
+                return Ok(None);
+            };
+            for &units in &values.replay {
+                self.budget.charge_units(units)?;
+            }
+            return Ok(Some(Resolved {
+                values,
+                budget: self.budget,
+            }));
+        }
+        self.replay.replace(Some(Vec::new()));
+        let worked = self.work_out(n);
+        let replay = self.replay.take().unwrap_or_default();
+        let values = worked?.map(|mut values| {
+            values.replay = replay.into_boxed_slice();
+            Rc::new(values)
+        });
+        if let Some(s) = slot
+            && let Some(kept) = self.kept.borrow_mut().get_mut(s)
+        {
+            *kept = Some((n, values.clone()));
+        }
+        Ok(values.map(|values| Resolved {
+            values,
+            budget: self.budget,
+        }))
+    }
+
+    /// `resolve(elem)`'s body, worked out.
+    fn work_out(&self, n: NodeId) -> Result<Option<Values>, css::Error> {
         // The only part of `resolve`'s body that can raise; every value is worked out without
         // side effects, so the order does not matter.
         let Ok(behind) = self.behind(n)? else {
@@ -377,7 +484,10 @@ impl<'a> Resolver<'a> {
         let own = |prop: &str| self.text(self.styles.get(n, prop));
         let inherited = |i: usize| self.text(self.specified_inherited(n, i)?);
         let computed = |prop: &str| self.computed(n, prop);
-        let mut css = Resolved::new(self.budget);
+        let mut css = Values {
+            entries: Vec::with_capacity(48),
+            replay: Box::default(),
+        };
         let mut put = |k: &'static str, v: PyValue| css.push(k, v);
         put(
             "font-size",
@@ -539,7 +649,7 @@ impl<'a> Resolver<'a> {
                 break known;
             }
             chain.push(cur);
-            match step(cur)? {
+            match self.walk(|| step(cur))? {
                 Step::Here => break Memo::At(cur),
                 Step::Stop => break Memo::Nowhere,
                 Step::Up => match self.dom.parent(cur) {
@@ -635,7 +745,7 @@ impl<'a> Resolver<'a> {
                 cur = p;
             }
             for &m in chain.iter().rev() {
-                above = KNOWN | above | own(m)?;
+                above = KNOWN | above | self.walk(|| own(m))?;
                 self.decoration[m.index()].set(above);
             }
         }
@@ -665,7 +775,7 @@ impl<'a> Resolver<'a> {
             cur = p;
         }
         for &m in chain.iter().rev() {
-            let size = self.size_px(m, self.styles.get(m, "font-size"), inherited)?;
+            let size = self.walk(|| self.size_px(m, self.styles.get(m, "font-size"), inherited))?;
             self.sizes[m.index()].set(Some(size));
             inherited = size;
         }
@@ -850,7 +960,7 @@ impl<'a> Resolver<'a> {
             }
             chain.push(cur);
             if FILL_TAGS.contains(&self.dom.tag(cur)) {
-                match self.box_background(cur)? {
+                match self.walk(|| self.box_background(cur))? {
                     Ok(None) => {}
                     Ok(Some(fill)) => break Ok(Some(fill & 0xFF_FFFF)),
                     Err(e) => break Err(e),
@@ -909,7 +1019,7 @@ impl<'a> Resolver<'a> {
     /// `_vertical_box`: in a vertical-rl file, the margins and paddings put in kfxgen's slots,
     /// each from the book's value of the physical side it stands for, else the user agent's
     /// own for that slot (`data-kfxgen-v-author`, `-v-ua`).
-    fn vertical_box(&self, css: &mut Resolved<'_>, n: NodeId) -> Result<(), css::Error> {
+    fn vertical_box(&self, css: &mut Values, n: NodeId) -> Result<(), css::Error> {
         let Some(authored) = self.dom.attr(n, V_AUTHOR) else {
             return Ok(());
         };
@@ -1040,6 +1150,173 @@ fn background_parts(value: &str) -> Vec<&str> {
 mod tests {
     use super::*;
     use crate::css::DEFAULT_PROFILE;
+
+    /// A spine file of `body` styled with `sheet`, flattened as `read_book` would.
+    fn file_of(body: &str, sheet: &str) -> File {
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{body}</body></html>"#
+        );
+        let mut dom = crate::dom::parse(page.as_bytes()).unwrap();
+        css::prepare_body(&mut dom);
+        let href = "OEBPS/a.xhtml";
+        let sheet = css::parse_sheet(sheet, css::Origin::Book, href, 0, &mut |_| None).unwrap();
+        let first = css::cascade(&mut dom, href, vec![sheet], &DEFAULT_PROFILE).unwrap();
+        let mut namer = css::ClassNamer::default();
+        let flat = css::flatten(&mut dom, href, first, &mut namer, &DEFAULT_PROFILE).unwrap();
+        File {
+            href: href.into(),
+            dom,
+            flat,
+            first_pass_rules: Vec::new(),
+        }
+    }
+
+    /// A page asking every part of `resolve`, with values of a unit or more to copy, and to
+    /// read on each walk up the ancestors (font size, an inherited property, decoration, fill).
+    fn busy_page() -> File {
+        let long = format!("'{}', serif", "F".repeat(150));
+        // Values the cascade keeps as written, each of a unit or more.
+        let zeros = "0".repeat(80);
+        let lines = "underline ".repeat(10);
+        let px = " + 1px".repeat(12);
+        let sheet = format!(
+            "body {{ font-family: {long}; line-height: 1.5em; color: #123456;
+                     text-emphasis-style: \"{zeros}\" }}
+             div.box {{ background: #eeeeee url(a{zeros}.png); font-size: calc(1em{px});
+                        text-decoration: {lines} }}
+             p {{ text-indent: 2em; margin-left: 1em; font-size: 0.9em }}
+             p::first-letter {{ font-size: 2em; float: left; x-long: {long} }}
+             q {{ quotes: '\u{201c}' '\u{201d}' }}
+             q::before {{ content: open-quote }}
+             hr {{ height: 3px }}
+             span.l {{ letter-spacing: 0.1em; font-family: {long} }}
+             td {{ border: 1px solid black; padding: 2px }}"
+        );
+        file_of(
+            r#"<div class="box" lang="en"><p>One <q>two</q> <span class="l">three</span></p>
+               <hr/><p lang="fr">Quatre <a href="x">cinq</a></p></div>
+               <div data-kfxgen-v-author="margin-right padding-top" data-kfxgen-v-ua="margin-left:1em;padding-bottom:2px"><p>six</p></div>
+               <table><tr><td>seven</td></tr></table>"#,
+            &sheet,
+        )
+    }
+
+    /// What `resolve` gave before it kept its values: worked out on every call.
+    fn resolve_anew(r: &Resolver<'_>, n: NodeId) -> Result<Option<PyValue>, css::Error> {
+        let Some(values) = r.work_out(n)? else {
+            return Ok(None);
+        };
+        let resolved = Resolved {
+            values: Rc::new(values),
+            budget: r.budget,
+        };
+        resolved.to_py().map(Some)
+    }
+
+    /// The elements of `file` in document order, then reversed, then in order again.
+    fn three_passes(file: &File) -> Vec<NodeId> {
+        let all: Vec<NodeId> = file.dom.descendants().collect();
+        let mut order = all.clone();
+        order.extend(all.iter().rev());
+        order.extend(&all);
+        order
+    }
+
+    /// Each element of `file` resolved by [`three_passes`], kept and anew, each resolver with
+    /// its own budget: the same values, and the same units charged after every call. With
+    /// `left`, the budgets are spent after the first pass but for `left` units (-1: already
+    /// past the limit), and must run out at the same call.
+    fn kept_as_anew(file: &File, left: Option<i64>) {
+        let order = three_passes(file);
+        let (kept_budget, anew_budget) = (TextBudget::new(), TextBudget::new());
+        let kept = Resolver::new(file, &DEFAULT_PROFILE, &kept_budget);
+        let anew = Resolver::new(file, &DEFAULT_PROFILE, &anew_budget);
+        let all = order.len() / 3;
+        for (i, &n) in order.iter().enumerate() {
+            if i == all
+                && let Some(left) = left
+            {
+                let spend = (MAX_CASCADE_DECLS - kept_budget.charged()) as i64 - left;
+                let spend = spend as usize;
+                assert_eq!(kept_budget.charge_units(spend).is_ok(), left >= 0);
+                assert_eq!(anew_budget.charge_units(spend).is_ok(), left >= 0);
+            }
+            let got = kept
+                .resolve(n)
+                .and_then(|r| r.map(|r| r.to_py()).transpose());
+            let want = resolve_anew(&anew, n);
+            assert_eq!(
+                format!("{got:?}"),
+                format!("{want:?}"),
+                "{left:?}: call {i}, {n:?}"
+            );
+            assert_eq!(
+                kept_budget.charged(),
+                anew_budget.charged(),
+                "{left:?}: call {i}"
+            );
+            if want.is_err() {
+                break;
+            }
+        }
+        // The page charges units on every pass: a budget left short runs out.
+        if left.is_some() {
+            assert!(kept_budget.charged() > MAX_CASCADE_DECLS, "{left:?}");
+        }
+    }
+
+    /// Kept values give what working them out again gives, and charge the same after every
+    /// call, as the budget runs out too: the same call fails, with the same units charged.
+    #[test]
+    fn kept_values_charge_as_values_worked_out_anew() {
+        let file = busy_page();
+        // How many units are left once every element has been resolved once; -1 for a budget
+        // already spent, as another resolver of the file or the book's other files can leave it.
+        for left in [None, Some(-1), Some(0), Some(1), Some(3), Some(7), Some(40)] {
+            kept_as_anew(&file, left);
+        }
+    }
+
+    /// More elements than [`KEPT`]: an element whose slot another took is worked out again, as
+    /// it was, and charged as it was.
+    #[test]
+    fn values_another_element_took_the_slot_of_are_worked_out_again() {
+        let spans = "<span class=\"l\">w</span><i>x</i>".repeat(KEPT / 2 + 32);
+        let file = file_of(
+            &format!("<p>{spans}</p>"),
+            &format!("span.l {{ font-family: '{}' }}", "F".repeat(100)),
+        );
+        assert!(file.dom.node_count() > KEPT + 32);
+        kept_as_anew(&file, None);
+    }
+
+    /// An element named `span` for one extraction resolves as a `<span>` (a `<p>` has no
+    /// `::first-letter` then), and as itself again after, whichever was asked first.
+    #[test]
+    fn an_element_walked_as_a_span_is_not_kept() {
+        let file = file_of("<p>x</p>", "p::first-letter { color: red }");
+        let p = (file.dom.descendants())
+            .find(|&n| file.dom.tag(n) == "p")
+            .unwrap();
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+        let first_letter = || {
+            let r = resolver.resolve(p).unwrap().unwrap();
+            r.get("first-letter").unwrap().cloned().unwrap()
+        };
+        let red = PyValue::Dict(vec![(
+            PyValue::Str("color".into()),
+            PyValue::Str("red".into()),
+        )]);
+        file.dom.walk_as_span(p, true);
+        assert_eq!(first_letter(), PyValue::None);
+        file.dom.walk_as_span(p, false);
+        assert_eq!(first_letter(), red);
+        file.dom.walk_as_span(p, true);
+        assert_eq!(first_letter(), PyValue::None);
+        file.dom.walk_as_span(p, false);
+        assert_eq!(first_letter(), red);
+    }
 
     #[test]
     fn keyword_table_is_calibres_default_profile() {

@@ -580,6 +580,30 @@ fn anchors_at_the_node_limit() {
     converts_under_the_ceiling("anchors at the node limit", &path);
 }
 
+/// One file of anchors to the file's node limit, 100 to a paragraph, all inside 150 nested
+/// `<div>`s, so one child of `<body>` holds them: the resolver keeps the values of a few
+/// elements, not of each one asked (that took 1.1 GB).
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn anchors_of_one_nested_file_at_the_file_limit() {
+    let anchors = MAX_DOM_NODES * 98 / 100 / 2 - 1_000;
+    let mut body = "<div>".repeat(150);
+    for i in 0..anchors {
+        if i % 100 == 0 {
+            body += "<p>w";
+        }
+        body += &format!(r#"<a id="a{i}"/>"#);
+        if i % 100 == 99 || i == anchors - 1 {
+            body += "</p>";
+        }
+    }
+    body += &"</div>".repeat(150);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path, &[Part::page("f0.xhtml".into(), "", &body)]);
+    converts_under_the_ceiling("anchors of one nested file at the file limit", &path);
+}
+
 /// Plain paragraphs read as HTML to the node limit, 240,000 to a page: refused by the block
 /// limit in the walk, after the book is read and styled.
 #[test]

@@ -248,6 +248,11 @@ impl Dom {
         self.el(n).span.set(span);
     }
 
+    /// Whether `n` is named `span` for now by [`Dom::walk_as_span`].
+    pub(crate) fn walked_as_span(&self, n: NodeId) -> bool {
+        self.el(n).span.get()
+    }
+
     /// The element's namespace URI; None for an element in no namespace.
     pub fn namespace(&self, n: NodeId) -> Option<&str> {
         self.ns_name(self.el(n).ns)
