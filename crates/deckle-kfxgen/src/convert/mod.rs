@@ -54,6 +54,10 @@ pub use inline_style::{
 };
 pub use notes::{book_link_targets, footnote_keys, note_pair_ids, note_target_ids};
 pub use options::ConvertOptions;
+
+/// The refusal features [`ConvertOptions::unsupported_as_text`] replaces: a book refused for
+/// one of these converts with the switch on.
+pub const AS_TEXT: &[&str] = &["math", pictures::DATA_URI];
 pub use package::{CalibreOpf, Nav, NavLink, Ncx};
 pub(crate) use package::{item_path, kfxgen_paths};
 pub use pictures::css_background_image;

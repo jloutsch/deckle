@@ -1296,3 +1296,16 @@ back at the end (0.43 s for 240,000 paragraphs; 1.2 to 1.5 s for 480,000 in 8 fi
 the write then refuses as holding too many values), so a conversion can run that long past
 its deadline. The longest is the picture: a conversion stops at most about 1.7 s after its
 deadline, about 300 s plus 1.7 s in all (release build, measured).
+
+## Math written as its text
+
+kfxgen draws each MathML `<math>` as an image. The port refuses a book holding one
+(`Error::Unsupported`, "math"), as before. With `ConvertOptions::unsupported_as_text` on (the
+app turns it on when Kindle Previewer is missing) the book converts and each `<math>` is
+written as its text: its `alttext` attribute, trimmed, or without one its own text with
+whitespace collapsed to single spaces. The text is an ordinary run of the paragraph around it,
+charged to the file's text budget like any text, and a `<math>` drawn as a block is a line of
+its paragraph as other inline blocks are. A `<math>` that is not shown writes nothing, and a
+block holding one is no longer refused. One warning per book says how many were written so:
+"math written as its text in N places: the built-in converter can't draw math yet". With the
+switch off nothing changes.

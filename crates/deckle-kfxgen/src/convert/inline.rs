@@ -18,9 +18,11 @@
 //! of each. Each element's and each segment's flags are a copy (Python shares one set): the
 //! text in them is charged to the file's [`TextBudget`](super::TextBudget), so a long link
 //! target over many segments ends in refusing the file, not in work and memory without bound.
-//! A `<math>` is refused, as the converter refuses every `<math>` (plan decision 2).
+//! A `<math>` is refused, as the converter refuses every `<math>` (plan decision 2), unless the
+//! walk is asked to write it as its text ([`Walk::math_as_text`]).
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use deckle_limits::MAX_DEPTH;
 
@@ -614,6 +616,10 @@ pub struct Walk<'a, 's> {
     unturned: Vec<bool>,
     /// `_Q_DOCUMENT`'s marks for this file, once a `<q>` asks.
     quotes: Option<Result<QMarks, Raised>>,
+    /// Write each `<math>` as its text, not refuse it (`ConvertOptions::unsupported_as_text`).
+    math_as_text: bool,
+    /// The `<math>`s written as text so far in this file.
+    math_texts: Cell<usize>,
 }
 
 impl<'a, 's> Walk<'a, 's> {
@@ -632,7 +638,27 @@ impl<'a, 's> Walk<'a, 's> {
             link_work: 0,
             unturned: vec![false; n],
             quotes: None,
+            math_as_text: false,
+            math_texts: Cell::new(0),
         }
+    }
+
+    /// Writes each `<math>` as its `alttext`, or its own text without it, instead of refusing
+    /// the file.
+    #[must_use]
+    pub fn math_as_text(mut self, on: bool) -> Self {
+        self.math_as_text = on;
+        self
+    }
+
+    /// How many `<math>`s this walk has written as text.
+    pub fn math_texts(&self) -> usize {
+        self.math_texts.get()
+    }
+
+    /// Whether a `<math>` is written as text.
+    pub(super) fn writes_math_as_text(&self) -> bool {
+        self.math_as_text
     }
 
     /// How many elements and children the link check (`_is_all_its_link_shows`) has looked
@@ -1196,7 +1222,25 @@ impl<'a, 's> Walk<'a, 's> {
             return Ok(Some(job));
         }
         if local == "math" {
-            return Err(self.unsupported("math"));
+            if !self.math_as_text {
+                return Err(self.unsupported("math"));
+            }
+            // Its text as a run of the paragraph; its children are not walked.
+            let alt = py::strip(dom.attr(n, "alttext").unwrap_or_default());
+            let text = if alt.is_empty() {
+                words(&dom.itertext(n))
+            } else {
+                words(alt)
+            };
+            self.resolver.charge(text.len())?;
+            if !text.is_empty() {
+                bufs[out].push(self.run(text, &job.cur)?);
+            }
+            for id in subtree_anchor_ids(dom, n) {
+                bufs[out].push(Self::mark(&id));
+            }
+            self.math_texts.set(self.math_texts.get().saturating_add(1));
+            return Ok(None);
         }
         // 縦中横, in a vertical-rl file only (mark_vertical_margins marked it).
         if !at.root

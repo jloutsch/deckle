@@ -368,6 +368,8 @@ fn items_within(
     let mut orphan_keys: Vec<String> = Vec::new();
     // Files whose SVG pictures draw words, said once.
     let mut svg_text_files = 0;
+    // The `<math>`s written as text, said once.
+    let mut math_texts = 0usize;
     // The next file's first block id.
     let mut next_id = 0usize;
     for (i, &f) in spine.iter().enumerate() {
@@ -435,8 +437,10 @@ fn items_within(
             blocks_left: max_blocks.saturating_sub(next_id.saturating_add(cells)),
             max_blocks,
         };
-        let walked = extract_blocks(&mut Walk::new(file, &resolver, serials), &extract)
+        let mut walk = Walk::new(file, &resolver, serials).math_as_text(opts.unsupported_as_text);
+        let walked = extract_blocks(&mut walk, &extract)
             .and_then(|got| Ok((file_writing_mode(&file.dom, &resolver)?, got)));
+        math_texts = math_texts.saturating_add(walk.math_texts());
         let (writing_mode, mut got) = match walked {
             Ok(walked) => walked,
             // kfxgen logs the file as failed and goes on without it.
@@ -522,6 +526,15 @@ fn items_within(
                 "  Words drawn in SVG pictures in {svg_text_files} file{} are written after the \
                  picture, not over it (#231)",
                 if svg_text_files == 1 { "" } else { "s" }
+            ),
+        );
+    }
+    if math_texts > 0 {
+        warn(
+            warnings,
+            format!(
+                "math written as its text in {math_texts} places: the built-in converter can't \
+                 draw math yet"
             ),
         );
     }

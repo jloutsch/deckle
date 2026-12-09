@@ -109,6 +109,27 @@ fn a_file_past_the_readers_limit_is_too_large() {
     );
 }
 
+/// Math written as its text says so once for the book, counting every place.
+#[test]
+fn math_as_text_says_so_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let m = r#"<math xmlns="http://www.w3.org/1998/Math/MathML" alttext="x"><mi>x</mi></math>"#;
+    let a = format!("<p>a {m}</p>");
+    let b = format!("<p>b {m}</p>");
+    book_of_pages(&path, &[("a.xhtml", &a), ("b.xhtml", &b)], &[]);
+    let opts = ConvertOptions {
+        unsupported_as_text: true,
+        ..ConvertOptions::default()
+    };
+    let got = convert(&path, &opts).unwrap();
+    let said: Vec<&String> = got.warnings.iter().filter(|w| w.contains("math")).collect();
+    assert_eq!(
+        said,
+        ["math written as its text in 2 places: the built-in converter can't draw math yet"]
+    );
+}
+
 /// Math is refused, naming the file; the warning said for the file before it is kept.
 #[test]
 fn math_is_unsupported_and_the_warnings_before_it_are_kept() {

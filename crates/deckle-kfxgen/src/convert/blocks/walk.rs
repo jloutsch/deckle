@@ -908,9 +908,13 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
         }
         // `_label_texts`: a block holding an equation, hidden or not (a shown one is refused
         // by the inline walk already).
-        if dom.subtree(elem).any(|d| {
-            !dom.is_comment(d) && matches!(dom.qualified(d), (None | Some(MATHML_NS), "math"))
-        }) {
+        // With math written as text, a shown one is in the paragraph already and a hidden one
+        // writes nothing.
+        if !self.w.writes_math_as_text()
+            && dom.subtree(elem).any(|d| {
+                !dom.is_comment(d) && matches!(dom.qualified(d), (None | Some(MATHML_NS), "math"))
+            })
+        {
             return Err(self.unsupported("math"));
         }
         fields.push(("anchor_offsets", Field::Py(offsets(&block_ids, &marks))));

@@ -8,8 +8,9 @@ use std::time::Instant;
 use deckle_kfx::fixtures;
 use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{
-    Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, css_background_image,
-    flatten_deep_nesting, initial, inline_blocks_as_spans, normalize_runs_with_anchors,
+    ConvertOptions, Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, convert,
+    css_background_image, flatten_deep_nesting, initial, inline_blocks_as_spans,
+    normalize_runs_with_anchors,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::dom::NodeId;
@@ -241,6 +242,98 @@ fn math_is_refused_by_name() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+const MATHML: &str = "http://www.w3.org/1998/Math/MathML";
+
+/// The paragraph text the inline walk gives `<p>` of `html` with math written as text on.
+fn text_with_math_as_text(html: &str) -> (String, usize) {
+    let file = page(html, "");
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials).math_as_text(true);
+    let segs = walk.inline(first(&file, "p")).unwrap();
+    (normalize_runs_with_anchors(&segs).0, walk.math_texts())
+}
+
+#[test]
+fn math_becomes_its_alttext_when_asked() {
+    let html = format!(
+        "<p>x <math xmlns=\"{MATHML}\" alttext=\" a+b \"><mi>q</mi><mo>+</mo><mi>r</mi></math> y</p>"
+    );
+    assert_eq!(text_with_math_as_text(&html), ("x a+b y".to_owned(), 1));
+}
+
+#[test]
+fn math_without_alttext_becomes_its_text() {
+    let html = format!("<p>x <math xmlns=\"{MATHML}\"><mi>a</mi>\n  <mi>b</mi></math> y</p>");
+    assert_eq!(text_with_math_as_text(&html), ("x a b y".to_owned(), 1));
+    let html = format!("<p>x <math xmlns=\"{MATHML}\"><mi>a</mi><mo>+</mo><mi>b</mi></math> y</p>");
+    assert_eq!(text_with_math_as_text(&html), ("x a+b y".to_owned(), 1));
+}
+
+/// A book of one page `body`, converted with math written as text.
+fn text_of_book_with_math_as_text(body: &str) -> Result<String, String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    crate::convert_book::book_of_pages(&path, &[("a.xhtml", body)], &[]);
+    let opts = ConvertOptions {
+        unsupported_as_text: true,
+        ..ConvertOptions::default()
+    };
+    let got = convert(&path, &opts).map_err(|e| format!("{e:?}"))?;
+    let chapters = got
+        .model
+        .args
+        .get("chapters")
+        .and_then(PyValue::as_list)
+        .unwrap();
+    Ok(chapters
+        .iter()
+        .map(|c| c.get("text").and_then(PyValue::as_str).unwrap())
+        .collect::<Vec<_>>()
+        .join("|"))
+}
+
+#[test]
+fn block_math_becomes_its_own_paragraph() {
+    let body = format!(
+        "<p>Before.</p><math xmlns=\"{MATHML}\" display=\"block\" alttext=\"E=mc^2\"><mi>E</mi></math><p>After.</p>"
+    );
+    assert_eq!(
+        text_of_book_with_math_as_text(&body).unwrap(),
+        "Before.\n\nE=mc^2\n\nAfter."
+    );
+}
+
+#[test]
+fn math_in_a_cell_a_list_a_link_and_a_heading_becomes_text() {
+    let m = |t: &str| format!("<math xmlns=\"{MATHML}\" alttext=\"{t}\"><mi>z</mi></math>");
+    let body = format!(
+        "<h1>H {h}</h1><table><tr><td>C {c}</td></tr></table><ul><li>L {l}</li></ul><p><a href=\"a.xhtml\">K {k}</a></p>",
+        h = m("hh"),
+        c = m("cc"),
+        l = m("ll"),
+        k = m("kk"),
+    );
+    let text = text_of_book_with_math_as_text(&body).unwrap();
+    for want in ["H hh", "C cc", "L ll", "K kk"] {
+        assert!(text.contains(want), "{want:?} not in {text:?}");
+    }
+}
+
+/// 1 MB of text costs the same inside a `<math>` as in a paragraph: the same book, or the
+/// same refusal.
+#[test]
+fn a_megabyte_of_math_text_counts_like_paragraph_text() {
+    let big = "1".repeat(1 << 20);
+    let plain = text_of_book_with_math_as_text(&format!("<p>{big}</p>"));
+    let math = text_of_book_with_math_as_text(&format!(
+        "<p><math xmlns=\"{MATHML}\"><mn>{big}</mn></math></p>"
+    ));
+    assert_eq!(plain, math);
+    assert!(plain.is_ok(), "{:?}", plain.map(|t| t.len()));
 }
 
 /// A paragraph of `deep` nested spans, the innermost holding "x".

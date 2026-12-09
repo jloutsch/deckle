@@ -16,4 +16,8 @@ pub struct ConvertOptions {
     pub disable_approximate_pages: bool,
     /// `kfxgen_embed_original_images`: pictures as the book has them, not optimized.
     pub embed_original_images: bool,
+    /// Write what the built-in converter can't draw as its text, where it would refuse the
+    /// book: each `<math>` as its `alttext`, or its own text. Not a kfxgen option; see
+    /// [`crate::convert::AS_TEXT`] for what it replaces.
+    pub unsupported_as_text: bool,
 }

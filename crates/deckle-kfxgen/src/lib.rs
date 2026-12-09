@@ -16,6 +16,7 @@ pub mod load;
 pub mod pyvalue;
 mod run;
 
+pub use convert::AS_TEXT;
 pub use run::{Failure, Native, Refusal, epub_to_kfx};
 
 /// A regex from a pattern written in this crate's source.
