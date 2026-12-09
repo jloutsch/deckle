@@ -1,0 +1,108 @@
+# kfxgen port audited with rust-anything: outcome
+
+Date: 2026-12-09. Issue: jloutsch/deckle#113 (part 1, steps 1 to 6; each step's details are in
+the issue's comments). Audited: `deckle-kfxgen` on `feat/native-kfx-converter` (`921ad7b9`,
+phases 1 to 4) against kfxgen `90e8054`. Tool: rust-anything 5.2.0. The audit's harness lived
+in a scratch worktree and was not committed; kfxgen was used only through a `git archive`
+export.
+
+## Verdict
+
+**No-go on converting kfxgen again in full (part 2 as written). Go on two smaller things:
+bring the current port up to `gate`'s rules in place (about 3 days), and a one-unit trial
+of rust-anything's own conversion to measure it against ours (about 1 day).**
+
+The current port matched kfxgen on every recorded case it could take. The gaps the audit found
+are missing comments and missing tests, which can be added to the port as it is. A full
+reconversion would cost an estimated 15 to 25 working days. It would also have to reach the
+byte-identical output this port already has, and rust-anything can't record the units that read
+Calibre's book objects without a workaround nobody has tried.
+
+## What was found
+
+### Recorded cases (step 4)
+kfxgen's `inline_style.py` was recorded with `rust-anything record --from-tests`: 11,285 cases
+covering 97% of its lines. Each case was replayed against the port's Rust:
+
+| | Cases |
+|---|---|
+| Compared, across 38 functions | 7,295 |
+| Same answer as kfxgen | 7,278 |
+| Different, none a port bug | 17 |
+| No counterpart in the port, by design | 1,833 |
+| Generated input of a type the port never receives | 2,157 |
+
+The 17 differences:
+- 14 are a rust-anything fault: it replays a `frozenset` as a `set`, and kfxgen raises on that.
+- 1 is the harness, which passed `None` where the port takes a resolved style.
+- 2 are `page_bidi` on "blocks" that aren't blocks, which the book model never holds.
+
+The 1,833 cases with no counterpart are equations and pictures inside a paragraph's text, which
+the port refuses (Previewer makes those books under `auto`), and `without_ruby`-style functions
+that the port's typed flags make unnecessary. The port never panicked.
+
+### `gate`'s rules (step 5)
+Checked by reading the code and with `cargo llvm-cov`. `gate` itself wasn't run: the port wasn't
+made with `bridge`, so `gate` has no crate to check.
+
+| Rule | Result |
+|---|---|
+| No `unwrap`/`expect`/`panic!` where kfxgen raises, unless marked `// INFALLIBLE:` | 119 sites. None found reachable from a bad book, none marked. |
+| No silent defaults | None found in the 20 of 125 read. |
+| No hand-written copies of library code | One: `convert/font_table.rs` copies fontTools' WOFF unpacking to match its bytes. |
+| Every intentional failure reached by a test | 174 of 259. 31 of the unreached mirror kfxgen: 5 Python-style errors, 26 `Unsupported`. |
+| At most 3× the original's lines plus 50 | 2.5× (45,579 against 17,934). |
+| No `unsafe` without SAFETY; no `unimplemented!` | None of either. |
+
+A panic can't crash Deckle: `run.rs` turns it into `Refusal::Invalid`, and under `auto` the book
+goes to Previewer. Line coverage of `src/` is 95.9%.
+
+### Test findings outside the rules
+- **Two timing tests depend on machine load.**
+  `a_table_of_20000_cells_converts_under_the_cost_limit` and
+  `many_pictures_and_svg_parts_take_linear_time` fail when run alongside the other heavy tests,
+  and pass alone.
+- **Six timing tests fail under coverage instrumentation,** at 11 to 52 s. That's expected, but
+  it means `cargo llvm-cov` needs `--ignore-run-fail` to write its report.
+
+### What rust-anything can and can't do here (steps 2 and 3)
+- `analyze` splits kfxgen into 18 units: 6 ready, 11 caution, 1 blocked. The blocked one,
+  `kp_calibre_converter.py`, is the Previewer path, which Deckle doesn't need.
+- `record` works on plain-value units, with a stand-in for `calibre.customize.conversion` on
+  `PYTHONPATH`. Use `--from-tests`: kfxgen has no type hints, so 47% of rust-anything's generated
+  inputs only raise errors.
+- `record` hasn't been tried on units that take Calibre's book objects (`convert_oeb_to_kfx`, the
+  extractors, `font_table.py`'s `Stylizer`). It would need Calibre's Python, and rust-anything has
+  no setting to choose the interpreter.
+- Faults to report to rust-anything, if wanted:
+  - a `frozenset` is replayed as a `set`;
+  - there is no setting for the Python interpreter.
+
+## Why no-go on a full reconversion
+
+1. **No defect to fix.** Every recorded case the port could take matched. The port's own checks
+   are already stricter at the output: every fixture and corpus book comes out byte-identical to
+   kfxgen's.
+2. **Size.** kfxgen has about 22,000 code lines Deckle would need ported (17,271 in the
+   plugin's own files without the Previewer path and equation drawing, 4,954 in `kfxlib_minimal`). `converter.py` (8,205)
+   and `native_generator.py` (7,248) are each one unit. The first port took about 10 working days
+   (2026-11-10 to 11-20). Redone one unit at a time, with a recording, `diff`, `gate` and the
+   user's go-ahead before each next unit, an estimated 15 to 25 working days.
+3. **The hardest part isn't recordable as it stands.** The book reading (our phase 2) works on
+   Calibre objects. Recording it would first need a `calibre-debug` shim, untried.
+4. **The audit's gaps can be fixed in place,** for about a fifth of the cost.
+
+## Recommended instead
+
+| Work | Estimate |
+|---|---|
+| `// INFALLIBLE: <why>` on the 119 panic sites, or `Err` where a reason doesn't hold | 0.5 day |
+| Tests for the 31 unreached failure sites that mirror kfxgen (5 raises, 26 `Unsupported`) | 1.5 days |
+| Make the two timing tests independent of machine load | 0.5 day |
+| Record `font_table.py` and `image_optimize.py` with `--from-tests` and replay them, as for `inline_style.py` | 0.5 day |
+| **Total** | **about 3 days** |
+
+Then, optionally, a **one-unit trial of part 2**: `bridge`, port and `gate` `inline_style.py`
+with rust-anything on its own branch, reusing the 11,285 recorded cases. Compare it with
+`convert/inline_style.rs` on lines, speed and what each set of checks catches. About 1 day. If
+the trial's port is clearly better, part 2 can go ahead unit by unit with that evidence.
