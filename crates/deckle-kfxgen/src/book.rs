@@ -21,6 +21,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use deckle_kfx::epub_zip::{EpubReader, InspectError, join, percent_decode};
 use deckle_limits::{MAX_BOOK_DOM_NODES, XmlError};
@@ -302,10 +303,20 @@ thread_local! {
     static SHEET_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// The most heap bytes the sheets [`LinkedSheets`] keeps may hold ([`heap_bytes`]): past it a
+/// sheet is read for each file that links it, as before, so a book holds at most this much more.
+const MAX_LINKED_SHEET_BYTES: usize = 64 * 1024 * 1024;
+
 /// The linked stylesheets a book's files have read, by their path from the EPUB root
 /// ([`file_sheets`]): each as read with its first rule index 0 and its `@page` rules dropped,
-/// with the rules and declaration units reading it charged.
-pub type LinkedSheets = HashMap<String, (Sheet, (usize, usize))>;
+/// with the rules and declaration units reading it charged. Sheets are kept until they hold
+/// [`MAX_LINKED_SHEET_BYTES`]; the rest are read for each file.
+#[derive(Default)]
+pub struct LinkedSheets {
+    sheets: HashMap<String, (Sheet, (usize, usize))>,
+    /// The [`heap_bytes`] of the kept sheets.
+    held: usize,
+}
 
 /// A spine file's stylesheets in Calibre's order (`stylizer.py` `Stylizer.__init__`): each
 /// `<style>` and `<link rel=stylesheet>` in document order, with their imports. A linked
@@ -316,7 +327,7 @@ pub type LinkedSheets = HashMap<String, (Sheet, (usize, usize))>;
 /// file's sheets share one budget: [`deckle_limits::MAX_STYLE_RULES`] and
 /// [`deckle_limits::MAX_STYLE_DECLS`] hold for all of them together, charged as they are read.
 ///
-/// `linked` holds the linked sheets the book's earlier files read: one in it is not read
+/// `linked` holds linked sheets the book's earlier files read: one in it is not read
 /// again, but charged to this file what reading it charged, with its rule indexes moved to
 /// follow the file's sheets before it. One that would pass the limits is read again, so it is
 /// refused as reading it would refuse it.
@@ -397,7 +408,7 @@ pub fn file_sheets(
                 }
                 // `path = item.abshref(urlnormalize(href))`.
                 let path = abshref(href, &urlnormalize(link));
-                if let Some((sheet, (rules, decls))) = linked.get(&path)
+                if let Some((sheet, (rules, decls))) = linked.sheets.get(&path)
                     && budget.has_room(*rules, *decls)
                 {
                     budget.charge(*rules, *decls);
@@ -416,13 +427,15 @@ pub fn file_sheets(
                         sheet.page.clear();
                         let sheet_at = reindexed(&sheet, next);
                         // A sheet whose import could not be read is not kept: the book stops.
-                        if failed.borrow().is_none() {
+                        let held = linked.held.saturating_add(heap_bytes(&sheet));
+                        if failed.borrow().is_none() && held <= MAX_LINKED_SHEET_BYTES {
                             let after = budget.spent();
                             let charged = (
                                 after.0.saturating_sub(before.0),
                                 after.1.saturating_sub(before.1),
                             );
-                            linked.insert(path, (sheet, charged));
+                            linked.held = held;
+                            linked.sheets.insert(path, (sheet, charged));
                         }
                         sheet_at
                     })
@@ -438,6 +451,36 @@ pub fn file_sheets(
         sheets.push(sheet);
     }
     Ok(sheets)
+}
+
+/// About the heap bytes `sheet` holds: each allocation's capacity rounded up to 16 bytes, as
+/// allocators round them, and the declarations the selectors of a list share counted once. A
+/// sheet's text is not held once read: parsed, it can take 25 times its bytes.
+fn heap_bytes(sheet: &Sheet) -> usize {
+    let round = |n: usize| n.next_multiple_of(16);
+    let decls = |d: &Decls| {
+        let strings: usize = (d.iter())
+            .map(|(k, v)| round(k.capacity()) + round(v.value.capacity()))
+            .sum();
+        round(d.capacity() * size_of::<(String, css::Decl)>()) + strings
+    };
+    let mut seen = HashSet::new();
+    let rules: usize = (sheet.rules.iter())
+        .map(|r| {
+            // An `Arc`'s two counts, then the `Vec`.
+            let shared = if seen.insert(Arc::as_ptr(&r.decls)) {
+                round(2 * size_of::<usize>() + size_of::<Decls>()) + decls(&r.decls)
+            } else {
+                0
+            };
+            round(r.selector.capacity()) + shared
+        })
+        .sum();
+    let font_face: usize = sheet.font_face.iter().map(decls).sum();
+    round(sheet.rules.capacity() * size_of::<Rule>())
+        + rules
+        + round(sheet.font_face.capacity() * size_of::<Decls>())
+        + font_face
 }
 
 /// `sheet`, read with its first rule index 0, as read with `first`: each index counted on from
@@ -605,6 +648,65 @@ mod tests {
         r#"span font-family=Some(Str("serif"))"#,
         r#"span text-indent=Some(Str("1em"))"#,
     ];
+
+    /// Once the kept sheets would hold more than [`MAX_LINKED_SHEET_BYTES`], a further sheet is
+    /// read for each file that links it, a kept one is still not, and each file's sheets and
+    /// cascade are what reading every link gives.
+    #[test]
+    fn a_sheet_past_the_cap_is_read_for_each_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // `text/one.xhtml` and `text/three.xhtml` both link `css/a.css`, which imports `b.css`.
+        let path = three_files_linking_one_sheet(dir.path());
+        let mut zip = EpubReader::open(&path).unwrap();
+        let css_items = stylesheets(&read_package(&mut zip).unwrap());
+        let docs: Vec<(&str, Dom)> = ["text/one.xhtml", "text/three.xhtml"]
+            .into_iter()
+            .map(|href| (href, dom::parse(&zip.read_bytes(href).unwrap()).unwrap()))
+            .collect();
+        let mut sheets_and_cascade = |linked: &mut LinkedSheets, href: &str, dom: &Dom| {
+            let sheets = file_sheets(&mut zip, &css_items, linked, href, dom).unwrap();
+            let mut dom = dom.clone();
+            prepare_body(&mut dom);
+            let cascaded = cascade(&mut dom, href, sheets.clone(), &DEFAULT_PROFILE).unwrap();
+            (sheets, format!("{:?}", cascaded.specified))
+        };
+        // What every link read gives.
+        let want: Vec<_> = (docs.iter())
+            .map(|(href, dom)| sheets_and_cascade(&mut LinkedSheets::default(), href, dom))
+            .collect();
+
+        // What `css/a.css` holds once kept.
+        let mut alone = LinkedSheets::default();
+        sheets_and_cascade(&mut alone, docs[0].0, &docs[0].1);
+        let held = alone.held;
+        assert!(held > 0);
+
+        // One byte too few left for it: it is read for each file.
+        let mut linked = LinkedSheets {
+            held: MAX_LINKED_SHEET_BYTES - held + 1,
+            ..LinkedSheets::default()
+        };
+        SHEET_PARSES.with(|c| c.set(0));
+        let got: Vec<_> = (docs.iter())
+            .map(|(href, dom)| sheets_and_cascade(&mut linked, href, dom))
+            .collect();
+        assert_eq!(SHEET_PARSES.with(std::cell::Cell::get), 3);
+        assert!(linked.sheets.is_empty());
+        assert_eq!(got, want);
+
+        // Just enough: it is kept and read once, and the cap is full.
+        let mut linked = LinkedSheets {
+            held: MAX_LINKED_SHEET_BYTES - held,
+            ..LinkedSheets::default()
+        };
+        SHEET_PARSES.with(|c| c.set(0));
+        let got: Vec<_> = (docs.iter())
+            .map(|(href, dom)| sheets_and_cascade(&mut linked, href, dom))
+            .collect();
+        assert_eq!(SHEET_PARSES.with(std::cell::Cell::get), 1);
+        assert_eq!(linked.held, MAX_LINKED_SHEET_BYTES);
+        assert_eq!(got, want);
+    }
 
     /// The same for a style error no file is named in.
     #[test]

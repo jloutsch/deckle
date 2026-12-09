@@ -853,3 +853,61 @@ fn two_thousand_files_linking_a_9_mb_sheet_cost() {
     );
     assert!(took < std::time::Duration::from_secs(3), "{took:?}");
 }
+
+/// A book of `files` spine files, `c.xhtml` then `f0.xhtml` …, each linking a sheet of its own of
+/// `rules` rules that match nothing, `.c{i}-{j} {a: 1}`.
+fn book_of_distinct_sheets(path: &std::path::Path, files: usize, rules: usize) {
+    let names: Vec<(String, String)> = (0..files)
+        .map(|i| {
+            let page = if i == 0 {
+                "c".to_owned()
+            } else {
+                format!("f{}", i - 1)
+            };
+            (format!("{page}.xhtml"), format!("s{i}.css"))
+        })
+        .collect();
+    let sheets: String = (0..files)
+        .map(|i| format!(r#"<item id="s{i}" href="s{i}.css" media-type="text/css"/>"#))
+        .collect();
+    let opf = opf_of_files(files - 1, &sheets);
+    let pages: Vec<String> = (names.iter())
+        .map(|(_, sheet)| page_with(&format!(r#"<link rel="stylesheet" href="{sheet}"/>"#)))
+        .collect();
+    let css: Vec<String> = (0..files)
+        .map(|i| (0..rules).map(|j| format!(".c{i}-{j}{{a:1}}\n")).collect())
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = Vec::new();
+    for (i, (page, sheet)) in names.iter().enumerate() {
+        entries.push((page.as_str(), pages[i].as_bytes()));
+        entries.push((sheet.as_str(), css[i].as_bytes()));
+    }
+    std::fs::write(path, zip_of(opf.as_bytes(), &entries)).unwrap();
+}
+
+/// The worst book for the linked sheets `read_book` keeps: 30 files each linking a sheet of its
+/// own of 49,000 rules, just under `MAX_STYLE_RULES` in each file and `MAX_BOOK_CASCADE_DECLS`
+/// for the book (2,954,010 units; 31 files are refused). No sheet is read twice, and each
+/// parsed takes about 18 MB from 0.7 MB of text, so only the first three are kept.
+/// Maximum resident set size (`/usr/bin/time -l`, release build, 3 runs each): 685-690 MB at
+/// commit dc5fffbf, 740-742 MB with the sheets kept, 1,220 MB when the cap counted the sheets'
+/// text (64 MiB of it held all 30). Release build: `cargo test --release -p deckle-kfxgen --test
+/// it -- --ignored --test-threads=1 --exact
+/// book::many_files_each_linking_a_large_sheet_of_its_own_cost --nocapture`.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn many_files_each_linking_a_large_sheet_of_its_own_cost() {
+    const FILES: usize = 30;
+    const RULES: usize = 49_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    book_of_distinct_sheets(&path, FILES, RULES);
+    let start = std::time::Instant::now();
+    let book = read_book(&path).unwrap();
+    eprintln!(
+        "{FILES} files of {RULES} rules: {:?}, {} units",
+        start.elapsed(),
+        book.style_units
+    );
+    assert!(book.style_units > MAX_BOOK_CASCADE_DECLS / 100 * 98);
+}
