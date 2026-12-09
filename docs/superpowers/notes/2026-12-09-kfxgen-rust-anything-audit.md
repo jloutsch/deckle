@@ -129,7 +129,41 @@ goes to Previewer. Line coverage of `src/` is 95.9%.
 Then, optionally, a **one-unit trial of part 2**: `bridge`, port and `gate` `inline_style.py`
 with rust-anything on its own branch, reusing the 11,285 recorded cases. Compare it with
 `convert/inline_style.rs` on lines, speed and what each set of checks catches. About 1 day. If
-the trial's port is clearly better, part 2 can go ahead unit by unit with that evidence.
+the trial's port is clearly better, part 2 can go ahead unit by unit with that evidence. (Done:
+see "The one-unit trial" below.)
+
+## The one-unit trial (2026-12-09)
+
+`inline_style.py` was bridged, recorded and ported with rust-anything 5.2.0 on a kfxgen 90e8054
+export (the scratch folder `.claude/trial113`, ignored by git). It took about an hour and a
+half, setup included, not the day estimated above.
+
+- **Behaviour:** 11,285 of 11,285 recorded cases match, and so do the 269 fresh inputs `gate`
+  draws. The port in Deckle matched 7,278 of the 7,295 it can be compared on (step 4).
+- **`gate`:** every check passes but "literals". All 19 values it flags are constants the
+  original also writes, in hex: the CSS colour table, `BLACK` (`0xFF000000`), and the
+  bridge's own `"Infinity"` marker. The check doesn't read Python's hex literals. Nothing was
+  added to pass it.
+- **What the port is:** 2,478 lines (gate counts 2,152 of code, 2.4x the original's 881). The
+  first third is a model of Python's values: equality, hashing, iteration, `in`, `str()`,
+  `float()`, `int()`. It is there because the functions are untyped and the recorded inputs
+  include an int where a set belongs. Matching Python's `TypeError` on those needs the model.
+  Every function takes and returns JSON-encoded Python values.
+- **Against `convert/inline_style.rs`:** about the same size (2,125 lines). Deckle's takes
+  typed values (`Resolved`, the flag enums) and refuses by type what the trial's port has to
+  model. The trial's port is a drop-in for kfxgen's Python callers, but Deckle's generator
+  couldn't call it without converting every value in and out of that encoding.
+- **Speed:** not measured. `bench` fails before timing anything, on the same fault as below.
+
+rust-anything faults met in the trial, for the record: a `frozenset` inside a set decodes as an
+unhashable `set` (14 cases record that error, and `bench` stops on it); `gate`'s literal check
+doesn't read Python hex literals; and there is no setting for which Python to use (`PATH` has
+to be changed).
+
+**Verdict:** the no-go above stands. A full reconversion would give a Rust library shaped like
+Python's values, which Deckle would still need a typed layer over: the layer the current port
+already is. What rust-anything adds is the recordings: replayed against Deckle's port, they
+found what this note lists.
 
 ## Correction (2026-12-09)
 
