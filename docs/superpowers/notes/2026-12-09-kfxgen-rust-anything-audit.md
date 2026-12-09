@@ -9,7 +9,7 @@ export.
 ## Verdict
 
 **No-go on converting kfxgen again in full (part 2 as written). Go on two smaller things:
-bring the current port up to `gate`'s rules in place (about 3 days), and a one-unit trial
+bring the current port up to `gate`'s rules in place (about 2 days), and a one-unit trial
 of rust-anything's own conversion to measure it against ours (about 1 day).**
 
 The current port matched kfxgen on every recorded case it could take. The gaps the audit found
@@ -50,7 +50,7 @@ made with `bridge`, so `gate` has no crate to check.
 | No `unwrap`/`expect`/`panic!` where kfxgen raises, unless marked `// INFALLIBLE:` | 119 sites. None found reachable from a bad book, none marked. |
 | No silent defaults | None found in the 20 of 125 read. |
 | No hand-written copies of library code | One: `convert/font_table.rs` copies fontTools' WOFF unpacking to match its bytes. |
-| Every intentional failure reached by a test | 174 of 259. 31 of the unreached mirror kfxgen: 5 Python-style errors, 26 `Unsupported`. |
+| Every place kfxgen fails on purpose reached by a test | Of the 17 places the port raises where kfxgen does, 12 reached. Of all 259 failure sites, 174. The other unreached ones are the port's own refusals (26 `Unsupported`, where kfxgen converts the book) and model checks (41), which this rule doesn't cover. |
 | At most 3× the original's lines plus 50 | 2.5× (45,579 against 17,934). |
 | No `unsafe` without SAFETY; no `unimplemented!` | None of either. |
 
@@ -97,12 +97,20 @@ goes to Previewer. Line coverage of `src/` is 95.9%.
 | Work | Estimate |
 |---|---|
 | `// INFALLIBLE: <why>` on the 119 panic sites, or `Err` where a reason doesn't hold | 0.5 day |
-| Tests for the 31 unreached failure sites that mirror kfxgen (5 raises, 26 `Unsupported`) | 1.5 days |
+| Tests for the 5 unreached places where kfxgen raises | 0.5 day |
+| Optional, not a `gate` rule: tests for the port's 26 unreached `Unsupported` refusals | 1 day |
 | Make the two timing tests independent of machine load | 0.5 day |
 | Record `font_table.py` and `image_optimize.py` with `--from-tests` and replay them, as for `inline_style.py` | 0.5 day |
-| **Total** | **about 3 days** |
+| **Total** | **about 2 days, 3 with the optional tests** |
 
 Then, optionally, a **one-unit trial of part 2**: `bridge`, port and `gate` `inline_style.py`
 with rust-anything on its own branch, reusing the 11,285 recorded cases. Compare it with
 `convert/inline_style.rs` on lines, speed and what each set of checks catches. About 1 day. If
 the trial's port is clearly better, part 2 can go ahead unit by unit with that evidence.
+
+## Correction (2026-12-09)
+
+The first version of this note counted 31 unreached failure sites as mirroring kfxgen:
+5 raises and 26 `Unsupported`. Only the 5 raises mirror kfxgen. `Unsupported` is the port
+refusing a book kfxgen converts, so `gate`'s rule about the original's failures doesn't cover
+it. The table and the estimate above are corrected.
