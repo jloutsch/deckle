@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "deckle-kfxgen"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "chrono",
  "cssparser",
