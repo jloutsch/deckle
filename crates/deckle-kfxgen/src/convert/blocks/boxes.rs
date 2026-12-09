@@ -587,6 +587,24 @@ mod tests {
         assert_eq!(repr(&box_padding(None).unwrap()), "None");
     }
 
+    /// A font size so small that its ratio to 16px is 0.0 (5e-324 / 16 in Python too): kfxgen's
+    /// `em / ratio` raises ZeroDivisionError.
+    #[test]
+    fn padding_over_a_font_ratio_of_zero_raises() {
+        let budget = TextBudget::new();
+        let css = Resolved::of(
+            vec![
+                ("padding-sides", PyValue::Tuple(vec![s("1em"); 4])),
+                ("font-size", PyValue::Float(5e-324)),
+            ],
+            &budget,
+        );
+        match box_padding(Some(&css)) {
+            Err(ItemError::Raised(r)) => assert_eq!(r.exception, "ZeroDivisionError"),
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// `_margin_em(css, side)` on a side margin, as a vertical box's `start` and `end` read it.
     #[test]
     fn side_margins_in_ems_are_kfxgen_s() {

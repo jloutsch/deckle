@@ -125,7 +125,8 @@ pub(super) fn finish(w: &mut Walk, walked: Walked) -> Result<FileBlocks, ItemErr
     })
 }
 
-/// `last_block["blocks"][-1]` of a box holding no block.
+/// `last_block["blocks"][-1]` of a box holding no block. Not reached from a book: `make_box` makes a box only around a block with words, a table
+/// or a box, and a list item's box holds two blocks or more.
 const EMPTY_BOX: Raised = Raised {
     exception: "IndexError",
     note: "extract_blocks_from_html: ids left at the file's end, its last block a box of no \

@@ -855,7 +855,8 @@ impl Walker<'_, '_, '_, '_> {
     }
 }
 
-/// `pad = (css.get("padding-sides") or (None,) * 4)[3]` on fewer than four sides.
+/// `pad = (css.get("padding-sides") or (None,) * 4)[3]` on fewer than four sides. Not reached
+/// from a book: the resolver always writes four padding sides.
 const PADDING_INDEX: Raised = Raised {
     exception: "IndexError",
     note: "_list_settings: padding-sides holding fewer than four values",

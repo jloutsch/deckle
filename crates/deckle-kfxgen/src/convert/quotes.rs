@@ -372,4 +372,20 @@ mod tests {
         // Python gives a lone surrogate (DIVERGENCES.md).
         assert_eq!(s(r#""\D800""#), ["\u{fffd}"]);
     }
+
+    /// lxml's `get()` of a Clark name: `{uri}local` is looked up, `{` with no `}` and an
+    /// empty local name raise ValueError. The stylesheet keeps a `{` escaped (`\{`), so these
+    /// are reached here, not from a page.
+    #[test]
+    fn attr_names_lxml_refuses_raise() {
+        let dom = crate::dom::parse(
+            b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><q title=\"t\">x</q></body></html>",
+        )
+        .unwrap();
+        let q = dom.descendants().find(|&n| dom.tag(n) == "q").unwrap();
+        assert_eq!(get_attr(&dom, q, "title"), Ok(Some("t")));
+        assert_eq!(get_attr(&dom, q, "{}title"), Ok(Some("t")));
+        assert_eq!(get_attr(&dom, q, "{a"), Err(BAD_NAME));
+        assert_eq!(get_attr(&dom, q, "{a}"), Err(EMPTY_NAME));
+    }
 }
