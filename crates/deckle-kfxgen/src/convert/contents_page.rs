@@ -642,21 +642,16 @@ fn rebuild_contents_page(chapters: &mut [Chapter], c: usize) -> Result<(), Error
     for event in events.into_iter().rev() {
         match event {
             Event::Link(at) => next = at.or(next),
-            heading => placed.push((next.unwrap_or(links.len()), heading)),
-        }
-    }
-    for (place, heading) in placed.into_iter().rev() {
-        let line = match heading {
             Event::Repeat { at, level, style } => {
                 let mut line = links[at].clone();
                 dict_set(&mut line, "heading_level", level);
                 dict_set(&mut line, "block_style", style);
-                line
+                placed.push((next.unwrap_or(links.len()), line));
             }
-            Event::Heading(line) => line,
-            // INFALLIBLE: the loop above sends links to `next`; only headings are in `placed`.
-            Event::Link(_) => unreachable!("links are not placed"),
-        };
+            Event::Heading(line) => placed.push((next.unwrap_or(links.len()), line)),
+        }
+    }
+    for (place, line) in placed.into_iter().rev() {
         before[place].push(line);
     }
     let mut toc_links =

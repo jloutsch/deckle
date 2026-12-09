@@ -1530,31 +1530,33 @@ impl State {
     /// `epub_input.py` `postprocess_book` and `plumber.py`: the first contents entry that
     /// points at the removed HTML cover goes, if it has no children (not for EPUB output).
     fn drop_cover_entry(&mut self, removed_cover: Option<&str>) {
-        fn find(nodes: &[TocNode], rc: &str, path: &mut Vec<usize>) -> bool {
+        /// The entry's index among `nodes`, the indices of the entries above it in `parents`.
+        fn find(nodes: &[TocNode], rc: &str, parents: &mut Vec<usize>) -> Option<usize> {
             for (i, n) in nodes.iter().enumerate() {
-                path.push(i);
-                if (!n.href.is_empty() && urldefrag(&n.href).0 == rc)
-                    || (path.len() < MAX_DEPTH && find(&n.children, rc, path))
-                {
-                    return true;
+                if !n.href.is_empty() && urldefrag(&n.href).0 == rc {
+                    return Some(i);
                 }
-                path.pop();
+                if parents.len() + 1 < MAX_DEPTH {
+                    parents.push(i);
+                    if let Some(last) = find(&n.children, rc, parents) {
+                        return Some(last);
+                    }
+                    parents.pop();
+                }
             }
-            false
+            None
         }
         let Some(rc) = removed_cover else { return };
-        let mut path = Vec::new();
-        if !find(&self.toc, rc, &mut path) {
+        let mut parents = Vec::new();
+        let Some(last) = find(&self.toc, rc, &mut parents) else {
             return;
-        }
-        // INFALLIBLE: `find` returned true, so it pushed at least the found entry.
-        let (last, parents) = path.split_last().expect("a found path");
+        };
         let mut nodes = &mut self.toc;
-        for &p in parents {
+        for &p in &parents {
             nodes = &mut nodes[p].children;
         }
-        if nodes[*last].children.is_empty() {
-            nodes.remove(*last);
+        if nodes[last].children.is_empty() {
+            nodes.remove(last);
         }
     }
 

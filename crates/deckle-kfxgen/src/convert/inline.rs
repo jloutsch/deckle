@@ -832,61 +832,59 @@ impl<'a, 's> Walk<'a, 's> {
         if let Last::Known(c) = self.last_shown[n.index()] {
             return Ok(c);
         }
-        // (element, children not yet looked at from the end).
-        let mut open: Vec<(NodeId, usize)> = Vec::new();
-        let mut answer = self.enter_shown(n, &mut open)?;
+        if let Some(a) = self.shown_directly(n)? {
+            return Ok(a);
+        }
+        // The element being looked inside, with its children not yet looked at from the end,
+        // and the elements it is inside, innermost last.
+        let mut top = (n, self.dom.children(n).len());
+        let mut below: Vec<(NodeId, usize)> = Vec::new();
         loop {
-            // An answer for the element on top of `open` (or `n`) closes it.
-            if let Some(a) = answer.take() {
-                match open.pop() {
-                    Some((m, _)) => {
-                        self.last_shown[m.index()] = Last::Known(a);
-                        if a.is_some() || open.is_empty() {
-                            // Found, or nothing in `n`: every open element has it.
-                            for &(e, _) in &open {
-                                self.last_shown[e.index()] = Last::Known(a);
+            let answer = if top.1 == 0 {
+                Some(last(self.dom.text(top.0)))
+            } else {
+                top.1 -= 1;
+                let child = self.dom.children(top.0)[top.1];
+                if let Some(c) = last(self.dom.tail(child)) {
+                    Some(Some(c))
+                } else {
+                    match self.last_shown[child.index()] {
+                        Last::Known(Some(c)) => Some(Some(c)),
+                        Last::Known(None) => None,
+                        Last::Unknown => match self.shown_directly(child)? {
+                            Some(Some(c)) => Some(Some(c)),
+                            Some(None) => None,
+                            None => {
+                                below.push(top);
+                                top = (child, self.dom.children(child).len());
+                                None
                             }
-                            return Ok(a);
-                        }
-                        // Nothing there: the parent looks before it.
-                        continue;
+                        },
                     }
-                    None => return Ok(a),
                 }
-            }
-            let Some(&mut (m, ref mut left)) = open.last_mut() else {
-                // INFALLIBLE: the loop returns its answer when `open` is empty.
-                unreachable!("an open element or an answer");
             };
-            if *left == 0 {
-                answer = Some(last(self.dom.text(m)));
+            // An answer for `top` closes it.
+            let Some(a) = answer else {
                 continue;
-            }
-            *left -= 1;
-            let child = self.dom.children(m)[*left];
-            if let Some(c) = last(self.dom.tail(child)) {
-                answer = Some(Some(c));
-                continue;
-            }
-            match self.last_shown[child.index()] {
-                Last::Known(Some(c)) => answer = Some(Some(c)),
-                Last::Known(None) => {}
-                Last::Unknown => {
-                    if let Some(Some(c)) = self.enter_shown(child, &mut open)? {
-                        answer = Some(Some(c));
+            };
+            self.last_shown[top.0.index()] = Last::Known(a);
+            match below.pop() {
+                // Nothing there: the parent looks before it.
+                Some(parent) if a.is_none() => top = parent,
+                // Found, or nothing in `n`: every open element has it.
+                parent => {
+                    for (e, _) in parent.iter().chain(&below) {
+                        self.last_shown[e.index()] = Last::Known(a);
                     }
+                    return Ok(a);
                 }
             }
         }
     }
 
-    /// Starts `_last_shown(m)`: its answer when it needs no look inside (a comment, hidden, a
-    /// `<br>`, a picture), else `m` opened on `open` and None.
-    fn enter_shown(
-        &mut self,
-        m: NodeId,
-        open: &mut Vec<(NodeId, usize)>,
-    ) -> Result<Option<Option<char>>, ItemError> {
+    /// `_last_shown(m)` when it needs no look inside `m` (a comment, hidden, a `<br>`, a
+    /// picture), kept; None when it does.
+    fn shown_directly(&mut self, m: NodeId) -> Result<Option<Option<char>>, ItemError> {
         let direct = if self.dom.is_comment(m) || self.is_hidden(m, None)? {
             Some(None)
         } else {
@@ -896,16 +894,10 @@ impl<'a, 's> Walk<'a, 's> {
                 _ => None,
             }
         };
-        match direct {
-            Some(a) => {
-                self.last_shown[m.index()] = Last::Known(a);
-                Ok(Some(a))
-            }
-            None => {
-                open.push((m, self.dom.children(m).len()));
-                Ok(None)
-            }
+        if let Some(a) = direct {
+            self.last_shown[m.index()] = Last::Known(a);
         }
+        Ok(direct)
     }
 
     /// `_text_before(node, style_resolver)`'s last character: the nearest text before `node`
@@ -972,23 +964,25 @@ impl<'a, 's> Walk<'a, 's> {
         // `<a>` between the link and `elem`, so each element on the way has this link, and
         // its step and answer hold for every `elem` below it.
         let mut steps = Vec::new();
-        let mut node = elem;
-        let mut reached = loop {
-            let Some(parent) = dom.parent(node) else {
-                // INFALLIBLE: `elem` was found inside this link, so walking up reaches it before the root.
-                unreachable!("the link is above `elem`");
-            };
+        let below_link = || dom.ancestors(elem).take_while(|&a| a != link);
+        let nodes = std::iter::once(elem).chain(below_link());
+        let parents = below_link().chain(std::iter::once(link));
+        let mut reached = true;
+        for (node, parent) in nodes.zip(parents) {
             steps.push((parent, node));
             self.link_work += 1;
             if parent == link {
-                break true;
+                break;
             }
             match self.reach[parent.index()] {
-                Bit::Yes => break true,
-                Bit::No => break false,
-                Bit::Unknown => node = parent,
+                Bit::Yes => break,
+                Bit::No => {
+                    reached = false;
+                    break;
+                }
+                Bit::Unknown => {}
             }
-        };
+        }
         for &(parent, child) in steps.iter().rev() {
             reached = reached && self.shows(parent, lead_goes)? == Some(child);
             self.reach[child.index()] = if reached { Bit::Yes } else { Bit::No };
@@ -1056,44 +1050,45 @@ impl<'a, 's> Walk<'a, 's> {
 
     /// `_q_marks(q, style_resolver)`: (open, close) for a `<q>`.
     fn q_marks(&mut self, q: NodeId) -> Result<(String, String), ItemError> {
-        if self.quotes.is_none() {
-            let resolver = self.resolver;
-            let dom = self.dom;
-            let marks = document_q_marks(dom, |e| -> Result<_, ItemError> {
-                let css = match resolver.resolve(e)? {
-                    Some(r) => match r.get("q-css")? {
-                        Some(PyValue::Dict(pairs)) => {
-                            let get = |k: &str| {
-                                pairs.iter().find_map(|(key, v)| match (key, v) {
-                                    (PyValue::Str(key), PyValue::Str(v)) if key == k => {
-                                        Some(v.clone())
-                                    }
-                                    _ => None,
+        let marks = match &self.quotes {
+            Some(marks) => marks,
+            None => {
+                let resolver = self.resolver;
+                let dom = self.dom;
+                let marks = document_q_marks(dom, |e| -> Result<_, ItemError> {
+                    let css = match resolver.resolve(e)? {
+                        Some(r) => match r.get("q-css")? {
+                            Some(PyValue::Dict(pairs)) => {
+                                let get = |k: &str| {
+                                    pairs.iter().find_map(|(key, v)| match (key, v) {
+                                        (PyValue::Str(key), PyValue::Str(v)) if key == k => {
+                                            Some(v.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                };
+                                Some(QCss {
+                                    quotes: get("quotes"),
+                                    before: get("before"),
+                                    after: get("after"),
                                 })
-                            };
-                            Some(QCss {
-                                quotes: get("quotes"),
-                                before: get("before"),
-                                after: get("after"),
-                            })
-                        }
-                        _ => None,
-                    },
-                    None => None,
-                };
-                Ok((css, resolver.lang_of(e)?))
-            });
-            self.quotes = Some(match marks {
-                Ok(m) => Ok(m),
-                Err(ItemError::Raised(r)) => Err(r),
-                Err(e) => return Err(e),
-            });
-        }
-        match &self.quotes {
-            Some(Ok(m)) => Ok(m.get(&q).cloned().unwrap_or_default()),
-            Some(Err(r)) => Err(ItemError::Raised(r.clone())),
-            // INFALLIBLE: `self.quotes` is set just above when it was None.
-            None => unreachable!("worked out above"),
+                            }
+                            _ => None,
+                        },
+                        None => None,
+                    };
+                    Ok((css, resolver.lang_of(e)?))
+                });
+                self.quotes.insert(match marks {
+                    Ok(m) => Ok(m),
+                    Err(ItemError::Raised(r)) => Err(r),
+                    Err(e) => return Err(e),
+                })
+            }
+        };
+        match marks {
+            Ok(m) => Ok(m.get(&q).cloned().unwrap_or_default()),
+            Err(r) => Err(ItemError::Raised(r.clone())),
         }
     }
 

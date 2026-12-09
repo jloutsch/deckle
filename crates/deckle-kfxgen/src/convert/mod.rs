@@ -109,7 +109,7 @@ pub fn convert_into(
 ) -> Result<Model, Error> {
     let mut book = book::read_book(path)?;
     let opf = CalibreOpf::new(&book)?;
-    let mut book_level = book_args(&book, &opf, opts);
+    let a = args::BookArgs::new(&book, &opf, opts);
     // Calibre's, which its reader logs before kfxgen starts. Not Calibre's own words.
     for href in &book.oeb.spine_left_out {
         let href = cut(href);
@@ -120,13 +120,8 @@ pub fn convert_into(
     }
     let pictures = images(&book, path, opts)?;
     warn_all(warnings, pictures.warnings);
-    let title = match book_level.iter().find(|(k, _)| k == "title") {
-        Some((_, PyValue::Str(t))) => t.clone(),
-        // INFALLIBLE: `book_args` always gives `title` as a string.
-        _ => unreachable!("book_args gives a title"),
-    };
     let cover_href = pictures.cover_href.as_deref();
-    let chapters = chapters(&mut book, &opf, opts, cover_href, &title, warnings)?;
+    let chapters = chapters(&mut book, &opf, opts, cover_href, &a.title, warnings)?;
     if let Some(w) = media_warning(&book) {
         warn(warnings, w);
     }
@@ -141,29 +136,23 @@ pub fn convert_into(
     drop((book, opf, budgets));
 
     let bytes = |b: Vec<u8>| PyValue::Bytes(b.into());
-    let mut arg = |key: &str| {
-        let at = book_level.iter().position(|(k, _)| k == key);
-        at.map(|i| book_level.swap_remove(i).1)
-            // INFALLIBLE: `book_args` gives every key asked for here.
-            .unwrap_or_else(|| unreachable!("book_args gives {key}"))
-    };
     // `generate_full_book`'s parameters in its order, as the model holds them.
     let args = vec![
-        ("title", arg("title")),
-        ("author", arg("author")),
+        ("title", PyValue::Str(a.title)),
+        ("author", a.author),
         (
             "chapters",
             PyValue::List(chapters.into_iter().map(Chapter::into_py).collect()),
         ),
         ("asin", PyValue::None),
         ("cover_image", pictures.cover.map_or(PyValue::None, bytes)),
-        ("language", arg("language")),
-        ("rtl", arg("rtl")),
-        ("writing_mode", arg("writing_mode")),
-        ("publisher", arg("publisher")),
-        ("issue_date", arg("issue_date")),
-        ("authors", arg("authors")),
-        ("description", arg("description")),
+        ("language", a.language),
+        ("rtl", a.rtl),
+        ("writing_mode", a.writing_mode),
+        ("publisher", a.publisher),
+        ("issue_date", a.issue_date),
+        ("authors", a.authors),
+        ("description", a.description),
         (
             "images",
             PyValue::Dict(
@@ -173,15 +162,15 @@ pub fn convert_into(
             ),
         ),
         ("font_table", font_table),
-        ("resolved_image_refs", arg("resolved_image_refs")),
+        ("resolved_image_refs", a.resolved_image_refs),
         ("display_dims", PyValue::Dict(Vec::new())),
         (
             "footnote_keys",
             PyValue::Set(footnotes.into_iter().map(PyValue::Str).collect()),
         ),
-        ("landmarks", arg("landmarks")),
-        ("page_list", arg("page_list")),
-        ("approximate_pages", arg("approximate_pages")),
+        ("landmarks", a.landmarks),
+        ("page_list", a.page_list),
+        ("approximate_pages", a.approximate_pages),
     ];
     let args = args
         .into_iter()

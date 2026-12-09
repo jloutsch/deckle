@@ -799,19 +799,17 @@ pub fn split_by_writing_mode(chapters: Vec<Chapter>) -> Result<Vec<Chapter>, Err
     let mut repeated = Repeated::default();
     let mut out = Vec::with_capacity(chapters.len());
     for mut ch in chapters {
-        let at = ch
+        let found = ch
             .fields
-            .iter()
-            .position(|(k, v)| *k == "blocks" && matches!(v, Field::Blocks(_)));
-        let Some(at) = at else {
+            .iter_mut()
+            .enumerate()
+            .find_map(|(i, (k, v))| match v {
+                Field::Blocks(b) if *k == "blocks" => Some((i, std::mem::take(b))),
+                _ => None,
+            });
+        let Some((at, blocks)) = found else {
             out.push(ch);
             continue;
-        };
-        let Field::Blocks(blocks) =
-            std::mem::replace(&mut ch.fields[at].1, Field::Blocks(Vec::new()))
-        else {
-            // INFALLIBLE: the field at `at` was found as `Field::Blocks` just above.
-            unreachable!("found as blocks above");
         };
         let mut groups: Vec<(Option<PyValue>, Vec<Block>)> = Vec::new();
         for b in blocks {

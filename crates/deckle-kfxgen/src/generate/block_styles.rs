@@ -553,8 +553,7 @@ impl Containers {
                 (None, Some(styles.allocate(g, "", style)))
             }
             Node::Box(b) => {
-                let style = BoxStyle::of(b, sizes.rem(b.spec.font_px));
-                style.check()?;
+                let style = BoxStyle::of(b, sizes.rem(b.spec.font_px))?;
                 // A vertical block's own margins are laid out in the horizontal block around
                 // it, unturned (PSB R06, a8b9683).
                 let inside = styles.rotation;

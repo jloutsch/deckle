@@ -22,74 +22,105 @@ use crate::pyvalue::PyValue;
 /// (`authors` with no creator, `description`, `issue_date`) is `None`, as `generate_full_book`
 /// receives it.
 pub fn book_args(book: &Book, opf: &CalibreOpf, opts: &ConvertOptions) -> Vec<(String, PyValue)> {
-    let m = &book.oeb.metadata;
-    let str_ = |s: &str| PyValue::Str(s.to_owned());
-    let opt = |s: Option<&String>| s.map_or(PyValue::None, |s| str_(s));
+    BookArgs::new(book, opf, opts).into_pairs()
+}
 
-    let language = language(book);
-    // `_opf_raw_dates`: Calibre's own date only when its OPF can't be read, which the port's
-    // always can.
-    let issue_date = if m.date.is_empty() {
-        None
-    } else {
-        issue_date(opf.dates.first().map_or("", String::as_str))
-    };
-    let rtl = book.oeb.page_progression_direction.as_deref() == Some("rtl");
-    let writing_mode = writing_mode(book, &language, rtl);
-    let names = spine_names(book, opf);
-    let tuple = |items: &[&str]| PyValue::Tuple(items.iter().map(|s| str_(s)).collect());
+/// [`book_args`]'s values by name, as `convert_into` places them in the model.
+pub(crate) struct BookArgs {
+    pub title: String,
+    pub author: PyValue,
+    pub authors: PyValue,
+    pub description: PyValue,
+    pub language: PyValue,
+    pub publisher: PyValue,
+    pub issue_date: PyValue,
+    pub rtl: PyValue,
+    pub writing_mode: PyValue,
+    pub landmarks: PyValue,
+    pub page_list: PyValue,
+    pub approximate_pages: PyValue,
+    pub resolved_image_refs: PyValue,
+}
 
-    let mut landmarks = book_landmarks(opf, &names);
-    if opts.open_at_cover {
-        landmarks.retain(|(kind, _, _)| *kind != "start");
+impl BookArgs {
+    /// [`book_args`] in kfxgen's order.
+    fn into_pairs(self) -> Vec<(String, PyValue)> {
+        vec![
+            ("title".into(), PyValue::Str(self.title)),
+            ("author".into(), self.author),
+            ("authors".into(), self.authors),
+            ("description".into(), self.description),
+            ("language".into(), self.language),
+            ("publisher".into(), self.publisher),
+            ("issue_date".into(), self.issue_date),
+            ("rtl".into(), self.rtl),
+            ("writing_mode".into(), self.writing_mode),
+            ("landmarks".into(), self.landmarks),
+            ("page_list".into(), self.page_list),
+            ("approximate_pages".into(), self.approximate_pages),
+            ("resolved_image_refs".into(), self.resolved_image_refs),
+        ]
     }
-    let landmarks = landmarks
-        .iter()
-        .map(|(kind, label, key)| tuple(&[kind, label, key]))
-        .collect();
-    let page_list = book_page_list(opf, &names)
-        .iter()
-        .map(|(label, key)| tuple(&[label, key]))
-        .collect();
 
-    vec![
-        (
-            "title".into(),
-            str_(m.title.first().map_or("Untitled", String::as_str)),
-        ),
-        (
-            "author".into(),
-            str_(&if m.creator.is_empty() {
+    pub(crate) fn new(book: &Book, opf: &CalibreOpf, opts: &ConvertOptions) -> BookArgs {
+        let m = &book.oeb.metadata;
+        let str_ = |s: &str| PyValue::Str(s.to_owned());
+        let opt = |s: Option<&String>| s.map_or(PyValue::None, |s| str_(s));
+
+        let language = language(book);
+        // `_opf_raw_dates`: Calibre's own date only when its OPF can't be read, which the port's
+        // always can.
+        let issue_date = if m.date.is_empty() {
+            None
+        } else {
+            issue_date(opf.dates.first().map_or("", String::as_str))
+        };
+        let rtl = book.oeb.page_progression_direction.as_deref() == Some("rtl");
+        let writing_mode = writing_mode(book, &language, rtl);
+        let names = spine_names(book, opf);
+        let tuple = |items: &[&str]| PyValue::Tuple(items.iter().map(|s| str_(s)).collect());
+
+        let mut landmarks = book_landmarks(opf, &names);
+        if opts.open_at_cover {
+            landmarks.retain(|(kind, _, _)| *kind != "start");
+        }
+        let landmarks = landmarks
+            .iter()
+            .map(|(kind, label, key)| tuple(&[kind, label, key]))
+            .collect();
+        let page_list = book_page_list(opf, &names)
+            .iter()
+            .map(|(label, key)| tuple(&[label, key]))
+            .collect();
+
+        BookArgs {
+            title: m
+                .title
+                .first()
+                .map_or("Untitled", String::as_str)
+                .to_owned(),
+            author: str_(&if m.creator.is_empty() {
                 "Unknown".to_owned()
             } else {
                 m.creator.join(", ")
             }),
-        ),
-        (
-            "authors".into(),
-            if m.creator.is_empty() {
+            authors: if m.creator.is_empty() {
                 PyValue::None
             } else {
                 PyValue::List(m.creator.iter().map(|c| str_(c)).collect())
             },
-        ),
-        ("description".into(), opt(m.description.first())),
-        ("language".into(), str_(&language)),
-        (
-            "publisher".into(),
-            str_(m.publisher.first().map_or("kfxgen", String::as_str)),
-        ),
-        ("issue_date".into(), opt(issue_date.as_ref())),
-        ("rtl".into(), PyValue::Bool(rtl)),
-        ("writing_mode".into(), str_(writing_mode)),
-        ("landmarks".into(), PyValue::List(landmarks)),
-        ("page_list".into(), PyValue::List(page_list)),
-        (
-            "approximate_pages".into(),
-            PyValue::Bool(!opts.disable_approximate_pages),
-        ),
-        ("resolved_image_refs".into(), PyValue::Bool(true)),
-    ]
+            description: opt(m.description.first()),
+            language: str_(&language),
+            publisher: str_(m.publisher.first().map_or("kfxgen", String::as_str)),
+            issue_date: opt(issue_date.as_ref()),
+            rtl: PyValue::Bool(rtl),
+            writing_mode: str_(writing_mode),
+            landmarks: PyValue::List(landmarks),
+            page_list: PyValue::List(page_list),
+            approximate_pages: PyValue::Bool(!opts.disable_approximate_pages),
+            resolved_image_refs: PyValue::Bool(true),
+        }
+    }
 }
 
 /// `_FULL_DATE_RE`; `\d` is any decimal digit, as in Python.
@@ -295,11 +326,11 @@ fn book_landmarks(
 }
 
 /// `_PAGE_LABEL_WRAP_RE` (DOTALL): the label inside one pair of `[]`, `{}` or `()`, spaces
-/// inside them left out; else all of it.
+/// inside them left out. Its last branch, all of the label, is [`page_label`]'s no match.
 static PAGE_LABEL_WRAP: LazyLock<Regex> = LazyLock::new(|| {
     let s = r"[\s\x1C-\x1F]*";
     crate::fixed_regex(&format!(
-        r"(?s)^(?:\[{s}(.*?){s}\]|\{{{s}(.*?){s}\}}|\({s}(.*?){s}\)|(.*))$"
+        r"(?s)^(?:\[{s}(.*?){s}\]|\{{{s}(.*?){s}\}}|\({s}(.*?){s}\))$"
     ))
 });
 
@@ -315,11 +346,9 @@ static PAGE_LABEL: LazyLock<Regex> =
 /// `_page_label`: a page label stripped, out of its brackets, without "Page", "Pg" or "p.".
 fn page_label(text: &str) -> String {
     let text = py::strip(text);
-    let caps = PAGE_LABEL_WRAP
-        .captures(text)
-        // INFALLIBLE: the pattern's last branch, `(.*)` under `(?s)`, matches any text.
-        .expect("the last branch matches anything");
-    let inner = (1..=4).find_map(|i| caps.get(i)).map_or("", |m| m.as_str());
+    let inner = (PAGE_LABEL_WRAP.captures(text))
+        .and_then(|caps| (1..=3).find_map(|i| caps.get(i)))
+        .map_or(text, |m| m.as_str());
     let inner = py::strip(inner);
     let unprefixed = match PAGE_LABEL_PREFIX.find(inner) {
         Some(m) => &inner[m.end()..],

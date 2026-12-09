@@ -593,7 +593,8 @@ pub(crate) fn block_keys(b: &Block) -> Vec<String> {
 pub(crate) struct BoxStyle {
     pub border: Option<Border>,
     pub background: Option<i64>,
-    pub padding: Option<Padding>,
+    /// The padding, and its sides as written.
+    pub padding: Option<(Padding, Vec<(&'static str, Value)>)>,
     pub margin_left: Option<f64>,
     pub margin_right: Option<f64>,
     pub space_above: f64,
@@ -610,8 +611,9 @@ pub(crate) struct BoxStyle {
 }
 
 impl BoxStyle {
-    /// `own`: the box's font size against the main text's, `_rem(box["font_px"])`.
-    pub(crate) fn of(open: &BoxOpen, own: f64) -> Self {
+    /// `own`: the box's font size against the main text's, `_rem(box["font_px"])`. Refused
+    /// when kfxgen can't write its padding: `quantize` raises past 28 digits (:2071).
+    pub(crate) fn of(open: &BoxOpen, own: f64) -> Result<Self, GenerateError> {
         use super::tables::Pad;
         let padding = open.spec.padding.clone().map(|p| {
             if own == 1.0 {
@@ -624,7 +626,18 @@ impl BoxStyle {
                 })
                 .collect()
         });
-        BoxStyle {
+        let padding = match padding {
+            None => None,
+            Some(p) => match padding_values(&p, None) {
+                Some(values) => Some((p, values)),
+                None => {
+                    return Err(model_err(
+                        "a box's padding: a side kfxgen can write in 28 digits",
+                    ));
+                }
+            },
+        };
+        Ok(BoxStyle {
             border: open.spec.border.clone(),
             background: open.spec.background,
             padding,
@@ -647,7 +660,7 @@ impl BoxStyle {
             } else {
                 ListSides::default()
             },
-        }
+        })
     }
 }
 
@@ -660,11 +673,8 @@ pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -
     if let Some(fill) = s.background {
         v.insert("$70", Value::Int(fill));
     }
-    if let Some(p) = &s.padding {
-        let values =
-            // INFALLIBLE: `BoxStyle::check` read these values before the style was allocated.
-            padding_values(p, None).expect("checked before it was allocated (BoxStyle::check)");
-        for (key, value) in values {
+    if let Some((p, values)) = &s.padding {
+        for (key, value) in values.iter().cloned() {
             v.insert(key, value);
         }
         if s.vertical.is_some() {
@@ -792,18 +802,6 @@ pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -
     Value::Struct(v)
 }
 
-impl BoxStyle {
-    /// Whether kfxgen can write its padding: `quantize` raises past 28 digits (:2071).
-    pub(crate) fn check(&self) -> Result<(), GenerateError> {
-        match &self.padding {
-            Some(p) if padding_values(p, None).is_none() => Err(model_err(
-                "a box's padding: a side kfxgen can write in 28 digits",
-            )),
-            _ => Ok(()),
-        }
-    }
-}
-
 /// `build_rule_style_157` (:3915): an `<hr>` as Kindle Previewer 4.0.3 writes it (#722).
 pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle) -> Value {
     g.local(name);
@@ -888,19 +886,22 @@ fn is_text_block(b: &Block) -> bool {
         && !py::strip(&IMG_TOKEN.replace_all(&b.text, "")).is_empty()
 }
 
-/// `_cut_title_from_box` (:1379): the box block with `title` cut from its first paragraph,
-/// through a box it opens with (#238, #310), and the ids it carries; None when it doesn't
-/// open with the title. The box is None when nothing is left in it.
-pub(crate) fn cut_title_from_box(
+/// `_cut_title_from_box` (:1379): the blocks of the box `bx` (`block`'s) with `title` cut
+/// from its first paragraph, through a box it opens with (#238, #310), and the ids it
+/// carries; None when it doesn't open with the title. No blocks when nothing is left in it.
+fn cut_title_from_box(
     block: &Block,
+    bx: &BoxBlock,
     title: &str,
-) -> Option<(Option<Block>, Vec<String>)> {
-    let bx = block.boxed.as_deref()?;
+) -> Option<(Vec<Block>, Vec<String>)> {
     let first = bx.blocks.first()?;
     let (mut kids, mut carried): (Vec<Block>, Vec<String>);
-    if first.boxed.is_some() {
-        let (inner, more) = cut_title_from_box(first, title)?;
-        kids = inner.into_iter().collect();
+    if let Some(inner_bx) = first.boxed.as_deref() {
+        let (inner, more) = cut_title_from_box(first, inner_bx, title)?;
+        kids = Vec::new();
+        if !inner.is_empty() {
+            kids.push(with_blocks(first, inner_bx, inner, inner_bx.opened));
+        }
         kids.extend_from_slice(&bx.blocks[1..]);
         carried = more;
     } else if !is_text_block(first) {
@@ -932,23 +933,21 @@ pub(crate) fn cut_title_from_box(
     }
     if kids.is_empty() {
         carried.extend(block.anchors.keys.iter().cloned());
-        return Some((None, carried));
     }
-    Some((Some(with_blocks(block, bx, kids)), carried))
+    Some((kids, carried))
 }
 
 /// `_box_heading` (:5921): the box `block`, which opened with the chapter's title, opened
 /// before kfxgen's heading at `heading`, as Kindle Previewer 4.0.3 draws it round the
 /// book's heading (#646). With `close` it holds the heading alone. Returns where the heading
 /// is now.
-pub(crate) fn box_heading(
+fn box_heading(
     block: &Block,
+    bx: &BoxBlock,
     chunks: &mut Vec<Chunk>,
     heading: usize,
     close: bool,
 ) -> usize {
-    // INFALLIBLE: the one caller passes the box `cut_title_from_box` matched.
-    let bx = block.boxed.as_deref().expect("a box block");
     chunks.insert(
         heading,
         Chunk::marker(Marker::Open(Node::Box(Box::new(BoxOpen::of(block, bx))))),
@@ -1037,11 +1036,11 @@ pub(crate) fn drop_box_lines(
         carried.extend(block.anchors.keys.iter().cloned());
         return (None, carried);
     }
-    (Some(with_blocks(block, bx, rest)), carried)
+    (Some(with_blocks(block, bx, rest, bx.opened)), carried)
 }
 
-/// `{**box, "blocks": kids, "text": "\n\n".join(...)}`.
-fn with_blocks(block: &Block, bx: &BoxBlock, kids: Vec<Block>) -> Block {
+/// `{**box, "blocks": kids, "text": "\n\n".join(...)}`, the box's `opened` given.
+fn with_blocks(block: &Block, bx: &BoxBlock, kids: Vec<Block>, opened: bool) -> Block {
     let text = kids
         .iter()
         .map(|k| k.text.as_str())
@@ -1051,6 +1050,7 @@ fn with_blocks(block: &Block, bx: &BoxBlock, kids: Vec<Block>) -> Block {
         text,
         boxed: Some(Box::new(BoxBlock {
             blocks: kids,
+            opened,
             ..bx.clone()
         })),
         ..block.clone()
@@ -1067,25 +1067,22 @@ pub(crate) fn cut_title_in_box(
     heading_chunk: &mut Option<usize>,
     carried: &mut Vec<String>,
 ) -> bool {
-    let Some((mut kept, keys)) = cut_title_from_box(&iter_blocks[0], title) else {
+    let first = &iter_blocks[0];
+    let Some(first_box) = first.boxed.as_deref() else {
         return false;
     };
-    let first = iter_blocks.remove(0);
+    let Some((kids, keys)) = cut_title_from_box(first, first_box, title) else {
+        return false;
+    };
     carried.extend(keys);
-    // INFALLIBLE: `cut_title_from_box` returned Some, which it does only for a box block.
-    let first_box = first.boxed.as_deref().expect("a box");
-    let kept_fewer = kept.as_ref().is_none_or(|k| {
-        // INFALLIBLE: `k` is `kept`, cut from a box by `cut_title_from_box`, and still a box.
-        let kids = &k.boxed.as_deref().expect("a box").blocks;
-        kids.len() < first_box.blocks.len()
-    });
     // A paragraph running the title in keeps the rest in the box, the heading above.
-    if let Some(h) = *heading_chunk
-        && h + 1 == chunks.len()
-        && first_box.blocks[0].boxed.is_none()
-        && kept_fewer
-    {
-        let at = box_heading(&first, chunks, h, kept.is_none());
+    let head = heading_chunk.filter(|&h| {
+        h + 1 == chunks.len()
+            && first_box.blocks[0].boxed.is_none()
+            && kids.len() < first_box.blocks.len()
+    });
+    if let Some(h) = head {
+        let at = box_heading(first, first_box, chunks, h, kids.is_empty());
         *heading_chunk = Some(at);
         let kid = &first_box.blocks[0];
         keep_space(
@@ -1094,10 +1091,9 @@ pub(crate) fn cut_title_in_box(
             None,
             kid.margin_below,
         );
-        if let Some(k) = kept.as_mut().and_then(|k| k.boxed.as_mut()) {
-            k.opened = true;
-        }
     }
-    iter_blocks.splice(0..0, kept);
+    let kept = (!kids.is_empty())
+        .then(|| with_blocks(first, first_box, kids, first_box.opened || head.is_some()));
+    iter_blocks.splice(0..1, kept);
     true
 }
