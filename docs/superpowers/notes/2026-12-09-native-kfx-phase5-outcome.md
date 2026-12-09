@@ -4,7 +4,7 @@ Date: 2026-12-09. Branch `feat/native-kfx-phase5`, from `e5c0ef45` (local, not p
 `docs/superpowers/plans/2026-12-09-native-kfx-phase5.md`. Design:
 `docs/superpowers/specs/2026-11-10-native-kfx-design.md`. Previous: `2026-11-18-native-kfx-phase4-outcome.md`.
 
-Tasks 1 to 7 are done. Tasks 8 and 9 (the `auto` default and its setting) wait for the owner's
+Tasks 1 to 6 are done, and Task 7 is this kit. Tasks 8 and 9 (the `auto` default and its setting) wait for the owner's
 Kindle checks below.
 
 ## Done (Tasks 1 to 6)
@@ -50,41 +50,69 @@ Kindle checks below.
 
 ## The books to check
 
+
 Made with the release build from this branch, in `.claude/signoff/` (git-ignored, not committed).
-Each run used a scratch `HOME`, `--to <folder>`, `--llm off --word-wise off --xray off`.
+Each run used a scratch `HOME`, `--to <folder>`, `--llm off --word-wise off --xray off`, except
+the X-Ray copy below.
 
 | Book | File | Size | Run |
 |---|---|---|---|
-| Tom Sawyer (Project Gutenberg 74) | `Twain, Mark - The Adventures of Tom Sawyer, Complete.kfx` | 17.1 MB | `--converter native` |
+| Footnote check | `Signoff, Deckle - Footnote check.kfx` | 60 KB | `--converter native` |
 | Math check | `Signoff, Deckle - Math check.kfx` | 55 KB | `--converter auto --previewer /nonexistent` |
 | Language check en-GB | `Signoff, Deckle - Language check en-GB.kfx` | 66 KB | `--converter native` |
 | Sprachpruefung de-AT | `Signoff, Deckle - Sprachpruefung de-AT.kfx` | 97 KB | `--converter native` |
+| Footnote check with X-Ray | `xray/Signoff, Deckle - Footnote check.kfx` and its `.sdr` folder | 60 KB | `--converter native --cde ebok --xray auto` |
+| Tom Sawyer (optional) | `Twain, Mark - The Adventures of Tom Sawyer, Complete.kfx` | 17.1 MB | `--converter native` |
 
-All four are under `/Users/justin/GitHub/deckle/.claude/worktrees/phase5/.claude/signoff/`. The
-small EPUBs they came from are in its `epubs/` folder.
+All are under `/Users/justin/GitHub/deckle/.claude/worktrees/phase5/.claude/signoff/`. The small
+EPUBs they came from are in its `epubs/` folder, and the script that makes them is
+`.claude/signoff/make_epubs.py` (`python3 -I make_epubs.py <folder>`).
 
-- **Tom Sawyer** is the one Gutenberg book of the nine with a footnote that links both ways: a
-  `[*]` mark (`id="fna1"`) in the file `74-h-4` links to `fn1`, and the note links back. The others have
-  either no notes (6 books), unlinked notes (Douglass) or only picture links. The KFX is 17.1 MB;
-  the run warned "some devices lock up above 16 MB". If it will not open, that is the size, not
-  the notes. Pop-up notes were not turned on, so the link is an ordinary jump.
+- **Footnote check** has two chapters and three footnotes. Each reference is
+  `epub:type="noteref"` linking to an `epub:type="footnote"` note, and each note links back.
+  Chapter 1 has notes 1 and 2, chapter 2 has note 3. Its X-Ray build found 0 people and 2 terms.
 - **Math check** holds one inline formula with `alttext` ("E equals m c squared"), one block
   formula with `display="block"` and no `alttext`, and one `data:` PNG with `alt` "A red square".
   The run's warnings, as printed: "convert: math written as its text in 2 places: the built-in
   converter can't draw math yet; convert: pictures with data: addresses written as their alt text
   in 1 places". Kindle Previewer counted as missing, so `auto` stayed on the built-in converter.
 - **The language books** each have one chapter and one `<dc:language>`: `en-GB` and `de-AT`.
-
-To make them again, run
-`/private/tmp/claude-501/s/139370440341/scratchpad/task7/make_epubs.py <folder>`, then `deckle run`
-with the flags above.
+- **Tom Sawyer** is the one Gutenberg book of the nine with a footnote that links both ways: a
+  `[*]` mark (`id="fna1"`) in the file `74-h-4` links to `fn1`, and the note links back. The
+  others have either no notes (6 books), unlinked notes (Douglass) or only picture links. The KFX
+  is 17.1 MB; the run warned "some devices lock up above 16 MB". Pop-up notes were not turned
+  on, so the link is an ordinary jump.
 
 ## Copy the books to the Kindle
 
-Plug the Kindle in by USB, open its drive, and copy the four `.kfx` files into the `documents`
-folder. Eject it, then open each book from Home. These were exported as PDOC, so the cover shows
-on any Kindle, but X-Ray and Word Wise are withheld; for the X-Ray line run Tom Sawyer again with
-`--cde ebok --xray auto` (and `--llm off`, so nothing leaves the computer).
+Plug the Kindle in by USB, open its drive, and copy the `.kfx` files into the `documents` folder.
+Eject it, then open each book from Home.
+
+1. Copy the four small books first. They were exported as PDOC, so the cover shows on any Kindle.
+2. For the X-Ray check, copy the `xray/` pair (the `.kfx` and the `.sdr` folder beside it) in
+   place of the plain Footnote check, not with it: both have the same title.
+3. Copy Tom Sawyer last, and only if you want it. It is over 16 MB and some Kindles lock up on
+   books that size. A lock-up means holding the power button to restart; it is not a fault in the
+   converter.
+
+### The X-Ray copy, to make it again
+
+Paste in a terminal, from the `.claude/signoff` folder. It uses a scratch `HOME`, writes to a
+folder, and turns off the AI and Word Wise:
+
+```
+S=$(mktemp -d); mkdir -p "$S/tmp" "xray"
+env -i HOME="$S" TMPDIR="$S/tmp" PATH=/usr/bin:/bin \
+  /Users/justin/GitHub/deckle/.claude/worktrees/phase5/target/release/deckle run \
+  epubs/footnote-check.epub --to xray --converter native \
+  --cde ebok --xray auto --llm off --word-wise off
+```
+
+What `--xray auto` may send over the network: nothing. It builds the list from the book's own
+text; a network call happens only with `--llm anthropic|openai` or `--wikipedia`, both off here
+(`docs/cli.md`, README "What goes online"). Whether X-Ray shows on a book copied by hand to a
+real Kindle is unknown: `docs/devices.md` records it working only on a simulated mass-storage
+Kindle and a Scribe (opening on the device still to confirm). Check 5 is that test.
 
 ## The owner's checklist
 
@@ -92,27 +120,30 @@ Write what you saw after each "Result". Name the Kindle model and firmware at th
 
 Kindle model and firmware: ___
 
-1. **Cover.** Each book shows a cover on the Home screen (the three small books have a generated
-   one; Tom Sawyer has the Gutenberg cover). Result: ___
+1. **Cover.** Each book shows a cover on the Home screen (the small books have a generated one).
+   Result: ___
 2. **Contents.** The Go To / contents menu lists the chapters and each entry opens the right
-   place (the small books have one entry). Result: ___
-3. **A footnote opens and returns.** In Tom Sawyer, find "He'll play hookey this evening,
-   [*]": tap `[*]`, the note opens, and its `[*]` returns you to the text. Result: ___
-4. **Page numbers.** Tom Sawyer shows page numbers (approximate pages) and the last page is
-   plausible for the length. Result: ___
-5. **X-Ray, if enabled.** With the `--cde ebok --xray auto` copy only. X-Ray opens and lists
-   terms. Skip with a note if the Kindle will not take it. Result: ___
+   place (the Footnote check has two entries, the others one). Result: ___
+3. **A footnote opens and returns.** In the Footnote check, chapter 1, tap `[1]` after "first
+   program": the note opens, and its `[1]` returns you to the text. Repeat for `[2]` and for `[3]`
+   in chapter 2. Result: ___
+4. **Page numbers.** The Footnote check shows page numbers (approximate pages). Result: ___
+5. **X-Ray, if enabled.** With the `xray/` copy only. X-Ray opens and lists the 2 terms found
+   (0 people); long-press a name in the text. Skip with a note if the Kindle will not take it.
+   Result: ___
 6. **The math book shows each formula as text.** "E equals m c squared" in the sentence, the
    block formula as its text, and "A red square" where the picture was. Result: ___
 7. **About this book, or the file's details.** They show kfxgen's `book_id`, publisher "kfxgen"
-   when the EPUB has none (the three small books have none), and the KPR 3.98.0 audit entry.
+   when the EPUB has none (the small books have none), and the KPR 3.98.0 audit entry.
    Result: ___
 8. **Language.** The `en-GB` book and the `de-AT` book both open, and the Kindle's language
    settings (dictionary, hyphenation, quote style) are right for each. Result: ___
+9. **Optional: Tom Sawyer.** It opens, and the footnote mark `[*]` after "play hookey this
+   evening" opens its note and returns. Result: ___
 
 ### Test #88, the desktop app with a reader attached
 
-Copied from `2026-11-12-native-kfx-phase1-outcome.md`, lines 26 to 29:
+Copied from `2026-11-12-native-kfx-phase1-outcome.md`, lines 26 to 31:
 
 - Test #88 in the running desktop app with a reader attached. The fix (`16eb377`, an awaited
   `platform.confirm`) passed the build and unit tests but was never run live: press Remove on a
