@@ -93,16 +93,25 @@ checked on a real Kindle yet.
 
 Comics and fixed-layout EPUBs always go to Previewer.
 
+**What it writes as text.** Without Previewer, under the default or the third choice, math
+(MathML) is written as its `alttext`, or its text when it has none, and a picture with a `data:`
+address as its alt text (nothing, when it has none). The book's notes say how many places, for
+example "math written as its text in 3 places: the built-in converter can't draw math yet".
+Deckle first tries the book without this and converts it again only when it was refused for
+math or a `data:` picture. With Previewer installed, those books go to Previewer, and with the
+built-in converter chosen on its own they are refused (below).
+
 **What it refuses.** These books are refused with a message naming what it can't do yet:
 
-- math (MathML);
+- math (MathML), when the built-in converter is chosen on its own or Previewer is installed;
 - SVG pictures: an SVG file in the book, or a picture drawn with SVG shapes;
 - WOFF2 fonts;
 - preformatted text, such as code listings in `<pre>` (jloutsch/deckle#101);
 - pictures in table cells and list items (jloutsch/deckle#100), and CSS `clear` on a picture
   in vertical text;
 - some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
-- pictures embedded in the page as `data:` addresses;
+- pictures embedded in the page as `data:` addresses, when the built-in converter is chosen on
+  its own or Previewer is installed, and always when they sit in an SVG or a CSS background;
 - a book past one of the EPUB to KFX [size limits](#size-limits), or one that takes longer
   than 300 seconds to convert. A book at any one limit is converted in under 1 GiB of working
   memory, or refused before it gets there.

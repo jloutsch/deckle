@@ -487,7 +487,7 @@ pub fn prepare_with(
             &work_path,
             route,
             &located,
-            opts.kindle_converter == KindleConverter::Auto,
+            opts.kindle_converter,
             info.fixed_layout,
             &mut report.warnings
         ),
@@ -511,19 +511,26 @@ pub fn prepare_with(
 /// The convert stage: the built-in converter's `converted.kfx` in `work` (not `book.kfx`, the
 /// name [`finish`] keeps the finished book under), or Previewer's KPF in `work/previewer`, as
 /// `route` says. Under `auto`, a book the built-in converter refuses goes to the Previewer
-/// `located`, when there is one. Each converter's warnings land in `warnings`, its name first.
+/// `located`, when there is one. With no Previewer and a setting other than `native`, a book it
+/// refuses for something [`deckle_kfxgen::AS_TEXT`] names (math, say) is converted again with
+/// that written as its text. Each converter's warnings land in `warnings`, its name first.
 fn convert(
     normalized: &Path,
     work: &Path,
     route: Route,
     located: &Result<previewer::Previewer, previewer::ConvertError>,
-    auto: bool,
+    converter: KindleConverter,
     fixed_layout: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(PathBuf, BookKind), String> {
+    let auto = converter == KindleConverter::Auto;
     if route == Route::Native {
         let kfx = work.join("converted.kfx");
-        let failure = match built_in(normalized, &kfx) {
+        let failure = match built_in(
+            normalized,
+            &kfx,
+            &deckle_kfxgen::convert::ConvertOptions::default(),
+        ) {
             Ok(said) => {
                 warnings.extend(converter_notes(&said));
                 return Ok((kfx, BookKind::Kfx));
@@ -538,6 +545,24 @@ fn convert(
                     "convert: couldn't fall back to Kindle Previewer: {e}"
                 ));
                 return Err(failure.refusal.to_string());
+            }
+            Err(previewer::ConvertError::PreviewerMissing { .. })
+                if converter != KindleConverter::Native && can_be_text(&failure.refusal) =>
+            {
+                let as_text = deckle_kfxgen::convert::ConvertOptions {
+                    unsupported_as_text: true,
+                    ..Default::default()
+                };
+                return match built_in(normalized, &kfx, &as_text) {
+                    Ok(said) => {
+                        warnings.extend(converter_notes(&said));
+                        Ok((kfx, BookKind::Kfx))
+                    }
+                    Err(again) => {
+                        warnings.extend(converter_notes(&again.warnings));
+                        Err(again.refusal.to_string())
+                    }
+                };
             }
             _ => return Err(failure.refusal.to_string()),
         }
@@ -558,12 +583,14 @@ fn convert(
 /// The built-in converter's KFX of `normalized`, written to `out`: its warnings, or why it made
 /// none. One runs at a time in this process ([`one_at_a_time`]), and its bytes are written and
 /// dropped before the next starts: a conversion can use about 1 GiB of working memory.
-fn built_in(normalized: &Path, out: &Path) -> Result<Vec<String>, deckle_kfxgen::Failure> {
+fn built_in(
+    normalized: &Path,
+    out: &Path,
+    opts: &deckle_kfxgen::convert::ConvertOptions,
+) -> Result<Vec<String>, deckle_kfxgen::Failure> {
     one_at_a_time(|| {
-        let deckle_kfxgen::Native { bytes, warnings } = deckle_kfxgen::epub_to_kfx(
-            normalized,
-            &deckle_kfxgen::convert::ConvertOptions::default(),
-        )?;
+        let deckle_kfxgen::Native { bytes, warnings } =
+            deckle_kfxgen::epub_to_kfx(normalized, opts)?;
         match std::fs::write(out, bytes) {
             Ok(()) => Ok(warnings),
             Err(e) => Err(deckle_kfxgen::Failure {
@@ -632,6 +659,13 @@ fn converter_notes(said: &[String]) -> Vec<String> {
 /// A warning the built-in converter gave, as a run warning.
 fn said_by_converter(w: &str) -> String {
     format!("convert: {}", w.trim_start())
+}
+
+/// Whether `refusal` is for content the built-in converter can write as its text when asked
+/// ([`deckle_kfxgen::AS_TEXT`]).
+fn can_be_text(refusal: &deckle_kfxgen::Refusal) -> bool {
+    matches!(refusal, deckle_kfxgen::Refusal::Unsupported { feature, .. }
+        if deckle_kfxgen::AS_TEXT.contains(&feature.as_str()))
 }
 
 /// The warning, at the point of falling back, that Previewer is tried for a book the built-in
@@ -1523,8 +1557,70 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kfxgen/sources/links.epub");
         let dir = tempfile::tempdir().unwrap();
         let before = TURNS_TAKEN.with(std::cell::Cell::get);
-        built_in(&epub, &dir.path().join("converted.kfx")).unwrap();
+        let opts = deckle_kfxgen::convert::ConvertOptions::default();
+        built_in(&epub, &dir.path().join("converted.kfx"), &opts).unwrap();
         assert_eq!(TURNS_TAKEN.with(std::cell::Cell::get), before + 1);
+    }
+
+    /// A book refused for SVG is not written as text, so a second conversion would only refuse
+    /// it again: it takes one turn, and the first refusal is what comes back.
+    #[test]
+    fn a_book_refused_for_svg_is_not_converted_twice() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let epub = dir.path().join("shapes.epub");
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, text) in [
+            ("mimetype", "application/epub+zip"),
+            (
+                "META-INF/container.xml",
+                r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/content.opf",
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:svg-test</dc:identifier><dc:title>Shapes</dc:title><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/><item id="c0" href="c0.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c0"/></spine></package>"#,
+            ),
+            (
+                "OEBPS/nav.xhtml",
+                r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol><li><a href="c0.xhtml">One</a></li></ol></nav></body></html>"#,
+            ),
+            (
+                "OEBPS/c0.xhtml",
+                r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>One</h1><p>Shapes.</p><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg></body></html>"#,
+            ),
+        ] {
+            z.start_file(name, stored).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        std::fs::write(&epub, z.finish().unwrap().into_inner()).unwrap();
+        let missing = Err(previewer::ConvertError::PreviewerMissing {
+            download_url: previewer::PREVIEWER_DOWNLOAD_URL,
+        });
+        for setting in [KindleConverter::Auto, KindleConverter::Previewer] {
+            let before = TURNS_TAKEN.with(std::cell::Cell::get);
+            let mut warnings = Vec::new();
+            let refused = convert(
+                &epub,
+                dir.path(),
+                Route::Native,
+                &missing,
+                setting,
+                false,
+                &mut warnings,
+            )
+            .unwrap_err();
+            assert!(
+                refused.ends_with("SVG pictures cannot be converted"),
+                "{refused}"
+            );
+            assert_eq!(
+                TURNS_TAKEN.with(std::cell::Cell::get),
+                before + 1,
+                "{setting:?}"
+            );
+        }
     }
 
     #[test]

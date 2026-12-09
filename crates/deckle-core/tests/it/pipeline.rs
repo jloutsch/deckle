@@ -2064,8 +2064,19 @@ fn math_book(dir: &std::path::Path) -> PathBuf {
     book_of(
         dir,
         "sums.epub",
-        "<h1>One</h1><p>Sums.</p><math xmlns=\"http://www.w3.org/1998/Math/MathML\">\
-         <mi>x</mi></math>",
+        "<h1>One</h1><p>Sums.</p><math xmlns=\"http://www.w3.org/1998/Math/MathML\" \
+         alttext=\"two plus two\"><mi>x</mi></math>",
+    )
+}
+
+/// A book whose only chapter holds an SVG picture, which the built-in converter can't do yet
+/// and doesn't write as text.
+fn svg_book(dir: &std::path::Path) -> PathBuf {
+    book_of(
+        dir,
+        "shapes.epub",
+        "<h1>One</h1><p>Shapes.</p><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" \
+         height=\"9\"><rect width=\"9\" height=\"9\"/></svg>",
     )
 }
 
@@ -2112,7 +2123,7 @@ fn a_book_made_without_previewer_under_the_default_says_so_once() {
         assert_eq!(said, times, "{c:?}: {:?}", r.warnings);
     }
     let opts = converter_opts(dir.path(), KindleConverter::Previewer, no_previewer());
-    let refused = prepare(&math_book(dir.path()), &opts, &mut |_| {}).unwrap_err();
+    let refused = prepare(&svg_book(dir.path()), &opts, &mut |_| {}).unwrap_err();
     assert!(refused.error.is_some());
     assert!(
         !refused.warnings.iter().any(|w| w == MADE_BY_BUILT_IN),
@@ -2206,7 +2217,7 @@ fn under_native_a_refused_book_fails_even_with_previewer() {
 #[test]
 fn without_previewer_a_refused_book_fails_under_every_setting() {
     let dir = tempfile::tempdir().unwrap();
-    let epub = math_book(dir.path());
+    let epub = svg_book(dir.path());
     for c in [
         KindleConverter::Auto,
         KindleConverter::Native,
@@ -2216,10 +2227,66 @@ fn without_previewer_a_refused_book_fails_under_every_setting() {
         let report = prepare(&epub, &opts, &mut |_| {}).unwrap_err();
         assert_eq!(
             report.error.as_deref(),
-            Some("convert: OEBPS/c0.xhtml: math cannot be converted"),
+            Some("convert: OEBPS/c0.xhtml: SVG pictures cannot be converted"),
             "{c:?}"
         );
     }
+}
+
+/// Without Previewer, under `auto` and the default `previewer`, math is written as its text (the
+/// `alttext`) and one warning says so.
+#[test]
+fn a_math_book_without_previewer_is_made_with_its_math_as_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let epub = math_book(dir.path());
+    for c in [KindleConverter::Auto, KindleConverter::Previewer] {
+        let opts = converter_opts(dir.path(), c, no_previewer());
+        let prepared = prepare(&epub, &opts, &mut |_| {}).expect("prepared");
+        assert_eq!(prepared.kind, BookKind::Kfx, "{c:?}");
+        let kfx = std::fs::read(&prepared.book).unwrap();
+        assert!(
+            kfx.windows(12).any(|w| w == b"two plus two"),
+            "{c:?}: the KFX lacks the alt text"
+        );
+        let said: Vec<_> = prepared
+            .report
+            .warnings
+            .iter()
+            .filter(|w| w.starts_with("convert: math written as its text in 1 place"))
+            .collect();
+        assert_eq!(said.len(), 1, "{c:?}: {:?}", prepared.report.warnings);
+        assert!(said[0].ends_with("the built-in converter can't draw math yet"));
+    }
+}
+
+/// `native` is the owner's choice of the built-in converter alone: it keeps refusing math.
+#[test]
+fn under_native_a_math_book_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Native, no_previewer());
+    let report = prepare(&math_book(dir.path()), &opts, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        report.error.as_deref(),
+        Some("convert: OEBPS/c0.xhtml: math cannot be converted")
+    );
+}
+
+#[test]
+#[cfg(unix)] // the fake Previewer is a shell script
+fn under_auto_with_previewer_a_math_book_still_goes_to_previewer() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = converter_opts(dir.path(), KindleConverter::Auto, fake("ok.sh"));
+    let prepared = prepare(&math_book(dir.path()), &opts, &mut |_| {}).expect("prepared");
+    assert_eq!(prepared.kind, BookKind::Kpf);
+    assert!(
+        !prepared
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("written as its text")),
+        "{:?}",
+        prepared.report.warnings
+    );
 }
 
 #[test]

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Math without Previewer.** Without Kindle Previewer, a book with math is made by the built-in
+  converter, with each formula written as its text.
+
 - **A log of a send, for testing.** Start the app with `DECKLE_EVENT_LOG` set to a file path and
   each step of each book is appended there with its time and any error. Off unless set. The
   lines hold book titles and file paths.

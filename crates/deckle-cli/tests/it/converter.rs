@@ -32,8 +32,9 @@ fn fixed_layout() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/comic/fixed-layout-rtl.epub")
 }
 
-/// An EPUB whose only chapter holds MathML, which the built-in converter can't do yet.
-fn math_book(dir: &Path) -> PathBuf {
+/// An EPUB whose only chapter holds an SVG picture, which the built-in converter can't do yet
+/// (it writes math as text without Previewer, but not this).
+fn svg_book(dir: &Path) -> PathBuf {
     use std::io::Write;
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let stored =
@@ -73,7 +74,8 @@ fn math_book(dir: &Path) -> PathBuf {
         "OEBPS/c0.xhtml",
         "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
          <title>One</title></head><body><h1>One</h1><p>Sums.</p>\
-         <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math></body></html>",
+         <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\">\
+         <rect width=\"9\" height=\"9\"/></svg></body></html>",
     );
     let path = dir.join("sums.epub");
     std::fs::write(&path, z.finish().unwrap().into_inner()).unwrap();
@@ -221,7 +223,7 @@ fn a_fixed_layout_book_keeps_the_not_installed_error() {
 #[test]
 fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
     let tmp = tempfile::tempdir().unwrap();
-    let book = math_book(tmp.path());
+    let book = svg_book(tmp.path());
     let out = tmp.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
     for (converter, hint) in [("previewer", true), ("auto", true), ("native", false)] {
@@ -235,7 +237,7 @@ fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
         assert!(!o.status.success(), "{converter}");
         let text = String::from_utf8_lossy(&o.stdout);
         assert!(
-            text.contains("convert: OEBPS/c0.xhtml: math cannot be converted"),
+            text.contains("convert: OEBPS/c0.xhtml: SVG pictures cannot be converted"),
             "{converter}: {text}"
         );
         assert_eq!(text.contains(HINT), hint, "{converter}: {text}");

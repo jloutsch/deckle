@@ -274,7 +274,8 @@ Setup for each is in [docs/daily.md](docs/daily.md#koreader-over-wi-fi).
 A Kindle Scribe can take the paper as a PDF its pen writes on. Kindle books and the Kindle's
 paper are made by Kindle Previewer (Mac and Windows) when it's installed, and by Deckle's
 built-in converter (beta) when it isn't, Linux included; its copy of the paper shows the weather
-strip a line a day, and each book it makes says so on its row. Comics and fixed-layout EPUBs for a
+strip a line a day, and each book it makes says so on its row. A book with math is made with each
+formula written as its text. Comics and fixed-layout EPUBs for a
 Kindle need Previewer; without it, each one fails on its own and the rest of the send goes. A
 Kobo, PocketBook or reMarkable needs neither. The whole table, with the Scribe and email on
 their own, is in [docs/readers.md](docs/readers.md).

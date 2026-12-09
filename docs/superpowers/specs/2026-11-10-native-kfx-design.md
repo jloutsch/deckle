@@ -205,6 +205,12 @@ Until math (and anything else found in phase 3) is ported, the converter returns
 natively with that element as its text/alt text and a run warning naming it. (Phase 4: refused
 instead; see the note above.)
 
+Note, 2026-12-09 (phase 5): without Previewer, under the default and `auto`, a book refused for
+math or for a `data:` picture is converted again with `unsupported_as_text` on: math as its
+`alttext` or text, the picture as its alt text, each with one warning for the book. `native`
+still refuses them. Still refused: SVG pictures, `data:` pictures in SVG or CSS backgrounds,
+WOFF2 fonts, tables holding `epub:switch`, list numbers too large.
+
 ## Keeping up with kfxgen
 
 kfxgen is still changing (5.24.0 shipped on 2026-11-11, with #753 to #778 after it). The port
