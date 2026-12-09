@@ -336,6 +336,68 @@ fn a_megabyte_of_math_text_counts_like_paragraph_text() {
     assert!(plain.is_ok(), "{:?}", plain.map(|t| t.len()));
 }
 
+/// The paragraph text the inline walk gives `<p>` of `html` with `data:` pictures written as
+/// their alt text on, and how many it wrote so.
+fn text_with_data_pictures_as_text(html: &str) -> (String, usize) {
+    let file = page(html, "");
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials).data_pictures_as_text(true);
+    let segs = walk.inline(first(&file, "p")).unwrap();
+    (normalize_runs_with_anchors(&segs).0, walk.picture_texts())
+}
+
+#[test]
+fn a_data_uri_picture_becomes_its_alt_when_asked() {
+    let html = "<p>a <img src=\"data:image/png;base64,AAAA\" alt=\"a map\"/> b</p>";
+    assert_eq!(
+        text_with_data_pictures_as_text(html),
+        ("a a map b".to_owned(), 1)
+    );
+}
+
+#[test]
+fn a_data_uri_picture_with_no_alt_is_left_out_when_asked() {
+    let html = "<p>a <img src=\"data:image/png;base64,AAAA\"/> b</p>";
+    assert_eq!(text_with_data_pictures_as_text(html), ("a b".to_owned(), 1));
+}
+
+/// A `data:` picture other than an `<img>` stays refused with the switch on.
+#[test]
+fn svg_and_css_data_pictures_are_still_refused_when_asked() {
+    let file = page(
+        "<p>a<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"data:image/png;base64,AAAA\"/></svg></p>\
+         <p>b<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"s\"><g><rect width=\"1\"/></g></svg></p>\
+         <div class=\"bg\"></div>",
+        ".bg{background-image:url(data:image/png;base64,AAAA);background-repeat:no-repeat}",
+    );
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials)
+        .math_as_text(true)
+        .data_pictures_as_text(true);
+    let ps: Vec<NodeId> = file
+        .dom
+        .descendants()
+        .filter(|&n| file.dom.tag(n) == "p")
+        .collect();
+    for (p, want) in ps
+        .iter()
+        .zip(["pictures embedded as data: URIs", "SVG pictures"])
+    {
+        match walk.inline(*p) {
+            Err(ItemError::Error(Error::Unsupported { feature, .. })) => assert_eq!(feature, want),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(walk.picture_texts(), 0);
+    let div = first(&file, "div");
+    let css = resolver.resolve(div).unwrap();
+    assert!(css_background_image(&file.dom, div, css.as_ref(), &file.href).is_err());
+}
+
 /// A paragraph of `deep` nested spans, the innermost holding "x".
 fn nested_spans(deep: usize) -> deckle_kfxgen::book::File {
     let (mut dom, body) = empty_page();

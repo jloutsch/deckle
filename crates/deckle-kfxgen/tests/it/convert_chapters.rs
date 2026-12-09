@@ -249,6 +249,41 @@ fn a_file_kfxgen_raises_on_is_left_out_and_a_refusal_stops_the_book() {
     }
 }
 
+/// What a file kfxgen raises on and leaves out wrote as text does not count in the warnings.
+#[test]
+fn a_file_left_out_does_not_count_its_text_in_the_warnings() {
+    let m = r#"<math xmlns="http://www.w3.org/1998/Math/MathML" alttext="x"><mi>x</mi></math>"#;
+    let img = r#"<img src="data:image/png;base64,AAAA" alt="map"/>"#;
+    let (mut book, opf) = book_of_pages(
+        &[
+            ("a.xhtml", "<p>One.</p>"),
+            ("b.xhtml", &format!(r#"<p class="a">{m}{img}</p>"#)),
+        ],
+        ".a { text-align: 5px }",
+    );
+    let opts = ConvertOptions {
+        unsupported_as_text: true,
+        ..ConvertOptions::default()
+    };
+    let mut warnings = Vec::new();
+    let (items, _) = spine_items(
+        &mut book,
+        &opf,
+        &opts,
+        &mut Serials::default(),
+        false,
+        &mut warnings,
+    )
+    .unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w.contains("math written") || w.contains("alt text")),
+        "{warnings:?}"
+    );
+}
+
 fn strings(v: Option<&PyValue>) -> Vec<String> {
     v.and_then(PyValue::as_list)
         .unwrap_or(&[])

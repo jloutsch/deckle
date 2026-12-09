@@ -370,6 +370,8 @@ fn items_within(
     let mut svg_text_files = 0;
     // The `<math>`s written as text, said once.
     let mut math_texts = 0usize;
+    // The `data:` pictures written as their alt text, said once.
+    let mut picture_texts = 0usize;
     // The next file's first block id.
     let mut next_id = 0usize;
     for (i, &f) in spine.iter().enumerate() {
@@ -437,12 +439,18 @@ fn items_within(
             blocks_left: max_blocks.saturating_sub(next_id.saturating_add(cells)),
             max_blocks,
         };
-        let mut walk = Walk::new(file, &resolver, serials).math_as_text(opts.unsupported_as_text);
+        let mut walk = Walk::new(file, &resolver, serials)
+            .math_as_text(opts.unsupported_as_text)
+            .data_pictures_as_text(opts.unsupported_as_text);
         let walked = extract_blocks(&mut walk, &extract)
             .and_then(|got| Ok((file_writing_mode(&file.dom, &resolver)?, got)));
-        math_texts = math_texts.saturating_add(walk.math_texts());
         let (writing_mode, mut got) = match walked {
-            Ok(walked) => walked,
+            // Only a file kept in the book counts what it wrote as text.
+            Ok(walked) => {
+                math_texts = math_texts.saturating_add(walk.math_texts());
+                picture_texts = picture_texts.saturating_add(walk.picture_texts());
+                walked
+            }
             // kfxgen logs the file as failed and goes on without it.
             Err(ItemError::Raised(r)) => {
                 warn(warnings, failed(href, r));
@@ -535,6 +543,15 @@ fn items_within(
             format!(
                 "math written as its text in {math_texts} places: the built-in converter can't \
                  draw math yet"
+            ),
+        );
+    }
+    if picture_texts > 0 {
+        warn(
+            warnings,
+            format!(
+                "pictures with data: addresses written as their alt text in {picture_texts} \
+                 places"
             ),
         );
     }

@@ -130,6 +130,33 @@ fn math_as_text_says_so_once() {
     );
 }
 
+/// `data:` pictures written as their alt text say so once for the book, counting every place,
+/// whether inline or a block of their own.
+#[test]
+fn data_pictures_as_text_say_so_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let img = r#"<img src="data:image/png;base64,AAAA" alt="a map"/>"#;
+    let none = r#"<img src="data:image/png;base64,AAAA"/>"#;
+    let a = format!("<p>a {img}</p>{img}{none}");
+    let b = format!("<p>b {none}</p>");
+    book_of_pages(&path, &[("a.xhtml", &a), ("b.xhtml", &b)], &[]);
+    let opts = ConvertOptions {
+        unsupported_as_text: true,
+        ..ConvertOptions::default()
+    };
+    let got = convert(&path, &opts).unwrap();
+    let said: Vec<&String> = got
+        .warnings
+        .iter()
+        .filter(|w| w.contains("data:"))
+        .collect();
+    assert_eq!(
+        said,
+        ["pictures with data: addresses written as their alt text in 4 places"]
+    );
+}
+
 /// Math is refused, naming the file; the warning said for the file before it is kept.
 #[test]
 fn math_is_unsupported_and_the_warnings_before_it_are_kept() {

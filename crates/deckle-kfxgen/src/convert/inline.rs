@@ -620,6 +620,10 @@ pub struct Walk<'a, 's> {
     math_as_text: bool,
     /// The `<math>`s written as text so far in this file.
     math_texts: Cell<usize>,
+    /// Write an `<img>` with a `data:` source as its alt text, not refuse it.
+    data_pictures_as_text: bool,
+    /// The `<img>`s written as their alt text so far in this file.
+    picture_texts: Cell<usize>,
 }
 
 impl<'a, 's> Walk<'a, 's> {
@@ -640,7 +644,22 @@ impl<'a, 's> Walk<'a, 's> {
             quotes: None,
             math_as_text: false,
             math_texts: Cell::new(0),
+            data_pictures_as_text: false,
+            picture_texts: Cell::new(0),
         }
+    }
+
+    /// Writes each `<img>` with a `data:` source as its alt text instead of refusing the file.
+    /// An SVG `<image>` or a CSS background with one is refused still.
+    #[must_use]
+    pub fn data_pictures_as_text(mut self, on: bool) -> Self {
+        self.data_pictures_as_text = on;
+        self
+    }
+
+    /// How many `<img>`s this walk has written as their alt text.
+    pub fn picture_texts(&self) -> usize {
+        self.picture_texts.get()
     }
 
     /// Writes each `<math>` as its `alttext`, or its own text without it, instead of refusing
@@ -1492,10 +1511,17 @@ impl<'a, 's> Walk<'a, 's> {
     fn token(&self, img: NodeId, float_in: Option<Option<NodeId>>) -> Result<String, ItemError> {
         let dom = self.dom;
         let src = dom.attr(img, "src").unwrap_or("");
-        if is_data_uri(src) {
-            return Err(self.unsupported(DATA_URI));
-        }
         let alt = dom.attr(img, "alt").unwrap_or("");
+        if is_data_uri(src) {
+            if !self.data_pictures_as_text {
+                return Err(self.unsupported(DATA_URI));
+            }
+            // The alt as the text there, and not the source, which is not copied.
+            self.resolver.charge(alt.len())?;
+            self.picture_texts
+                .set(self.picture_texts.get().saturating_add(1));
+            return Ok(alt.to_owned());
+        }
         self.resolver.charge(src.len().saturating_add(alt.len()))?;
         let href = resolve_img_src(&self.file.href, src);
         let css = self.resolver.resolve(img)?;

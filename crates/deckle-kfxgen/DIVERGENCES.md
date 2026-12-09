@@ -1309,3 +1309,15 @@ its paragraph as other inline blocks are. A `<math>` that is not shown writes no
 block holding one is no longer refused. One warning per book says how many were written so:
 "math written as its text in N places: the built-in converter can't draw math yet". With the
 switch off nothing changes.
+
+## `data:` pictures written as their alt text
+
+kfxgen embeds a picture whose source is a `data:` address. The port refuses a book holding one
+(`Error::Unsupported`, "pictures embedded as data: URIs"), as before. With
+`ConvertOptions::unsupported_as_text` on, an `<img>` with a `data:` source is written as its
+`alt` text instead (nothing when it has none), charged to the file's text budget like any text;
+the source is not copied. An SVG `<image>` or a CSS background picture with a `data:` address
+is refused still, with the switch on or off. One warning per book says how many `<img>`s were
+written so: "pictures with data: addresses written as their alt text in N places". A file left
+out of the book (kfxgen raises on it) counts nothing in this warning or the math one. With the
+switch off nothing changes.
