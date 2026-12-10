@@ -142,7 +142,9 @@ Kindle model and firmware: ___ (first pass 2026-12-09: checks 1-4, 6-8)
 7. **About this book, or the file's details.** They show kfxgen's `book_id`, publisher "kfxgen"
    when the EPUB has none (the small books have none), and the KPR 3.98.0 audit entry.
    Result: the Kindle's details show the title and "Deckle Signoff"; it does not display the
-   `book_id`, publisher or audit entry, so those are checked in the files.
+   `book_id`, publisher or audit entry. In the files (all four small books): a 32-hex
+   `book_id` each, publisher `kfxgen`, and `kindle_audit_metadata` `file_creator` KPR,
+   `creator_version` 3.98.0. Pass.
 8. **Language.** The `en-GB` book and the `de-AT` book both open, and the Kindle's language
    settings (dictionary, hyphenation, quote style) are right for each. Result: pass (both open
    with a cover and one contents entry; the dictionary follows the language).
