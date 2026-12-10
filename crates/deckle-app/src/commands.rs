@@ -2635,6 +2635,7 @@ mod tests {
     }
 
     /// An EPUB whose only chapter holds MathML, which the built-in converter can't do yet.
+    #[cfg(unix)] // only its test runs the Unix fake Previewer
     fn math_book(dir: &Path) -> PathBuf {
         book_with_body(
             &dir.join("sums.epub"),
