@@ -62,7 +62,8 @@ Deckle binary with no Python, no Calibre and no Previewer.
 
 - License GPL-3.0-or-later, SPDX header on every new source file. The port is a derivative of
   kfxgen; `About.tsx:122` already credits kfxgen.
-- **Pinned upstream:** kfxgen 5.24.0 plus #753 to #760, commit `0bc705d`. Recorded in
+- **Pinned upstream:** kfxgen 5.24.0 plus #753 to #799, commit `d43b54f` (`ad38ec8`, 5.24.0 plus
+  #753 to #778, until 2026-11-18). Recorded in
   `crates/deckle-kfxgen/src/lib.rs`, `tools/ref/kfxgen_models.sh` (`KFXGEN_REF`) and
   `fixtures/kfxgen/README.md`.
 - Reuse `deckle-kfx` for Ion, symbols, fragments, container read/write, metadata stamping,
@@ -154,7 +155,7 @@ Estimates are my judgement from the code size, not measured.
 | 2. EPUB + cascade | spine/manifest/TOC reader; declared and computed styles equal to kfxgen's own Stylizer on fixtures, up to Calibre's `Style` | 1–2 weeks; the phase 2 plan puts it at about 4,000 to 5,000 lines of Rust plus tests (phase 1 was about 12,000) |
 | 3. Converter | DOM + styles → chapter model, in feature slices (text, headings/TOC, links/notes, lists, images, tables, boxes, fonts, vertical/RTL) | 3–5 weeks |
 | 4. Integration | converter setting, queue, finish path, CLI/app/Docker/docs changes; native opt-in ("built-in converter, beta") | about 1 week |
-| 5. Default | native becomes the default after device sign-off; Previewer optional, for fixed layout | days |
+| 5. Default | `auto` becomes the default after device sign-off (done, 2026-12-09); Previewer optional, for fixed layout and the books the built-in converter refuses | days |
 
 Each phase gets its own plan in `docs/superpowers/plans/` when the previous one lands.
 
@@ -163,7 +164,9 @@ Each phase gets its own plan in `docs/superpowers/plans/` when the previous one 
 - **Setting:** `kindle_converter = auto | native | previewer` in `RunOptions` and app settings.
   `auto`: native for reflowable books; Previewer for fixed layout when found; fixed layout
   without Previewer keeps today's error. Phase 4 ships with `previewer` as the default when
-  Previewer is found and `native` otherwise; phase 5 switches the default to `auto`.
+  Previewer is found and `native` otherwise; phase 5 switched the default to `auto` for a new
+  install (no settings file). A saved word is kept, and a settings file without the key (every
+  release before phase 5) reads as `previewer`.
 - **Queue:** new entries store an unstamped `book.kfx`. Existing `book.kpf` entries still
   finish through `kpf_to_kfx`. `is_mobi` sniffing for fixed layout stays.
 - **Finish:** a new `deckle_kfx::convert::kfx_to_kfx(bytes, &ConvertOptions)` built from the
@@ -180,18 +183,43 @@ Each phase gets its own plan in `docs/superpowers/plans/` when the previous one 
 - **Normalize:** `normalize.rs` was written for Previewer. Phase 4 lists each Previewer-specific
   step and keeps, changes or skips it for native, with a test per decision.
 
+**Note, 2026-11-18 (phase 4 plan, `docs/superpowers/plans/2026-11-18-native-kfx-phase4-integration.md`,
+decisions 3 to 5).** Where phase 4 differs from the text above:
+
+- **The setting's values.** (Phase 5 made `auto` the default.) `previewer` means "Kindle Previewer when it is
+  found, the built-in converter otherwise"; `native` always uses the built-in converter for a
+  reflowable book; `auto` uses the built-in converter and falls back to Previewer, when found,
+  for a book it refuses. During phase 4 `auto` came to fall back on every refusal (unsupported
+  content, a size limit, the time limit, an empty or unreadable book), not only unsupported
+  content.
+- **Unsupported content is refused, not degraded.** Converting an element as its text or alt
+  text does not exist in the converter; it moves to phase 5. In phase 4 a book with unsupported
+  content is refused with a message naming the feature, or goes to Previewer under `auto` and
+  `previewer` when Previewer is found.
+- **The run lock stays.** `run_lock()` in `deckle-cli` also keeps the press worker and `digest
+  run` apart, so it is kept for built-in runs too. Built-in conversions in one process run one at
+  a time.
+
 ## Unsupported content
 
 Until math (and anything else found in phase 3) is ported, the converter returns a typed
 "unsupported" result naming the feature. With `auto`: use Previewer if found; otherwise convert
-natively with that element as its text/alt text and a run warning naming it.
+natively with that element as its text/alt text and a run warning naming it. (Phase 4: refused
+instead; see the note above.)
+
+Note, 2026-12-09 (phase 5): without Previewer, under `auto` and `previewer`, a book refused for
+math or for a `data:` picture is converted again with `unsupported_as_text` on: math as its
+`alttext` or text (its annotations, such as TeX, left out), the picture as its alt text, each
+with one warning for the book. `native` still refuses them. `auto` is now the default for a new
+install; a settings file from a release before the setting reads as `previewer`. Still refused: SVG pictures, `data:` pictures in SVG or CSS backgrounds,
+WOFF2 fonts, tables holding `epub:switch`, list numbers too large.
 
 ## Keeping up with kfxgen
 
-kfxgen is still changing (5.24.0 shipped on 2026-11-11, with #753 to #760 after it). The port
-targets `0bc705d`. A sync is its own task: run `KFXGEN_REF=<new> tools/ref/kfxgen_models.sh` (it
+kfxgen is still changing (5.24.0 shipped on 2026-11-11, with #753 to #778 after it). The port
+targets `d43b54f`. A sync is its own task: run `KFXGEN_REF=<new> tools/ref/kfxgen_models.sh` (it
 exports that commit and injects Deckle's dump hook; kfxgen itself is only read), list
-`git log 0bc705d..<new>` in kfxgen for files under `plugin/kfxgen/`, port each change, and set
+`git log d43b54f..<new>` in kfxgen for files under `plugin/kfxgen/`, port each change, and set
 the new commit in the script, the fixtures README and `crates/deckle-kfxgen/src/lib.rs`. The
 model JSON carries a `schema` number; a kfxgen change to the model bumps it.
 

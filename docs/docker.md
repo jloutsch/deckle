@@ -15,8 +15,11 @@ differs in the container.
   password. Without the password it stays off and the Daily runs on its own.
 - **Kindle, by email only.** A container has no USB Kindle, so the paper reaches a Kindle through
   [Email to Kindle](daily.md#email-to-kindle-opt-in). It builds without Kindle Previewer.
-- **No Kindle book conversion.** Enhanced Typesetting, X-Ray and Word Wise need Kindle Previewer,
-  which only runs on Mac and Windows. Books stay on the desktop app.
+- **Kindle books with the built-in converter (beta).** Kindle Previewer only runs on Mac and
+  Windows, so books are made into Kindle books (KFX) in the container by Deckle's
+  [built-in converter](books.md#the-built-in-converter-beta), and each says so on its row. Its
+  copy of the paper shows the weather strip a line a day. Comics and fixed-layout EPUBs for a
+  Kindle need Previewer: each fails on its own with that reason, and the other books still go.
 - **No keychain.** Passwords come from environment variables (below).
 
 ## Quick start
@@ -192,8 +195,8 @@ or address instead (nginx's default) needs nothing.
 
 These stay visible in the app, each with a one-line reason:
 
-- **Kindle book conversion** (Enhanced Typesetting, X-Ray, Word Wise) needs Kindle Previewer,
-  which only runs on Mac and Windows.
+- **Comics and fixed-layout EPUBs for a Kindle** need Kindle Previewer, which only runs on Mac
+  and Windows. Other Kindle books are made by the built-in converter (beta).
 - **The Devices tab** needs an e-reader plugged in. Passing a USB device through to the
   container is best-effort; email the paper instead.
 - **Password fields that would use a keychain**: set the environment variables

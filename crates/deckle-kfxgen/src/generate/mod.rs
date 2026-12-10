@@ -6,22 +6,22 @@
 //! than coming out different from kfxgen's.
 mod block_styles;
 mod boxes;
-mod chapters;
+pub(crate) mod chapters;
 mod chunks;
 mod fonts;
 mod fragments;
 mod frames;
-mod images;
+pub(crate) mod images;
 mod inline;
 mod inline_picture_entries;
 mod inline_pictures;
 mod metadata;
 mod nav;
 mod notes;
-mod page_scale;
+pub(crate) mod page_scale;
 mod pages;
 mod positions;
-mod py;
+pub(crate) mod py;
 mod skeleton;
 mod standard_symbols;
 mod styles;
@@ -30,7 +30,7 @@ mod table_styles;
 mod tables;
 mod text;
 mod title;
-mod typography;
+pub(crate) mod typography;
 mod writing;
 
 use deckle_kfx::container::ContainerError;
@@ -58,10 +58,46 @@ pub enum GenerateError {
     Model(String),
     #[error(transparent)]
     Container(#[from] ContainerError),
+    /// The conversion's deadline passed ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
+    /// The book passes a limit the generator counts, in plain words.
+    #[error("{0}")]
+    TooLarge(String),
 }
 
+impl From<crate::cancel::TimedOut> for GenerateError {
+    fn from(_: crate::cancel::TimedOut) -> GenerateError {
+        GenerateError::TimedOut
+    }
+}
+
+/// The KFX of `model`.
+///
+/// Inside [`crate::epub_to_kfx`] for callers outside the crate: called directly, it has no time
+/// limit, runs on the caller's stack, and a panic reaches the caller.
 pub fn generate(model: &Model) -> Result<GenerateOutput, GenerateError> {
-    skeleton::generate_full_book(&model.args)
+    let out = skeleton::generate_full_book(&model.args)?;
+    // A deadline that passed in a step that reads every error as the same failure.
+    crate::cancel::check_now()?;
+    Ok(out)
+}
+
+/// [`generate`], `model` handed over: its chapters, pictures and fonts are let go once the
+/// generator has read them, so the book is not held twice at the peak. The same KFX.
+pub(crate) fn generate_owned(model: Model) -> Result<GenerateOutput, GenerateError> {
+    let out = skeleton::generate_full_book_owned(model.args)?;
+    crate::cancel::check_now()?;
+    Ok(out)
+}
+
+/// `_build_chapter_content` of `chapters` alone, with no pictures and no notes: for tests of
+/// its own checks, which `generate`'s other checks would otherwise answer for.
+#[cfg(test)]
+pub(crate) fn chapter_content(chapters: &[chapters::Chapter]) -> Result<(), GenerateError> {
+    let images = images::Images::default();
+    let notes = std::collections::BTreeSet::new();
+    text::build_chapter_content(&mut Generator::new(), chapters, &images, &notes, false).map(drop)
 }
 
 /// kfxgen's `NativeKFXGenerator` state: the fragments built so far and the symbol table their
@@ -102,11 +138,16 @@ impl Generator {
 
 /// An Ion struct, its fields in order: kfxgen's `IonStruct(k1, v1, k2, v2, ...)`.
 fn st<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Struct(ion_struct(fields))
+}
+
+/// [`st`]'s struct itself, for a caller that adds fields to it.
+fn ion_struct<const N: usize>(fields: [(&str, Value); N]) -> Struct {
     let mut s = Struct::new();
     for (key, value) in fields {
         s.insert(key, value);
     }
-    Value::Struct(s)
+    s
 }
 
 fn sym(name: &str) -> Value {

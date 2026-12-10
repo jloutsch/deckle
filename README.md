@@ -119,7 +119,9 @@ calibre plugins and forum recipes fix each of these one at a time, and they conf
 it all as one pipeline and picks the right trade-off for the Kindle that's plugged in. Drop the
 books in, plug the Kindle in, press **Send**.
 
-- **Enhanced Typesetting (KFX)**, with approximate page numbers.
+- **Enhanced Typesetting (KFX)**, with approximate page numbers, made by Deckle's
+  [built-in converter (beta)](docs/books.md#the-built-in-converter-beta), or by Kindle
+  Previewer, when it's installed, for a book the built-in converter can't do.
 - **Covers that stick.** On Kindles where it can, Deckle writes its own cover thumbnail and puts
   it back on every send.
 - **X-Ray.** The people and terms in the book. A Kobo or PocketBook gets them as a Who's who page
@@ -271,9 +273,13 @@ Setup for each is in [docs/daily.md](docs/daily.md#koreader-over-wi-fi).
 | On the Devices tab | yes | yes | yes | yes | – | – |
 
 A Kindle Scribe can take the paper as a PDF its pen writes on. Kindle books and the Kindle's
-paper need Kindle Previewer, which runs on Mac and Windows; a Kobo, PocketBook or reMarkable
-needs no Previewer. The whole table, with the Scribe and email on their own, is in
-[docs/readers.md](docs/readers.md).
+paper are made by Deckle's built-in converter (beta), Linux included, with Kindle Previewer (Mac
+and Windows), when it's installed, for a book the built-in converter can't do. A paper the
+built-in converter makes shows the weather strip a line a day. Without Previewer, a book with
+math is made with each formula written as its text. Comics and fixed-layout EPUBs for a Kindle
+need Previewer; without it, each one fails on its own and the rest of the send goes. A Kobo,
+PocketBook or reMarkable needs neither. The whole table, with the Scribe and email on
+their own, is in [docs/readers.md](docs/readers.md).
 
 ## Install
 
@@ -286,9 +292,13 @@ needs no Previewer. The whole table, with the Scribe and email on their own, is 
      app to your browser on port 8080. On Unraid, search for **Deckle** in the Apps tab.
 
    Each release has a `SHA256SUMS` to check a download against ([how](docs/release.md#every-release)).
-2. **For Kindle books, install [Kindle Previewer 4](https://kdp.amazon.com/en_US/help/topic/G202131170)**
-   (free, from Amazon). It's the only thing that produces Enhanced Typesetting. Deckle drives it and
-   doesn't bundle it. The paper on a Kobo, PocketBook or reMarkable doesn't need it.
+2. **Optionally, install [Kindle Previewer 4](https://kdp.amazon.com/en_US/help/topic/G202131170)**
+   (free, from Amazon, Mac and Windows). Comics and fixed-layout EPUBs for a Kindle need it.
+   Other Kindle books are made by Deckle's built-in converter (beta), and by Previewer, when
+   it's installed, for any book the built-in converter can't do; **Settings → Sending → What
+   makes the Kindle book** changes that. Upgrading from an earlier Deckle keeps Kindle Previewer
+   making your books, and with Previewer installed, Deckle asks once whether to use the built-in
+   converter instead. Deckle drives Previewer and doesn't bundle it.
 3. **Set up your paper** on the Daily tab and turn on the morning schedule. For books, plug in the
    Kindle, drop files on the window and press **Send**.
 
@@ -301,7 +311,8 @@ can talk to an MTP Kindle (Scribe, Colorsoft, Paperwhite 2024).
 
 ## What goes online
 
-Converting and sending a book is offline. Deckle goes online only for:
+Converting and sending a book is offline, with Kindle Previewer or the built-in converter.
+Deckle goes online only for:
 
 | What | When | Default |
 |---|---|---|
@@ -351,7 +362,7 @@ The rest is in [docs/cli.md](docs/cli.md), and `deckle --help`.
 | | |
 |---|---|
 | [The Daily](docs/daily.md) | Every setting of the paper, delivery to each reader, KOReader, calibre, the AI editor |
-| [Books](docs/books.md) | Every format Deckle takes, and the book styles |
+| [Books](docs/books.md) | Every format Deckle takes, the built-in converter, and the book styles |
 | [The Kitchen Book](docs/cookbook.md) | Saving recipes, illustrations, delivery |
 | [Puzzle books](docs/puzzle-books.md) | Each kind of puzzle, themes, the iPad |
 | [What each reader gets](docs/readers.md) | The whole table, how the paper reaches each reader, the Devices tab |
@@ -369,11 +380,14 @@ comics included, and a **Kindle Paperwhite**; KOReader and the calibre connectio
 checked on those two. Other Kindles are pending, and Kobo, PocketBook and reMarkable, their pages
 on the Devices tab included, are tested only against simulated devices so far. Newer pieces have no
 device check recorded yet: the paper and puzzle books as PDFs to write on a Scribe, and editing a
-book's details on a reader. Results per device are in [docs/devices.md](docs/devices.md), and bug
-reports with your model and firmware are very welcome.
+book's details on a reader. Kindle books made by the built-in converter (beta) passed one round of
+checks on a Kindle: cover, contents, footnotes, page numbers, math as text, X-Ray and book
+details. Results per device are in [docs/devices.md](docs/devices.md), and bug reports with your
+model and firmware are very welcome.
 
-On Linux, the Daily runs headless in a [container](docs/docker.md) (Docker, or Unraid's Apps tab); Kindle books
-can't be converted there, because Kindle Previewer only runs on Mac and Windows. What's next is on the
+On Linux, the Daily runs headless in a [container](docs/docker.md) (Docker, or Unraid's Apps tab), and Kindle
+books are made there by the built-in converter (beta); comics for a Kindle can't be, because Kindle
+Previewer only runs on Mac and Windows. What's next is on the
 [roadmap](https://github.com/CasaVargas/deckle/issues?q=is%3Aopen+label%3Aroadmap).
 
 ## In your language
@@ -385,7 +399,8 @@ correct: [docs/translating.md](docs/translating.md) says how to fix a line or ad
 
 ## Build from source
 
-Rust (stable, 1.85+), Node 22, pnpm. Kindle book conversion needs macOS or Windows.
+Rust (stable, 1.85+), Node 22, pnpm. Kindle Previewer, for fixed-layout Kindle books, needs macOS
+or Windows.
 
 ```sh
 git config core.hooksPath .githooks                # once: fmt + clippy before every push
@@ -399,6 +414,10 @@ The app ships with the PDFium library it needs; a source build of the CLI gets i
 `tools/fetch-pdfium.sh` (or `DECKLE_PDFIUM`), once per machine: every checkout and worktree
 finds that copy. Releases: [docs/release.md](docs/release.md). Word
 Wise database builder: [data/wordwise/README.md](data/wordwise/README.md).
+
+To see what a send did, start the app with `DECKLE_EVENT_LOG` set to a file path: each step of
+each book is appended there as a line with its time and any error. The lines hold book titles
+and file paths, so look before sharing the file.
 
 ## Built with AI
 

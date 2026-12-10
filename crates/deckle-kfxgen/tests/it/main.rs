@@ -2,14 +2,29 @@
 //! All integration tests in one binary: one link instead of one per file.
 
 mod book;
+mod ceiling;
+mod convert_args;
+mod convert_blocks;
+mod convert_book;
+mod convert_chapters;
+mod convert_fonts;
+mod convert_images;
+mod convert_inline;
+mod convert_inline_style;
+mod convert_resolver;
+mod convert_support;
+mod convert_toc;
 mod corpus;
 mod corpus_cascade;
+mod corpus_convert;
+mod corpus_finish;
 mod css_cascade;
 mod css_flatten;
 mod css_normalize;
 mod css_select;
 mod css_sheet;
 mod css_style;
+mod deep_nesting;
 mod dom;
 mod epub;
 mod generate_boxes;
@@ -25,5 +40,6 @@ mod generate_typography;
 mod generate_writing;
 mod load;
 mod oracle;
+mod run;
 mod support;
 mod whole_book;

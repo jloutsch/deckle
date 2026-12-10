@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- **A log of a send, for testing.** Start the app with `DECKLE_EVENT_LOG` set to a file path and
+  each step of each book is appended there with its time and any error. Off unless set. The
+  lines hold book titles and file paths.
+- **Kindle books without Kindle Previewer (beta), and by default.** Deckle has its own
+  converter now, a Rust port of kfxgen, that makes a Kindle book (KFX) from a reflowable EPUB on
+  Mac, Windows and Linux, the container included, with its cover, page numbers, X-Ray and Word
+  Wise. A new install uses it first, and Kindle Previewer, when installed, for a book it can't
+  convert. **Settings → Sending → What makes the Kindle book**, `--converter` or
+  `DECKLE_KINDLE_CONVERTER` can choose Previewer when installed, or the built-in converter
+  always. Its books passed one round of checks on a real Kindle
+  ([devices.md](docs/devices.md#the-built-in-converter-beta)).
+- **Upgrading keeps Kindle Previewer.** Earlier releases had no converter setting and used
+  Previewer when it was installed, so a settings file from one reads as **Kindle Previewer when
+  installed**, in the app and on the command line. If Previewer is installed, the first start
+  after this update asks once whether to make Kindle books with the built-in converter. Books
+  Previewer makes are made as before, except that: in a book whose paragraphs hold pictures or
+  other inline elements, page numbers and X-Ray and Word Wise positions now follow the book's
+  own position map, so they can move by a few characters from a copy sent by an earlier version
+  (sending the book again makes the book and its X-Ray and Word Wise together); and the send's
+  progress reads "Converting" where it read "Kindle Previewer".
+- **What the built-in converter does with what it can't draw.** When Previewer isn't installed,
+  it writes each math formula as its text (its `alttext`, or its own text without its TeX
+  annotation) and a `data:` picture as its alt text, and the book's notes say how many places.
+  With Previewer installed, Previewer makes those books. It refuses SVG pictures, `data:`
+  pictures in an SVG or a CSS background, WOFF2 fonts, preformatted text, some table layouts,
+  list numbers too large, a book past its size limits and a book that takes over 300 seconds
+  (up to twice that when it converts the book again with math as text), each with a message
+  saying why ([books.md](docs/books.md#the-built-in-converter-beta)). Comics and fixed-layout
+  EPUBs still need Previewer; without it, each fails on its own and the rest of the send goes.
+- **The paper and the Inbox without Previewer.** They get a Kindle copy when a Kindle is set up;
+  a home with only a Kobo, PocketBook, reMarkable, email or export folder gets what it got
+  before. On that Kindle copy the weather strip is a line a day instead of five columns. Under
+  **Kindle Previewer when installed** with no Previewer, a book the built-in converter makes says
+  so on its row: "made by the built-in converter (beta); Kindle Previewer is not installed".
 - **A settings file that doesn't read is kept, not replaced.** A `settings.json` cut short by a
   crash, or changed by hand with a stray comma, used to load as the defaults, and the next save
   wrote the defaults over your API keys and per-book presets. Deckle now keeps a copy beside it

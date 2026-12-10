@@ -4,17 +4,56 @@
 use std::collections::HashMap;
 
 use deckle_kfx::fragment::Fragment;
-use deckle_kfx::ion::Value;
+use deckle_kfx::ion::{Struct, Value};
+use deckle_limits::MAX_BOOK_STYLES;
 
 use super::block_styles::Length;
 use super::boxes::{BoxStyle, RuleStyle, build_box_style_157, build_rule_style_157};
+use super::chunks::{Mode, innermost_mode};
 use super::table_styles::{
     CellStyle, PartStyle, TableStyle, align_symbol, build_cell_style_157, build_part_style_157,
     build_table_style_157,
 };
 use super::typography::{Typography, on_page};
 use super::writing::{BidiKeys, bidi_value, drop_default_left, rotate_margins};
-use super::{Generator, measure, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
+use crate::pyvalue::PyValue;
+
+/// CSS `clear` (#381), in the order kfxgen sorts the sides by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ClearSide {
+    Both,
+    Left,
+    Right,
+}
+
+/// A block's `clear`, or None.
+pub(crate) type Clear = Option<ClearSide>;
+
+/// A block's or box's `clear` as `_write_clear` takes it: None when falsy, and a side
+/// `_CLEAR_SYMBOLS` doesn't hold raises there.
+pub(crate) fn read_clear(v: Option<&PyValue>, at: &str) -> Result<Clear, GenerateError> {
+    match v {
+        Some(v) if v.is_truthy() => match v.as_str() {
+            Some("left") => Ok(Some(ClearSide::Left)),
+            Some("right") => Ok(Some(ClearSide::Right)),
+            Some("both") => Ok(Some(ClearSide::Both)),
+            _ => Err(model_err(format!("{at}.clear: left, right or both"))),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// `_write_clear` (:1148): `$628`, the side as written (#381).
+pub(crate) fn write_clear(v: &mut Struct, clear: Clear) {
+    let symbol = match clear {
+        Some(ClearSide::Both) => "$421",
+        Some(ClearSide::Left) => "$59",
+        Some(ClearSide::Right) => "$61",
+        None => return,
+    };
+    v.insert("$628", sym(symbol));
+}
 
 /// `_LINE_EM` (:1055): one line of space, in ems.
 pub(crate) const LINE_EM: f64 = 1.2;
@@ -51,6 +90,8 @@ pub(crate) struct Style157 {
     pub typography: Typography,
     /// ARGB: a link's own colour (#728).
     pub link_colour: Option<i64>,
+    /// The side it starts below the floats on (#381).
+    pub clear: Clear,
 }
 
 impl Default for Style157 {
@@ -78,6 +119,7 @@ impl Default for Style157 {
             drop_cap: None,
             typography: Typography::default(),
             link_colour: None,
+            clear: None,
         }
     }
 }
@@ -102,8 +144,8 @@ pub(crate) enum StyleArgs {
     Rule(RuleStyle),
     /// A run's direction keys alone (#710).
     Direction,
-    /// A picture's plain container's alignment symbol (#247).
-    PictureBox(&'static str),
+    /// A picture's plain container's alignment symbol and text-indent (#247).
+    PictureBox(Option<&'static str>, Option<Length>),
 }
 
 impl From<Style157> for StyleArgs {
@@ -124,13 +166,14 @@ pub(crate) enum Rotation {
 }
 
 impl Rotation {
-    /// `_rotation_for` (0bc705d :983), `horizontal` whether each open container is a
-    /// horizontal block.
-    pub(crate) fn of(vertical: bool, horizontal: &[bool]) -> Self {
-        match (vertical, horizontal.iter().any(|&h| h)) {
+    /// `_rotation_for` (a8b9683), `modes` the mode each open container opens: in a
+    /// horizontal block, where the book puts them; in a vertical block in that, moved again
+    /// (PSB R01-R07).
+    pub(crate) fn of(vertical: bool, modes: &[Option<Mode>]) -> Self {
+        match (vertical, innermost_mode(modes)) {
             (false, _) => Rotation::None,
-            (true, false) => Rotation::Vertical,
-            (true, true) => Rotation::Horizontal,
+            (true, Some(Mode::Horizontal)) => Rotation::Horizontal,
+            (true, _) => Rotation::Vertical,
         }
     }
 }
@@ -146,9 +189,30 @@ pub(crate) struct Styles {
     pub rotation: Rotation,
     /// `open_fills`: the fill of each box and cell open around the styles written now (#383).
     pub fills: Vec<Option<i64>>,
+    /// The pictures' styles made so far (`ImageStyles`, `InlineStyles`), which count against
+    /// [`MAX_BOOK_STYLES`] with these.
+    pub pictures: usize,
+}
+
+/// [`GenerateError::TooLarge`]: the book makes more than [`MAX_BOOK_STYLES`] styles.
+pub(crate) fn too_many_styles() -> GenerateError {
+    GenerateError::TooLarge(format!(
+        "this book has more than {MAX_BOOK_STYLES} different styles of text and paragraphs"
+    ))
 }
 
 impl Styles {
+    /// [`too_many_styles`] once the book has made more than [`MAX_BOOK_STYLES`] styles, the
+    /// pictures' included. Checked before each entry and at the end; past the limit
+    /// [`Styles::allocate_in`] makes no more, so one entry of runs each styled its own way
+    /// holds no more than the limit's.
+    pub(crate) fn within(&self) -> Result<(), GenerateError> {
+        if self.cache.len() + self.pictures > MAX_BOOK_STYLES {
+            return Err(too_many_styles());
+        }
+        Ok(())
+    }
+
     pub(crate) fn allocate(
         &mut self,
         g: &mut Generator,
@@ -183,17 +247,27 @@ impl Styles {
         // entries that print as this one does are compared as kfxgen's dict compares them.
         let printed =
             format!("{kind} {style:?} {bidi:?} {:?}", self.rotation).replace("-0.0", "0.0");
-        let alike = self.index.entry(printed).or_default();
-        if let Some((.., name)) = alike
-            .iter()
+        let same = (self.index.get(&printed).into_iter().flatten())
             .map(|&i| &self.cache[i])
             .find(|(k, s, b, v, _)| {
                 *k == kind && *s == style && b[..] == *bidi && *v == self.rotation
-            })
-        {
+            });
+        if let Some((.., name)) = same {
             return name.clone();
         }
-        alike.push(self.cache.len());
+        if self.cache.len() + self.pictures > MAX_BOOK_STYLES {
+            // The book is refused at the next check ([`Styles::within`]): a name it never
+            // writes, and nothing kept.
+            return self
+                .cache
+                .last()
+                .map(|(.., n)| n.clone())
+                .unwrap_or_default();
+        }
+        self.index
+            .entry(printed)
+            .or_default()
+            .push(self.cache.len());
         let idx = match self.counts.iter_mut().find(|(k, _)| *k == kind) {
             Some((_, n)) => {
                 *n += 1;
@@ -217,11 +291,19 @@ impl Styles {
                 g.local(&name);
                 st([("$173", sym(&name))])
             }
-            // `build_picture_box_style_157` (0bc705d :4108): only its alignment, as Kindle
-            // Previewer 4.0.3 writes `text-align` there (P247k K07).
-            StyleArgs::PictureBox(align) => {
+            // `build_picture_box_style_157` (a1ba662): only its alignment, as Kindle
+            // Previewer 4.0.3 writes `text-align` there (P247k K07), and its paragraph's
+            // text-indent (PVA H02).
+            StyleArgs::PictureBox(align, indent) => {
                 g.local(&name);
-                st([("$173", sym(&name)), ("$34", sym(align))])
+                let mut v = ion_struct([("$173", sym(&name))]);
+                if let Some(align) = align {
+                    v.insert("$34", sym(align));
+                }
+                if let Some(indent) = indent {
+                    v.insert("$36", length(indent));
+                }
+                Value::Struct(v)
             }
         };
         if let Value::Struct(v) = &mut value {
@@ -259,7 +341,7 @@ fn build_fragment_157(g: &mut Generator, name: &str, style: &Style157) -> Value 
         .and_then(align_symbol)
         .unwrap_or("$321");
     let zero_pct = || measure(py::decimal("0"), "$314");
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         (
             "$48",
             style
@@ -278,9 +360,7 @@ fn build_fragment_157(g: &mut Generator, name: &str, style: &Style157) -> Value 
         ),
         ("$173", sym(name)),
         ("$13", sym(if style.bold { "$361" } else { "$350" })),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     let lh = style.line_height;
     if let Some(below) = style.space_below.filter(|&b| b != 0.0) {
         v.insert("$49", g6(below / LINE_EM / lh, "$310"));
@@ -323,6 +403,8 @@ fn build_fragment_157(g: &mut Generator, name: &str, style: &Style157) -> Value 
             v.insert(key, st([("$19", Value::Int(link))]));
         }
     }
+    // The paragraph starts below the floats on that side (#381).
+    write_clear(&mut v, style.clear);
     if style.underline {
         v.insert("$23", sym("$328"));
     }

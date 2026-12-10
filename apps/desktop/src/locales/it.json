@@ -35,7 +35,7 @@
   "welcome.extras.puzzleBooks": "<b>Libri di enigmistica su cui scrivere.</b> Cruciverba con le tue parole e definizioni, crucipuzzle, sudoku, scale di parole, crittogrammi, nonogrammi e labirinti, in un libro che accetta la penna su un Kindle Scribe o un reMarkable. La scheda Puzzles ne crea uno in un minuto.",
   "welcome.extras.shelf": "<b>Dalla tua libreria.</b> I libri che stai leggendo, una vecchia evidenziazione e le parole che hai cercato questa settimana, letti dal tuo Kindle, solo su questo computer.",
   "welcome.extras.ai": "<b>Un modello di IA, se lo vuoi.</b> Disattivato per impostazione predefinita. Una volta attivato, riunisce in uno solo lo stesso articolo arrivato da più feed, scrive brevi sintesi delle sezioni e dà ai tuoi libri descrizioni X-Ray e riassunti dei capitoli. Può funzionare gratis su questo {machine} tramite Ollama, senza che nulla ne esca, o presso un servizio a pagamento.",
-  "welcome.extras.aiLink": "Si configura in Impostazioni → IA.",
+  "welcome.extras.aiLink": "Si configura in Settings → AI.",
   "welcome.where.title": "Dove trovare cosa",
   "welcome.where.dailyTab": "Daily",
   "welcome.where.daily": "La tua città, i feed e gli interessi; le sezioni in ordine di stampa; e Delivery: un Kindle via USB o e-mail, un Kobo, un PocketBook, un reMarkable o una cartella qualsiasi.",
@@ -47,7 +47,7 @@
   "welcome.where.puzzles": "Un libro di enigmistica su cui scrivere, con sette tipi di giochi, inviato allo Scribe o salvato per un reMarkable.",
   "welcome.where.kindleTab": "Kindle",
   "welcome.where.kindle": "Cosa contiene, a che punto sei e cosa Deckle può migliorare.",
-  "welcome.where.aiTab": "Impostazioni → IA",
+  "welcome.where.aiTab": "Settings → AI",
   "welcome.where.ai": "Disattivata, su questo {machine} o presso un servizio online, per X-Ray, i riassunti dei capitoli e il redattore del giornale.",
   "welcome.where.again": "Questo benvenuto si trova in Impostazioni → Info, se vuoi rivederlo.",
   "welcome.pages": "Pagine",
@@ -79,5 +79,10 @@
   "daily.run.notSent": "Non inviato: {name} ({why})",
   "daily.run.notSentNote": "Restano in coda di uscita e partono con il prossimo invio.",
   "daily.run.missedKindle": "Questo giornale non è arrivato al tuo Kindle. Resta in coda di uscita e parte con il prossimo invio.",
-  "daily.run.missedReader": "Questo giornale non è arrivato al tuo Kobo o PocketBook. Resta in coda di uscita e parte con il prossimo invio."
+  "daily.run.missedReader": "Questo giornale non è arrivato al tuo Kobo o PocketBook. Resta in coda di uscita e parte con il prossimo invio.",
+  "converterOffer.title": "Creare i libri Kindle senza Kindle Previewer?",
+  "converterOffer.body": "Questa versione di Deckle può creare da sola i libri Kindle. È più veloce e non avvia Kindle Previewer. I libri che non sa ancora convertire vanno comunque a Kindle Previewer. Il convertitore integrato è in beta.",
+  "converterOffer.use": "Usa il convertitore integrato",
+  "converterOffer.keep": "Mantieni Kindle Previewer",
+  "converterOffer.note": "Puoi cambiarlo più tardi in Settings → Sending."
 }

@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use deckle_kfx::fragment::Fragment;
+use deckle_limits::MAX_BOOK_STYLES;
 
 use super::block_styles::{
     BlockStyle, Containers, HeadingStyle, Sizes, heading_attrs, heading_style, text_entry_style,
@@ -18,7 +19,7 @@ use super::fragments::{
     ContentRef, build_fragment_145, build_fragment_259, pack_content_fragments, style_refs,
 };
 use super::images::{self, ImageStyles, Images, Picture};
-use super::inline::{self, ChunkLinks, RunBase, TocLink};
+use super::inline::{self, ChunkLinks, Run, RunBase, TocLink};
 use super::inline_picture_entries::{self, InlineStyles};
 use super::nav;
 use super::notes::{self, Popups};
@@ -76,11 +77,13 @@ pub(crate) fn build_chapter_content(
     let mut toc_link_chunks: BTreeMap<usize, &TocLink> = BTreeMap::new();
 
     for chapter in chapters {
+        crate::cancel::check_now()?;
         let start_idx = chunks.len();
         let now = ChapterNow {
             start: start_idx,
             vertical: chapter.vertical(vertical_book),
             vertical_book,
+            cover: chapter.is_cover,
         };
         // Ids of blocks this chapter drops, put on its first chunk below (#62, #436).
         let mut carried = chapter.anchor_keys.clone();
@@ -94,7 +97,9 @@ pub(crate) fn build_chapter_content(
         let mut title = chapter.title.clone();
         let mut title_spans = None;
         let matched = label_blocks(&all, &title);
-        let first_block = drop_edge_rules(blocks).first();
+        // `drop_edge_rules(blocks)[0]`: the first block that isn't a rule, and where it is.
+        let first_at = blocks.iter().position(|b| b.rule.is_none());
+        let first_block = first_at.map(|i| &blocks[i]);
         let book_block = if matched == 1 {
             first_block
         } else if matched == 0 {
@@ -255,6 +260,7 @@ pub(crate) fn build_chapter_content(
                 // chapter's last, else its start (:6483).
                 let mut pending: Vec<String> = Vec::new();
                 for (b_idx, block) in para_iter.iter().enumerate() {
+                    crate::cancel::check()?;
                     let first = chunks.len();
                     let unplaced = if let Some(t) = &block.table {
                         table_chunks::emit_table_chunks(block, t, &mut chunks);
@@ -291,9 +297,10 @@ pub(crate) fn build_chapter_content(
                 for b in blocks {
                     carried.extend(boxes::block_keys(b));
                 }
-                if let (Some(h), Some(first)) = (heading_chunk, first_block)
-                    && py::strip(&first.text) == title
+                if let (Some(h), Some(at)) = (heading_chunk, first_at)
+                    && py::strip(&blocks[at].text) == title
                 {
+                    let first = &blocks[at];
                     // A box holding the heading and only rules is drawn round it (#646).
                     if first.boxed.as_deref().is_some_and(|bx| {
                         bx.blocks[0].boxed.is_none()
@@ -303,10 +310,6 @@ pub(crate) fn build_chapter_content(
                     }
                     heading_offsets = inline::heading_offsets(&first.text, &first.anchors, &title);
                     print_book_heading(&mut chunks[h], first, &title);
-                    let at = blocks
-                        .iter()
-                        .position(|b| std::ptr::eq(b, first))
-                        .expect("first is one of the blocks");
                     for b in &blocks[at + 1..] {
                         if let Some(rule) = &b.rule {
                             chunks.push(rule_chunk(rule));
@@ -339,6 +342,9 @@ pub(crate) fn build_chapter_content(
         }
         chapter_chunk_ranges.push((start_idx, chunks.len()));
     }
+    // A chunk is about 1.3 KB, and up to half the vector's room can be spare after it grows:
+    // 260 MB of it in a book of 131,100 paragraphs.
+    chunks.shrink_to_fit();
 
     // Each chapter: an outer position, then one per chunk but a `close` (:6638).
     let mut chunk_positions = Vec::with_capacity(chunks.len());
@@ -360,6 +366,7 @@ pub(crate) fn build_chapter_content(
         CONTENT_POS_STEP,
     );
     writing::number_tcy(&mut chunks, &mut content_pos_id, CONTENT_POS_STEP);
+    writing::number_turns(&mut chunks, &mut content_pos_id, CONTENT_POS_STEP);
     let sizes = Sizes::of(&chunks);
     for (ch_idx, &(start, end)) in chapter_chunk_ranges.iter().enumerate() {
         let fs = chapters[ch_idx].font_size;
@@ -376,16 +383,22 @@ pub(crate) fn build_chapter_content(
     let section_positions = (0..chapters.len() as i64)
         .map(|i| section_base + i * SECTION_POS_STEP)
         .collect();
-    // `_first_leaf_position` (:6713): a contents entry lands on a leaf, never a container.
+    // `_first_leaf_position` (:6713): a contents entry lands on a leaf, never a container;
+    // with none, the chapter's first chunk (an empty chapter's is the next one's). Past the
+    // last chunk kfxgen raises IndexError.
     let chapter_start_positions: Vec<i64> = chapter_chunk_ranges
         .iter()
         .map(|&(start, end)| {
-            (start..end)
-                .find(|&i| chunks[i].is_leaf())
-                .and_then(|i| chunk_positions[i])
-                .expect("every chapter has an entry to land on")
+            let at = (start..end).find(|&i| chunks[i].is_leaf()).unwrap_or(start);
+            chunk_positions
+                .get(at)
+                .copied()
+                .flatten()
+                .ok_or(Unsupported(
+                    "a chapter with nothing in it at the end of the book",
+                ))
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     let key_positions = nav::key_positions(chapters, &chunks, &chunk_positions)?;
 
@@ -419,7 +432,10 @@ pub(crate) fn build_chapter_content(
         })
         .collect();
     let mut popups = Popups {
-        targets: notes::popup_targets(chunks.iter().flat_map(|c| &c.spans), footnote_keys),
+        targets: notes::popup_targets(
+            chunks.iter().flat_map(|c| inline::with_turned(&c.spans)),
+            footnote_keys,
+        ),
         ..Popups::default()
     };
     let body_anchor_map = inline::build_body_anchors(g, &links, &mut anchor_names, &mut popups);
@@ -490,7 +506,15 @@ pub(crate) fn build_chapter_content(
         toc_link_style_names.push(link_name);
     }
     let pictures: Vec<&Picture> = chunks.iter().filter_map(|c| c.picture.as_ref()).collect();
-    let image_styles = ImageStyles::allocate(g, &pictures, images, &mut extra_style_names)?;
+    let image_styles = ImageStyles::allocate(
+        g,
+        &pictures,
+        images,
+        sizes.main_px(),
+        &mut extra_style_names,
+    )?;
+    styles.pictures = image_styles.len();
+    styles.within()?;
     let mut inline_styles = InlineStyles::new(images);
 
     // $259: a storyline per chapter (:7359).
@@ -511,6 +535,8 @@ pub(crate) fn build_chapter_content(
         let mut entry_runs = Vec::new();
         let mut open = Containers::new(vertical);
         for chunk_idx in start..end {
+            crate::cancel::check()?;
+            styles.within()?;
             let chunk = &chunks[chunk_idx];
             let around = open.around().cloned();
             let around = around.as_ref();
@@ -629,6 +655,21 @@ pub(crate) fn build_chapter_content(
                 sized: !heading || heading_book.is_some(),
                 drop_cap: drop_cap.map(|(_, chars)| chars),
             };
+            let turn_runs: Vec<Vec<Run>> = chunk
+                .turns
+                .iter()
+                .map(|t| {
+                    inline::turn_runs(
+                        g,
+                        &mut styles,
+                        &mut extra_style_names,
+                        &sizes,
+                        &t.turned.spans,
+                        &base,
+                        &body_anchor_map,
+                    )
+                })
+                .collect();
             let mut runs = inline::entry_runs(
                 g,
                 &mut styles,
@@ -651,7 +692,13 @@ pub(crate) fn build_chapter_content(
             if cell_fill {
                 styles.fills.pop();
             }
+            for (turn, runs) in chunks[chunk_idx].turns.iter_mut().zip(turn_runs) {
+                turn.runs = runs;
+            }
         }
+        // The pictures among words make their styles as the storyline is made.
+        inline_styles.room =
+            MAX_BOOK_STYLES.saturating_sub(styles.cache.len() + image_styles.len());
         let fragment = build_fragment_259(
             g,
             &entry_styles,
@@ -664,6 +711,7 @@ pub(crate) fn build_chapter_content(
             &popups,
             &mut inline_styles,
         )?;
+        styles.pictures = image_styles.len() + inline_styles.len();
         g.push(fragment);
         storyline_names.push(sl_name);
         if !readings.is_empty() {
@@ -693,6 +741,7 @@ pub(crate) fn build_chapter_content(
         story_names.retain(|n| !unused.contains(n));
         extra_style_names.retain(|n| !unused.contains(n));
     }
+    styles.within()?;
     let ruby_names = writing::build_ruby_fragments(g, &ruby_readings, &mut extra_style_names);
     // Pictures among words: their styles after the pruning (:8133).
     for (name, value) in inline_styles.into_styles() {

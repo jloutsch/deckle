@@ -82,6 +82,7 @@ fn the_dumps_are_from_calibre_9_18() {
         .map(|e| e.unwrap())
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| !crate::support::set_aside(name))
         .collect();
     found.sort();
     assert_eq!(found, BOOKS);
@@ -178,6 +179,12 @@ pub(crate) fn check_oeb(got: &deckle_kfxgen::book::Book, dump: &Dump, tally: &mu
 
 /// An EPUB of `opf` (at `content.opf`) and `files`, written to a temp file.
 fn epub_with(opf: &str, files: &[(&str, &str)]) -> tempfile::NamedTempFile {
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (*n, d.as_bytes())).collect();
+    epub_of_bytes(opf, &files)
+}
+
+/// [`epub_with`], of files given as bytes.
+fn epub_of_bytes(opf: &str, files: &[(&str, &[u8])]) -> tempfile::NamedTempFile {
     const CONTAINER: &str = r#"<?xml version="1.0"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
 <rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
@@ -192,7 +199,7 @@ fn epub_with(opf: &str, files: &[(&str, &str)]) -> tempfile::NamedTempFile {
         ("content.opf", opf.as_bytes(), opf.len() as u64),
     ];
     for (name, data) in files {
-        entries.push((name, data.as_bytes(), data.len() as u64));
+        entries.push((name, data, data.len() as u64));
     }
     let mut f = tempfile::NamedTempFile::new().unwrap();
     f.write_all(&fixtures::stored_zip(&entries)).unwrap();
@@ -209,6 +216,33 @@ fn opf2(manifest: &str, spine: &str, extra_meta: &str) -> String {
 <dc:title>T</dc:title><dc:language>en</dc:language>{extra_meta}</metadata>
 <manifest>{manifest}</manifest><spine>{spine}</spine></package>"#
     )
+}
+
+/// A spine listing one file many times does not copy its href for each listing: 5,000
+/// itemrefs of a stylesheet named by 20,000 characters are read, and the stylesheet left out of
+/// the spine once, in well under the 100 MB a copy each would take (Calibre keeps each spine
+/// item once).
+#[test]
+fn a_file_listed_many_times_in_the_spine_is_not_copied_each_time() {
+    let name = format!("{}.css", "s".repeat(20_000));
+    let manifest = format!(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="s" href="{name}" media-type="text/css"/>"#
+    );
+    let spine = format!(
+        r#"<itemref idref="c"/>{}"#,
+        r#"<itemref idref="s"/>"#.repeat(5_000)
+    );
+    let f = epub_with(
+        &opf2(&manifest, &spine, ""),
+        &[("c.xhtml", CHAPTER), (&name, "p {}")],
+    );
+    let (oeb, bytes) = crate::support::allocated_by(|| {
+        let (pkg, mut zip) = open(f.path());
+        oeb_view(&pkg, &mut zip).unwrap()
+    });
+    assert_eq!(oeb.spine.len(), 1);
+    assert_eq!(oeb.spine_left_out, [name]);
+    assert!(bytes < 20_000_000, "{bytes} bytes");
 }
 
 #[test]
@@ -570,4 +604,614 @@ fn opf_nested_past_256_levels_is_refused() {
         Err(Error::Xml { file, .. }) => assert_eq!(file, "content.opf"),
         other => panic!("expected Error::Xml, got {:?}", other.map(|p| p.opf_path)),
     }
+}
+
+/// An OPF larger than `MAX_CONTENT_FILE_BYTES` is refused before it is parsed: this one, a
+/// description 1 MiB past the limit after elements nested 300 deep, would be refused by the parser
+/// (`opf_nested_past_256_levels_is_refused`).
+#[test]
+fn an_opf_past_the_file_limit_is_refused_before_it_is_parsed() {
+    let meta = format!(
+        "{}{}<dc:description>{}</dc:description>",
+        "<x>".repeat(300),
+        "</x>".repeat(300),
+        "d".repeat(usize::try_from(deckle_limits::MAX_CONTENT_FILE_BYTES).unwrap() + (1 << 20))
+    );
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        &meta,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+    let mut zip = EpubReader::open(f.path()).unwrap();
+    match read_package(&mut zip) {
+        Err(Error::TooLarge(what)) => {
+            assert_eq!(
+                what,
+                format!(
+                    "content.opf: this file is larger than {} MiB",
+                    deckle_limits::MAX_CONTENT_FILE_BYTES >> 20
+                )
+            )
+        }
+        other => panic!(
+            "expected Error::TooLarge, got {:?}",
+            other.map(|p| p.opf_path)
+        ),
+    }
+}
+
+/// `f()` on a thread with room to parse 200 nested elements in a debug build (see
+/// `nested_landmark_navs_give_each_link_once`), and the bytes it allocated.
+fn deep<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> (T, u64) {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || crate::support::allocated_by(f))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Metadata elements nested 200 deep in others of their kind, round 100 KB of text: each
+/// would copy the text below it (Calibre's would), 20 MB for 100 KB of OPF. Copies that add
+/// up to more than the OPF's bytes are refused, before they are made: the read allocates under
+/// 10 times the OPF's size. A title, an EPUB 2 creator, language and date not in the Dublin
+/// Core namespace (read only by `opf2_metadata`), each nested, and a plain `<title>` of
+/// no-break spaces, which trims to nothing, so every title inside it is read in turn.
+#[test]
+fn nested_metadata_copies_its_text_at_most_the_opf_size() {
+    let text = "t".repeat(100_000);
+    // A title of only no-break spaces trims to nothing, so the next one in is read too.
+    let spaces = "\u{a0}".repeat(50_000);
+    for (tag, text) in [
+        ("dc:title", &text),
+        ("creator", &text),
+        ("language", &text),
+        ("date", &text),
+        ("title", &spaces),
+    ] {
+        let nested = format!(
+            "{}{text}{}",
+            format!("<{tag}>").repeat(200),
+            format!("</{tag}>").repeat(200)
+        );
+        let opf = opf2(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            &nested,
+        );
+        let len = opf.len();
+        let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+        let path = f.path().to_owned();
+        let (got, bytes) = deep(move || {
+            let mut zip = EpubReader::open(&path).unwrap();
+            read_package(&mut zip).map(|p| p.opf_path)
+        });
+        match got {
+            Err(Error::TooLarge(what)) => assert_eq!(
+                what,
+                format!("content.opf: repeated text adds up to more than the file's {len} bytes"),
+                "{tag}"
+            ),
+            other => panic!("{tag}: expected Error::TooLarge, got {other:?}"),
+        }
+        assert!(bytes < 10 * len as u64, "{tag}: {bytes} bytes for {len}");
+    }
+}
+
+/// Landmark links nested 200 deep round 100 KB of text, each of a type of its own: each would
+/// copy the text below it into its title. Titles that add up to more than the nav's bytes are
+/// refused, before they are copied.
+#[test]
+fn nested_landmarks_copy_their_text_at_most_the_nav_size() {
+    let links: String = (0..200)
+        .map(|i| format!(r#"<a epub:type="t{i}" href="c.xhtml">"#))
+        .collect();
+    let nav = nav_doc(&format!(
+        r#"<nav epub:type="landmarks">{links}{}{}</nav>"#,
+        "t".repeat(100_000),
+        "</a>".repeat(200)
+    ));
+    let len = nav.len();
+    let opf = opf3(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "<dc:title>T</dc:title>",
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("nav.xhtml", &nav)]);
+    let path = f.path().to_owned();
+    let (got, bytes) = deep(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.guide.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!("nav.xhtml: repeated text adds up to more than the file's {len} bytes")
+        ),
+        other => panic!("expected Error::TooLarge, got {other:?}"),
+    }
+    assert!(bytes < 10 * len as u64, "{bytes} bytes for {len}");
+}
+
+/// [`deep`], measuring the most bytes held at once: reading a document as HTML allocates
+/// many times its size in passes over it, each freed before the next.
+fn deep_peak<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> (T, u64) {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || crate::support::peak_by(f))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// `<style>` elements nested 200 deep round 1 MB of CSS: each would copy the CSS below it, and
+/// the copies are kept (200 MB). Copies past the document's bytes are refused, before they are made.
+#[test]
+fn nested_styles_copy_their_text_at_most_the_document_size() {
+    let page = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title>{}{}{}</head><body><p>Hi.</p></body></html>"#,
+        "<style>".repeat(200),
+        "p { color: red }\n".repeat(1_000_000 / 17),
+        "</style>".repeat(200)
+    );
+    let len = page.len();
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    );
+    let f = epub_with(&opf, &[("c.xhtml", &page)]);
+    let path = f.path().to_owned();
+    let (got, bytes) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!("c.xhtml: nested elements repeat more than the file's {len} bytes of text")
+        ),
+        other => panic!("expected Error::TooLarge, got {other:?}"),
+    }
+    assert!(
+        bytes < 10 * len as u64,
+        "{bytes} bytes at the peak for {len}"
+    );
+}
+
+/// Links nested 200 deep round 1 MB of text in the guide's `toc` document of a book with no
+/// NCX: each would copy the text below it into its title, and the titles are kept. Titles past
+/// the document's bytes are refused, before they are copied.
+#[test]
+fn nested_contents_page_links_copy_their_text_at_most_the_document_size() {
+    let toc = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{}{}{}</body></html>"#,
+        r#"<a href="c.xhtml">"#.repeat(200),
+        "t".repeat(1_000_000),
+        "</a>".repeat(200)
+    );
+    let len = toc.len();
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="t" href="toc.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replace(
+        "</package>",
+        r#"<guide><reference type="toc" title="Contents" href="toc.xhtml"/></guide></package>"#,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("toc.xhtml", &toc)]);
+    let path = f.path().to_owned();
+    let (got, bytes) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.toc.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(
+            what,
+            format!("toc.xhtml: nested elements repeat more than the file's {len} bytes of text")
+        ),
+        other => panic!("expected Error::TooLarge, got {other:?}"),
+    }
+    assert!(
+        bytes < 10 * len as u64,
+        "{bytes} bytes at the peak for {len}"
+    );
+}
+
+/// A book of `c.xhtml` whose guide names `toc.xhtml`, given as bytes, as its contents page.
+fn book_with_contents_page(toc: &[u8]) -> tempfile::NamedTempFile {
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="t" href="toc.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replace(
+        "</package>",
+        r#"<guide><reference type="toc" title="Contents" href="toc.xhtml"/></guide></package>"#,
+    );
+    epub_of_bytes(&opf, &[("c.xhtml", CHAPTER.as_bytes()), ("toc.xhtml", toc)])
+}
+
+/// Honest contents pages in an encoding whose text grows when decoded (GBK's two bytes a
+/// character become UTF-8's three, Latin-1's accented one byte two), with nothing nested:
+/// their titles come to more than the page's own bytes, and they are read.
+#[test]
+fn contents_pages_whose_text_grows_when_decoded_are_read() {
+    let gbk = |links: &str| {
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="gbk"/><title>T</title></head><body>{links}</body></html>"#
+        );
+        encoding_rs::GBK.encode(&page).0.into_owned()
+    };
+    let title = "第一章天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳云腾致雨露";
+    assert_eq!(title.chars().count(), 40);
+    let bare: String = (0..500)
+        .map(|n| format!(r#"<a href="c.xhtml#c{n}">{title}</a>"#))
+        .collect();
+    let listed: String = (0..500)
+        .map(|n| format!(r#"<li><a href="c.xhtml#c{n}">{title}</a></li>"#))
+        .collect();
+    let accented = "Été à côté: déité éphémère, réitérée à l'été, révélée; mémoire déçue, \
+                    rêverie égarée, épiée et élevée";
+    let latin1: String = (0..500)
+        .map(|n| format!(r#"<a href="c.xhtml#c{n}">{accented}</a>"#))
+        .collect();
+    let latin1 = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="iso-8859-1"/><title>T</title></head><body>{latin1}</body></html>"#
+    );
+    let latin1: Vec<u8> = latin1.chars().map(|c| u8::try_from(c).unwrap()).collect();
+    let pages = [
+        ("GBK", gbk(&bare), title.len()),
+        ("GBK list", gbk(&format!("<ul>{listed}</ul>")), title.len()),
+        ("Latin-1", latin1, accented.len()),
+    ];
+    for (name, page, title_len) in pages {
+        // The titles alone, decoded, come to more than the page's bytes.
+        assert!(500 * title_len > page.len(), "{name}");
+        let f = book_with_contents_page(&page);
+        let (pkg, mut zip) = open(f.path());
+        match oeb_view(&pkg, &mut zip) {
+            Ok(oeb) => assert_eq!(oeb.toc.len(), 500, "{name}"),
+            Err(e) => panic!("{name}: {e}"),
+        }
+    }
+}
+
+/// The same through the XML reader: a spine item of type `application/xml` whose root is
+/// `<html>` (read as XML, then put in the spine as XHTML) with a DTD entity named many times in
+/// one `<style>`. Only an entity can make an XML file's text grow there: one not in UTF-8 is
+/// read as missing.
+#[test]
+fn entity_text_in_a_style_of_an_xml_spine_item_is_read() {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title><style>/* {} */</style></head><body><p>Hi.</p></body></html>"#,
+        "x".repeat(1_020),
+        "&e;".repeat(20)
+    );
+    let opf = opf2(
+        r#"<item id="c" href="c.xml" media-type="application/xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    );
+    let f = epub_with(&opf, &[("c.xml", &page)]);
+    let (pkg, mut zip) = open(f.path());
+    let oeb = oeb_view(&pkg, &mut zip).unwrap();
+    assert_eq!(oeb.spine.len(), 1);
+    assert!(oeb.spine_left_out.is_empty(), "{:?}", oeb.spine_left_out);
+}
+
+/// A DTD entity named many times in one `<style>`, or in one contents link, copies its text
+/// once: nothing is nested, and the document is read.
+#[test]
+fn entity_text_in_a_style_or_a_contents_link_is_read() {
+    let doctype = format!(r#"<!DOCTYPE html [<!ENTITY e "{}">]>"#, "x".repeat(1_020));
+    let page = |head: &str, body: &str| {
+        format!(
+            r#"<?xml version="1.0"?>{doctype}<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title>{head}</head><body>{body}</body></html>"#
+        )
+    };
+    let named = "&e;".repeat(20);
+    let styled = page(&format!("<style>/* {named} */</style>"), "<p>Hi.</p>");
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    );
+    let f = epub_with(&opf, &[("c.xhtml", &styled)]);
+    let (pkg, mut zip) = open(f.path());
+    assert_eq!(oeb_view(&pkg, &mut zip).map(|o| o.spine.len()).unwrap(), 1);
+
+    let linked = page("", &format!(r#"<a href="c.xhtml">{named}</a>"#));
+    let f = book_with_contents_page(linked.as_bytes());
+    let (pkg, mut zip) = open(f.path());
+    let toc = oeb_view(&pkg, &mut zip).map(|o| o.toc).unwrap();
+    assert_eq!(toc.len(), 1);
+    assert_eq!(toc[0].title.len(), 20 * 1_020);
+}
+
+/// Documents of 7 KB, each a DTD entity of 4,000 letters named 998 times (4 MB as read) where
+/// `place` puts the names, three more than the book's content limit holds: refused once what
+/// their trees hold passes it, before the last is read.
+fn entity_growth_is_refused(where_: &str, place: fn(&str) -> String) {
+    let page = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY e "{}">]><html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>{}<p>Hi.</p></body></html>"#,
+        "a".repeat(4_000),
+        place(&"&e;".repeat(998))
+    );
+    let docs = usize::try_from(deckle_limits::MAX_BOOK_CONTENT_BYTES).unwrap() / 3_992_000 + 3;
+    let names: Vec<String> = (0..docs).map(|i| format!("c{i}.xhtml")).collect();
+    let manifest: String = (names.iter().enumerate())
+        .map(|(i, n)| format!(r#"<item id="c{i}" href="{n}" media-type="application/xhtml+xml"/>"#))
+        .collect();
+    let spine: String = (0..docs)
+        .map(|i| format!(r#"<itemref idref="c{i}"/>"#))
+        .collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), page.as_str())).collect();
+    let f = epub_with(&opf2(&manifest, &spine, ""), &files);
+    let path = f.path().to_owned();
+    let start = Instant::now();
+    let (got, peak) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+    });
+    let took = start.elapsed();
+    eprintln!(
+        "{docs} documents of entity text in {where_}: {} MB peak, {took:?}",
+        peak >> 20
+    );
+    match got {
+        Err(Error::TooLarge(what)) => {
+            assert!(
+                what.starts_with("this book's files are larger than"),
+                "{where_}: {what}"
+            )
+        }
+        other => panic!("{where_}: {other:?}"),
+    }
+    let limit = deckle_limits::MAX_BOOK_CONTENT_BYTES;
+    assert!(peak < 2 * limit, "{where_}: {} MB", peak >> 20);
+    assert!(took < 4 * crate::support::COST_LIMIT, "{where_}: {took:?}");
+}
+
+/// Text that grows as it is read counts against the book's content limit with the bytes, in
+/// text. Each document holds its copy: 40 of 16 MB in a `<style>`, all read, peaked at
+/// 1,162 MB.
+#[test]
+fn text_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("text", |refs| format!("<style>/* {refs} */</style>"));
+}
+
+/// The same in an attribute's value: 80 documents of 16 MB each in a `title` converted at
+/// 1,350 MB before it was counted.
+#[test]
+fn an_attribute_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("an attribute", |refs| format!(r#"<p title="{refs}">x</p>"#));
+}
+
+/// The same in a comment.
+#[test]
+fn a_comment_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("a comment", |refs| format!("<!-- {refs} -->"));
+}
+
+/// The same in a processing instruction.
+#[test]
+fn a_processing_instruction_grown_by_entities_counts_against_the_book_content_limit() {
+    entity_growth_is_refused("a processing instruction", |refs| format!("<?pi {refs}?>"));
+}
+
+/// An OPF whose entities would make more than `MAX_ENTITY_TEXT` of text is refused before it
+/// is parsed: 100,000 names of an entity of 4,000 bytes (400 MB) peaked at 803 MB, and
+/// 300,000 at 2.4 GB, before refused as repeating more than its bytes.
+#[test]
+fn an_opf_whose_entities_make_too_much_text_is_refused_before_it_is_parsed() {
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        &format!("<dc:description>{}</dc:description>", "&e;".repeat(100_000)),
+    )
+    .replacen(
+        r#"<?xml version="1.0"?>"#,
+        &format!(
+            r#"<?xml version="1.0"?><!DOCTYPE package [<!ENTITY e "{}">]>"#,
+            "word ".repeat(800)
+        ),
+        1,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+    let path = f.path().to_owned();
+    let (got, peak) = deep_peak(move || {
+        let mut zip = EpubReader::open(&path).unwrap();
+        read_package(&mut zip).map(|p| p.opf_path)
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(what, entity_refusal("content.opf")),
+        other => panic!("{other:?}"),
+    }
+    assert!(peak < 32 << 20, "{} MB", peak >> 20);
+}
+
+/// The ways of declaring an entity `roxmltree` expands that a pattern over the text can miss:
+/// a parameter entity named as `&e;`, a name of non-ASCII letters, and a declaration after a
+/// commented-out one of the same name. Each is (what, the declaration of `VALUE`, its name).
+const SPELLINGS: [(&str, &str, &str); 3] = [
+    ("a parameter entity", r#"<!ENTITY % e "VALUE">"#, "&e;"),
+    ("a non-ASCII name", r#"<!ENTITY é "VALUE">"#, "&é;"),
+    (
+        "a declaration after a commented one",
+        r#"<!-- <!ENTITY e "x"> --><!ENTITY e "VALUE">"#,
+        "&e;",
+    ),
+];
+
+/// A DOCTYPE subset declaring an entity of 4,000 bytes as `decl` spells it, and 50,000 of
+/// `name` (200 MB as read).
+fn entity_of_4000_named_50000(decl: &str, name: &str) -> (String, String) {
+    (
+        decl.replace("VALUE", &"word ".repeat(800)),
+        name.repeat(50_000),
+    )
+}
+
+/// The OPF's message for entities past the limit.
+fn entity_refusal(file: &str) -> String {
+    format!(
+        "{file}: this file's entities make more than {} MiB of text",
+        deckle_limits::MAX_ENTITY_TEXT >> 20
+    )
+}
+
+/// An OPF, an NCX and an EPUB 3 nav whose entities, however declared, would make more than
+/// `MAX_ENTITY_TEXT` of text are refused before they are parsed. Before, a 900 KB OPF peaked
+/// at 2.4 GB, a 150 KB nav at 2.5 GB.
+#[test]
+fn package_files_whose_entities_make_too_much_text_are_refused_however_declared() {
+    for (what, decl, name) in SPELLINGS {
+        let (subset, named) = entity_of_4000_named_50000(decl, name);
+        let doctype = |root: &str| format!(r#"<?xml version="1.0"?><!DOCTYPE {root} [{subset}]>"#);
+
+        let opf = opf2(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            &format!("<dc:description>{named}</dc:description>"),
+        )
+        .replacen(r#"<?xml version="1.0"?>"#, &doctype("package"), 1);
+        let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+        let path = f.path().to_owned();
+        let (got, peak) = deep_peak(move || {
+            let mut zip = EpubReader::open(&path).unwrap();
+            read_package(&mut zip).map(|p| p.opf_path)
+        });
+        match got {
+            Err(Error::TooLarge(why)) => assert_eq!(why, entity_refusal("content.opf"), "{what}"),
+            other => panic!("OPF, {what}: {other:?}"),
+        }
+        assert!(peak < 32 << 20, "OPF, {what}: {} MB", peak >> 20);
+
+        let ncx = format!(
+            r#"{}<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{named}"/></head><docTitle><text>T</text></docTitle><navMap><navPoint id="p"><navLabel><text>One</text></navLabel><content src="c.xhtml"/></navPoint></navMap></ncx>"#,
+            doctype("ncx")
+        );
+        let opf = opf2(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            "",
+        )
+        .replacen("<spine>", r#"<spine toc="ncx">"#, 1);
+        let nav = format!(
+            "{}{}",
+            doctype("html"),
+            nav_doc(&format!(
+                r#"<nav epub:type="toc"><ol><li><a href="c.xhtml">{named}</a></li></ol></nav>"#
+            ))
+        );
+        let opf3 = opf3(
+            r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+            r#"<itemref idref="c"/>"#,
+            "<dc:title>T</dc:title>",
+        );
+        for (file, opf, doc) in [("toc.ncx", opf, ncx), ("nav.xhtml", opf3, nav)] {
+            let f = epub_with(&opf, &[("c.xhtml", CHAPTER), (file, &doc)]);
+            let path = f.path().to_owned();
+            let (got, peak) = deep_peak(move || {
+                let (pkg, mut zip) = open(&path);
+                oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+            });
+            match got {
+                Err(Error::TooLarge(why)) => assert_eq!(why, entity_refusal(file), "{what}"),
+                other => panic!("{file}, {what}: {other:?}"),
+            }
+            assert!(peak < 32 << 20, "{file}, {what}: {} MB", peak >> 20);
+        }
+    }
+}
+
+/// An OPF whose DOCTYPE declares more entities than `MAX_ENTITY_DECLS` is refused before it is
+/// parsed: the parser looks each name up among all of them.
+#[test]
+fn an_opf_declaring_too_many_entities_is_refused() {
+    let decls: String = (0..=deckle_limits::MAX_ENTITY_DECLS)
+        .map(|i| format!(r#"<!ENTITY e{i} "">"#))
+        .collect();
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replacen(
+        r#"<?xml version="1.0"?>"#,
+        &format!(r#"<?xml version="1.0"?><!DOCTYPE package [{decls}]>"#),
+        1,
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER)]);
+    let mut zip = EpubReader::open(f.path()).unwrap();
+    match read_package(&mut zip).map(|p| p.opf_path) {
+        Err(Error::TooLarge(why)) => assert_eq!(
+            why,
+            format!(
+                "content.opf: this file declares more than {} entities",
+                deckle_limits::MAX_ENTITY_DECLS
+            )
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Package files with a DOCTYPE of small entities, as some publishers write them, are read
+/// with the entities replaced: XHTML's named characters in the nav, a short entity in the OPF.
+#[test]
+fn package_files_with_small_entities_are_read() {
+    let opf = opf3(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "<dc:title>&pub; Edition</dc:title>",
+    )
+    .replacen(
+        r#"<?xml version="1.0"?>"#,
+        r#"<?xml version="1.0"?><!DOCTYPE package [<!ENTITY pub "Small Press">]>"#,
+        1,
+    );
+    let nav = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE html [<!ENTITY nbsp "&#160;"><!ENTITY mdash "&#8212;">]>{}"#,
+        nav_doc(
+            r#"<nav epub:type="toc"><ol><li><a href="c.xhtml">One&nbsp;&mdash;&nbsp;Start</a></li></ol></nav>"#
+        )
+    );
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("nav.xhtml", &nav)]);
+    let (pkg, mut zip) = open(f.path());
+    assert_eq!(pkg.metadata.title, ["Small Press Edition"]);
+    let oeb = oeb_view(&pkg, &mut zip).unwrap();
+    assert_eq!(oeb.toc.len(), 1);
+    assert_eq!(oeb.toc[0].title, "One\u{a0}\u{2014}\u{a0}Start");
+}
+
+/// An entity naming others counts their text: an entity of 10 names of one of 10 names of
+/// one of 400,000 bytes, named 5 times, would make 200 MB.
+#[test]
+fn an_ncx_whose_nested_entities_make_too_much_text_is_refused() {
+    let ncx = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE ncx [<!ENTITY a "{}"><!ENTITY b "{}"><!ENTITY c "{}">]><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>&c;&c;&c;&c;&c;</text></docTitle><navMap><navPoint id="p"><navLabel><text>One</text></navLabel><content src="c.xhtml"/></navPoint></navMap></ncx>"#,
+        "x".repeat(400_000),
+        "&a;".repeat(10),
+        "&b;".repeat(10),
+    );
+    let opf = opf2(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#,
+        r#"<itemref idref="c"/>"#,
+        "",
+    )
+    .replacen("<spine>", r#"<spine toc="ncx">"#, 1);
+    let f = epub_with(&opf, &[("c.xhtml", CHAPTER), ("toc.ncx", &ncx)]);
+    let path = f.path().to_owned();
+    let (got, peak) = deep_peak(move || {
+        let (pkg, mut zip) = open(&path);
+        oeb_view(&pkg, &mut zip).map(|o| o.spine.len())
+    });
+    match got {
+        Err(Error::TooLarge(what)) => assert_eq!(what, entity_refusal("toc.ncx")),
+        other => panic!("{other:?}"),
+    }
+    assert!(peak < 32 << 20, "{} MB", peak >> 20);
 }

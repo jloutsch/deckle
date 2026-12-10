@@ -12,7 +12,7 @@ use deckle_core::devices::{
     DeviceProfile, DeviceRegistry, TransportKind, seen_mass_storage, seen_mtp,
 };
 use deckle_core::inspect::inspect;
-use deckle_core::pipeline::{RunOptions, XRayMode, run_with_progress};
+use deckle_core::pipeline::{KindleConverter, RunOptions, RunReport, XRayMode, run_with_progress};
 use deckle_core::previewer;
 use deckle_core::wordwise::{WordWiseOptions, WordWiseSummary};
 use deckle_core::xray::{LlmConfig, XRaySummary};
@@ -44,6 +44,9 @@ pub struct BookRow {
     /// settings, from what the library remembers or its `ComicInfo.xml`. None: not a comic.
     #[serde(default)]
     pub comic_rtl: Option<bool>,
+    /// A comic or other fixed-layout book, which only Kindle Previewer converts.
+    #[serde(default)]
+    pub fixed_layout: bool,
 }
 
 /// A comic's reading order, as the owner sets it for one book (#280; fixed-layout spec §3).
@@ -85,6 +88,14 @@ pub struct Settings {
     /// `ComicInfo.xml` (or the library's remembered choice) says.
     pub book_directions: std::collections::BTreeMap<String, ReadingDirection>,
     pub previewer_path: Option<String>,
+    /// What makes a Kindle book: `previewer` (Kindle Previewer when found, else the built-in
+    /// converter), `native` or `auto`, as the command line's `--converter`. A word this Deckle
+    /// doesn't know reads, and is saved, as `auto`: read it through
+    /// [`Settings::kindle_converter`]. A new install has `auto`; a settings file without the
+    /// key is from a release before the setting, when Kindle Previewer made the books, so it
+    /// reads `previewer` and the one-time question asks the owner.
+    #[serde(default = "converter_before_the_setting")]
+    pub kindle_converter: String,
     /// `auto` (cover rule) | `pdoc` | `ebok`
     pub cde: String,
     pub pages_auto: bool,
@@ -120,6 +131,10 @@ pub struct Settings {
     pub popup_notes: bool,
     /// The welcome has been seen (or skipped) once; Settings → About shows it again.
     pub welcome_seen: bool,
+    /// Whether the one-time question about the built-in converter has been answered. A new
+    /// install has nothing to answer; a settings file from before the question reads `false`.
+    #[serde(default)]
+    pub converter_offer_seen: bool,
 }
 
 impl Default for Settings {
@@ -128,6 +143,7 @@ impl Default for Settings {
             book_presets: Default::default(),
             book_directions: Default::default(),
             previewer_path: None,
+            kindle_converter: DEFAULT_CONVERTER.into(),
             cde: "auto".into(),
             pages_auto: true,
             llm_provider: "off".into(),
@@ -148,7 +164,35 @@ impl Default for Settings {
             typography: false,
             popup_notes: false,
             welcome_seen: false,
+            converter_offer_seen: true,
         }
+    }
+}
+
+const DEFAULT_CONVERTER: &str = "auto";
+
+/// The converter of a settings file from before `kindle_converter` existed: Kindle Previewer.
+fn converter_before_the_setting() -> String {
+    "previewer".into()
+}
+
+/// The converter a settings word names, in the words `KindleConverter` reads and writes.
+fn converter_named(word: &str) -> Option<KindleConverter> {
+    serde_json::from_value(serde_json::Value::String(word.to_owned())).ok()
+}
+
+impl Settings {
+    /// The Kindle converter setting; a word this Deckle doesn't know is the default.
+    pub fn kindle_converter(&self) -> KindleConverter {
+        converter_named(&self.kindle_converter).unwrap_or_default()
+    }
+
+    /// An unknown converter word becomes the default, so it is shown and saved as what it does.
+    fn known_converter(mut self) -> Self {
+        if converter_named(&self.kindle_converter).is_none() {
+            self.kindle_converter = DEFAULT_CONVERTER.into();
+        }
+        self
     }
 }
 
@@ -641,6 +685,7 @@ pub fn book_row(path: &Path) -> BookRow {
                         d == deckle_comic::Direction::RightToLeft
                     })
                 }),
+                fixed_layout: info.fixed_layout,
             }
         }
         Err(e) => BookRow {
@@ -656,6 +701,7 @@ pub fn book_row(path: &Path) -> BookRow {
             warnings: Vec::new(),
             error: Some(e.to_string()),
             comic_rtl: None,
+            fixed_layout: false,
         },
     }
 }
@@ -686,6 +732,7 @@ pub fn article_rows(targets: &[String], net: &dyn deckle_digest::Net, dir: &Path
                     warnings: Vec::new(),
                     error: Some(e),
                     comic_rtl: None,
+                    fixed_layout: false,
                 }
             }
         })
@@ -735,6 +782,7 @@ pub fn kfx_row(path: &Path) -> BookRow {
                 warnings: Vec::new(),
                 error: None,
                 comic_rtl: None,
+                fixed_layout: false,
             }
         }
         Err(e) => BookRow {
@@ -750,6 +798,7 @@ pub fn kfx_row(path: &Path) -> BookRow {
             warnings: Vec::new(),
             error: Some(format!("not a readable KFX: {e}")),
             comic_rtl: None,
+            fixed_layout: false,
         },
     }
 }
@@ -811,14 +860,17 @@ fn md5ish(bytes: &[u8]) -> u64 {
 /// The settings; the defaults when there is no file yet. A file that is there but does not parse
 /// or cannot be read is an error naming it (#26): it holds the API keys and the per-book presets.
 pub fn load_settings_from(file: &Path) -> Result<Settings, String> {
-    Ok(deckle_core::state_file::read_secret(file)?.unwrap_or_default())
+    Ok(deckle_core::state_file::read_secret::<Settings>(file)?
+        .unwrap_or_default()
+        .known_converter())
 }
 
 /// Saves the settings, private to the owner (0600). Refused while the file on disk is damaged or
 /// unreadable, so nothing is written over it.
 pub fn save_settings_to(file: &Path, s: &Settings) -> Result<(), String> {
     load_settings_from(file)?;
-    let bytes = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+    let bytes =
+        serde_json::to_vec_pretty(&s.clone().known_converter()).map_err(|e| e.to_string())?;
     deckle_core::state_file::save(file, &bytes, true).map_err(|e| e.to_string())
 }
 
@@ -1197,6 +1249,7 @@ pub fn run_books_with(
             replaces.push(u.file.clone());
         }
         let mut opts = RunOptions {
+            kindle_converter: settings.kindle_converter(),
             recaps: extras(settings),
             preset: None,
             cover: b.cover.as_ref().map(CoverChoice::pick).unwrap_or_default(),
@@ -1287,6 +1340,13 @@ pub fn run_books_with(
             firmware = report.firmware.clone();
         }
         let mut report = report;
+        previewer_could_convert(
+            &mut report,
+            opts.kindle_converter,
+            opts.previewer.as_deref(),
+            PREVIEWER_RUNS_HERE,
+        );
+        explain_missing_previewer(&mut report, PREVIEWER_RUNS_HERE);
         // Every book sent goes into the library, when there is one (library design §3). A page
         // folder is kept as its EPUB, so as the one made in the owner's order; a CBZ or CBR is
         // kept as it is, with its order remembered beside it.
@@ -1355,6 +1415,68 @@ pub fn run_books_with(
         });
     }
     firmware
+}
+
+/// Kindle Previewer is made for macOS and Windows only, the only places Deckle looks for it
+/// (`previewer::default_candidates`); the web app's container runs Linux.
+const PREVIEWER_RUNS_HERE: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+
+/// As the command line says it: a book with content the built-in converter can't do yet, which
+/// went there because Kindle Previewer wasn't found, ends by saying Previewer could convert it.
+/// Not under `native`, which never uses Previewer for a reflowable book, and not where Previewer
+/// can't run (`runs_here`).
+fn previewer_could_convert(
+    report: &mut RunReport,
+    converter: KindleConverter,
+    previewer: Option<&Path>,
+    runs_here: bool,
+) {
+    if converter == KindleConverter::Native || !runs_here {
+        return;
+    }
+    if let Some(e) = &mut report.error
+        && deckle_core::pipeline::previewer_could_convert(e)
+        && matches!(
+            previewer::locate(previewer),
+            Err(previewer::ConvertError::PreviewerMissing { .. })
+        )
+    {
+        e.push_str(". Kindle Previewer can convert this book if you install it.");
+    }
+}
+
+/// A fixed-layout book's row with Previewer missing says why that book needs it, in place of
+/// the bare "not installed"; where Previewer can't run it doesn't say to download it.
+fn explain_missing_previewer(report: &mut RunReport, runs_here: bool) {
+    let missing = previewer::ConvertError::PreviewerMissing {
+        download_url: previewer::PREVIEWER_DOWNLOAD_URL,
+    };
+    if let Some(e) = &mut report.error
+        && *e == format!("previewer: {missing}")
+    {
+        *e = needs_previewer_error(runs_here);
+    }
+}
+
+fn needs_previewer_error(runs_here: bool) -> String {
+    if runs_here {
+        format!(
+            "previewer: fixed-layout books need Kindle Previewer, which is not installed; \
+             download it from {}",
+            previewer::PREVIEWER_DOWNLOAD_URL
+        )
+    } else {
+        "previewer: fixed-layout books need Kindle Previewer, which doesn't run on Linux".into()
+    }
+}
+
+/// The bundled CLI at `exe`, told the owner's Kindle converter setting. Every CLI process the app
+/// starts begins here. A settings file that can't be read gives the default.
+pub fn cli_command(exe: &Path, settings_file: &Path) -> std::process::Command {
+    let settings = load_settings_from(settings_file).unwrap_or_default();
+    let mut c = deckle_core::quiet::command(exe);
+    c.env("DECKLE_KINDLE_CONVERTER", &settings.kindle_converter);
+    c
 }
 
 // ---- Commands ----------------------------------------------------------------------------
@@ -2342,6 +2464,18 @@ mod tests {
     }
 
     #[test]
+    fn an_existing_settings_file_without_the_offer_key_has_not_seen_it() {
+        let s: Settings = serde_json::from_str(r#"{"kindle_converter":"previewer"}"#).unwrap();
+        assert_eq!(s.kindle_converter, "previewer");
+        assert!(!s.converter_offer_seen);
+    }
+
+    #[test]
+    fn a_new_install_has_seen_the_offer() {
+        assert!(Settings::default().converter_offer_seen);
+    }
+
+    #[test]
     fn an_old_settings_file_has_no_illustrations_key_and_keeps_the_llm_one() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("settings.json");
@@ -2388,6 +2522,392 @@ mod tests {
         let err = set_illustrations_key_at(&file, "k").unwrap_err();
         assert!(err.contains("not saved"), "{err}");
         assert_eq!(std::fs::read(&file).unwrap(), b"{ not json");
+    }
+
+    #[test]
+    fn the_kindle_converter_setting_round_trips_and_an_unknown_word_reads_as_auto() {
+        use deckle_core::pipeline::KindleConverter;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        // The words are the ones the command line takes.
+        for (word, c) in [
+            ("previewer", KindleConverter::Previewer),
+            ("native", KindleConverter::Native),
+            ("auto", KindleConverter::Auto),
+        ] {
+            assert_eq!(serde_json::to_value(c).unwrap(), word);
+            let s = Settings {
+                kindle_converter: word.into(),
+                ..Settings::default()
+            };
+            save_settings_to(&file, &s).unwrap();
+            let back = load_settings_from(&file).unwrap();
+            assert_eq!(back.kindle_converter, word);
+            assert_eq!(back.kindle_converter(), c);
+        }
+        assert_eq!(Settings::default().kindle_converter, "auto");
+        // A word this Deckle doesn't know.
+        std::fs::write(&file, br#"{"kindle_converter":"bogus"}"#).unwrap();
+        let s = load_settings_from(&file).unwrap();
+        assert_eq!(s.kindle_converter, "auto");
+        assert_eq!(s.kindle_converter(), KindleConverter::Auto);
+        // Saving an unknown word writes the default.
+        let odd = Settings {
+            kindle_converter: "bogus".into(),
+            ..Settings::default()
+        };
+        save_settings_to(&file, &odd).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(raw["kindle_converter"], "auto");
+    }
+
+    /// No released Deckle saved `kindle_converter`, so a settings file without it is an
+    /// upgrade from one whose books Kindle Previewer made: it reads `previewer`, and the
+    /// one-time question asks the owner. No file at all is a new install: `auto`.
+    #[test]
+    fn a_settings_file_without_the_converter_reads_previewer_and_no_file_reads_auto() {
+        use deckle_core::pipeline::KindleConverter;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let s = load_settings_from(&file).unwrap();
+        assert_eq!(s.kindle_converter, "auto");
+        assert!(s.converter_offer_seen, "a new install is not asked");
+        for old in [
+            "{}",
+            r#"{"welcome_seen":true}"#,
+            r#"{"cde":"ebok","llm_provider":"off","welcome_seen":true}"#,
+        ] {
+            std::fs::write(&file, old).unwrap();
+            let s = load_settings_from(&file).unwrap();
+            assert_eq!(s.kindle_converter, "previewer", "{old}");
+            assert_eq!(s.kindle_converter(), KindleConverter::Previewer, "{old}");
+            assert!(!s.converter_offer_seen, "{old}");
+            // Saved once, it is a choice like any other.
+            save_settings_to(&file, &s).unwrap();
+            let raw: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            assert_eq!(raw["kindle_converter"], "previewer", "{old}");
+        }
+        // A saved word is kept.
+        for word in ["auto", "native"] {
+            std::fs::write(&file, format!(r#"{{"kindle_converter":"{word}"}}"#)).unwrap();
+            assert_eq!(load_settings_from(&file).unwrap().kindle_converter, word);
+        }
+    }
+
+    /// Only an unset setting changes to `auto`: an owner who saved `previewer` keeps it.
+    #[test]
+    fn a_saved_previewer_word_is_kept() {
+        use deckle_core::pipeline::KindleConverter;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, br#"{"kindle_converter":"previewer"}"#).unwrap();
+        let s = load_settings_from(&file).unwrap();
+        assert_eq!(s.kindle_converter, "previewer");
+        assert_eq!(s.kindle_converter(), KindleConverter::Previewer);
+        save_settings_to(&file, &s).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(raw["kindle_converter"], "previewer");
+    }
+
+    /// The setting names no program, so the web app may change it; the Previewer's location
+    /// stays the server's.
+    #[test]
+    fn the_web_app_may_change_the_kindle_converter_but_not_the_previewer() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = settings_state(dir.path());
+        let saved = Settings {
+            previewer_path: Some("/server/previewer".into()),
+            ..Settings::default()
+        };
+        set_settings(&state, saved).unwrap();
+        let from_browser = Settings {
+            previewer_path: Some("/elsewhere".into()),
+            kindle_converter: "native".into(),
+            ..Settings::default()
+        };
+        set_settings_masked(&state, from_browser).unwrap();
+        let back = load_settings_from(&state.settings_file).unwrap();
+        assert_eq!(back.kindle_converter, "native");
+        assert_eq!(back.previewer_path.as_deref(), Some("/server/previewer"));
+    }
+
+    /// An EPUB whose only chapter holds MathML, which the built-in converter can't do yet.
+    #[cfg(unix)] // only its test runs the Unix fake Previewer
+    fn math_book(dir: &Path) -> PathBuf {
+        book_with_body(
+            &dir.join("sums.epub"),
+            "<h1>One</h1><p>Sums.</p>\
+             <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>",
+        )
+    }
+
+    /// An EPUB at `path` whose only chapter's body is `body`.
+    fn book_with_body(path: &Path, body: &str) -> PathBuf {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut put = |name: &str, text: &str| {
+            z.start_file(name, stored).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        };
+        put("mimetype", "application/epub+zip");
+        put(
+            "META-INF/container.xml",
+            "<?xml version=\"1.0\"?><container version=\"1.0\" \
+             xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile \
+             full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>\
+             </rootfiles></container>",
+        );
+        put(
+            "OEBPS/content.opf",
+            "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" \
+             version=\"3.0\" unique-identifier=\"id\"><metadata \
+             xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
+             <dc:identifier id=\"id\">urn:uuid:app-converter-test</dc:identifier>\
+             <dc:title>Sums</dc:title><dc:creator>Test Author</dc:creator>\
+             <dc:language>en</dc:language></metadata><manifest>\
+             <item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" \
+             media-type=\"application/xhtml+xml\"/>\
+             <item id=\"c0\" href=\"c0.xhtml\" media-type=\"application/xhtml+xml\"/>\
+             </manifest><spine><itemref idref=\"c0\"/></spine></package>",
+        );
+        put(
+            "OEBPS/nav.xhtml",
+            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\" \
+             xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Nav</title></head><body>\
+             <nav epub:type=\"toc\"><ol><li><a href=\"c0.xhtml\">One</a></li></ol></nav>\
+             </body></html>",
+        );
+        put(
+            "OEBPS/c0.xhtml",
+            &format!(
+                "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+                 <title>One</title></head><body>{body}</body></html>"
+            ),
+        );
+        std::fs::write(path, z.finish().unwrap().into_inner()).unwrap();
+        path.to_path_buf()
+    }
+
+    /// The final event of sending `book` to a folder with `settings`.
+    fn sent(book: &Path, settings: &Settings) -> ProgressEvent {
+        let out = tempfile::tempdir().unwrap();
+        let mut events: Vec<ProgressEvent> = Vec::new();
+        run_books_with(
+            &[RunRequest {
+                id: "b".into(),
+                path: book.to_string_lossy().into_owned(),
+                cde: None,
+                asin: None,
+                upgrade_of: None,
+                cover: None,
+                details: None,
+            }],
+            &RunTarget::Folder {
+                path: out.path().to_string_lossy().into_owned(),
+            },
+            settings,
+            None,
+            false,
+            &mut |e| events.push(e),
+        );
+        events.pop().unwrap()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_kindle_converter_setting_reaches_the_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let book = math_book(tmp.path());
+        let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../deckle-core/tests/fake_previewer/ok.sh");
+        let with = |word: &str| Settings {
+            previewer_path: Some(fake.to_string_lossy().into_owned()),
+            pages_auto: false,
+            kindle_converter: word.into(),
+            ..Settings::default()
+        };
+        // Previewer found: `previewer` uses it, `native` never does, `auto` falls back to it.
+        let p = sent(&book, &with("previewer"));
+        assert_eq!(p.status, "done", "{:?}", p.error);
+        let n = sent(&book, &with("native"));
+        assert_eq!(n.status, "failed");
+        let e = n.error.unwrap();
+        assert!(e.starts_with("convert: ") && e.contains("math"), "{e}");
+        assert!(!e.contains("Kindle Previewer"), "{e}");
+        let a = sent(&book, &with("auto"));
+        assert_eq!(a.status, "done", "{:?}", a.error);
+    }
+
+    /// As the command line says it: a book the built-in converter refused because Previewer
+    /// wasn't there says Previewer could convert it, except under `native`, and only where
+    /// Previewer runs. (Preformatted text: math is written as text without Previewer now.)
+    #[test]
+    fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let book = book_with_body(
+            &tmp.path().join("code.epub"),
+            "<h1>One</h1><p>Code.</p><pre>let x = 1;\n  let y = 2;</pre>",
+        );
+        let missing = tmp.path().join("no-previewer");
+        for (word, hint) in [("previewer", true), ("auto", true), ("native", false)] {
+            let hint = hint && PREVIEWER_RUNS_HERE;
+            let settings = Settings {
+                previewer_path: Some(missing.to_string_lossy().into_owned()),
+                pages_auto: false,
+                kindle_converter: word.into(),
+                ..Settings::default()
+            };
+            let last = sent(&book, &settings);
+            assert_eq!(last.status, "failed", "{word}");
+            let e = last.error.unwrap();
+            assert!(
+                e.starts_with("convert: ") && e.contains("preformatted"),
+                "{word}: {e}"
+            );
+            assert_eq!(
+                e.ends_with(". Kindle Previewer can convert this book if you install it."),
+                hint,
+                "{word}: {e}"
+            );
+        }
+    }
+
+    /// Only content the built-in converter can't do yet gets the sentence: not a book it
+    /// couldn't read at all.
+    #[test]
+    fn a_book_the_built_in_converter_cant_read_does_not_point_at_previewer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let book = book_with_body(&tmp.path().join("empty.epub"), "");
+        let settings = Settings {
+            previewer_path: Some(
+                tmp.path()
+                    .join("no-previewer")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            pages_auto: false,
+            ..Settings::default()
+        };
+        let last = sent(&book, &settings);
+        assert_eq!(last.status, "failed");
+        let e = last.error.unwrap();
+        assert!(e.starts_with("convert: "), "{e}");
+        assert!(!e.contains("Kindle Previewer"), "{e}");
+    }
+
+    /// Where Previewer can't run (Linux, the web app's container), nothing says to install it.
+    #[test]
+    fn the_install_sentence_is_never_said_where_previewer_cannot_run() {
+        let unsupported = "convert: OEBPS/c0.xhtml: math cannot be converted";
+        let missing = Path::new("/nonexistent/previewer");
+        let said = |runs_here| {
+            let mut report = RunReport {
+                error: Some(unsupported.into()),
+                ..Default::default()
+            };
+            previewer_could_convert(
+                &mut report,
+                KindleConverter::Previewer,
+                Some(missing),
+                runs_here,
+            );
+            report.error.unwrap()
+        };
+        assert_eq!(said(false), unsupported);
+        assert_eq!(
+            said(true),
+            format!("{unsupported}. Kindle Previewer can convert this book if you install it.")
+        );
+    }
+
+    /// Without Previewer a batch is sent: the EPUB is made by the built-in converter, and the
+    /// comic fails on its own row, saying it needs Previewer.
+    #[test]
+    fn a_mixed_batch_without_previewer_sends_the_epub_and_fails_the_comic_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let comic = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/comic/fixed-layout-rtl.epub");
+        let request = |id: &str, path: &Path| RunRequest {
+            id: id.into(),
+            path: path.to_string_lossy().into_owned(),
+            cde: None,
+            asin: None,
+            upgrade_of: None,
+            cover: None,
+            details: None,
+        };
+        let settings = Settings {
+            previewer_path: Some(
+                tmp.path()
+                    .join("no-previewer")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            pages_auto: false,
+            ..Settings::default()
+        };
+        let mut events: Vec<ProgressEvent> = Vec::new();
+        run_books_with(
+            &[
+                request("epub", &deckle_kfx::fixtures::path("deckle-mini.epub")),
+                request("comic", &comic),
+            ],
+            &RunTarget::Folder {
+                path: out.to_string_lossy().into_owned(),
+            },
+            &settings,
+            None,
+            false,
+            &mut |e| events.push(e),
+        );
+        let last = |id: &str| events.iter().rev().find(|e| e.id == id).unwrap().clone();
+        let epub = last("epub");
+        assert_eq!(epub.status, "done", "{:?}", epub.error);
+        let comic = last("comic");
+        assert_eq!(comic.status, "failed");
+        assert_eq!(
+            comic.error.unwrap(),
+            needs_previewer_error(PREVIEWER_RUNS_HERE)
+        );
+    }
+
+    #[test]
+    fn a_fixed_layout_book_says_it_needs_previewer_and_where_it_cant_run_says_so() {
+        assert_eq!(
+            needs_previewer_error(true),
+            format!(
+                "previewer: fixed-layout books need Kindle Previewer, which is not installed; \
+                 download it from {}",
+                previewer::PREVIEWER_DOWNLOAD_URL
+            )
+        );
+        assert_eq!(
+            needs_previewer_error(false),
+            "previewer: fixed-layout books need Kindle Previewer, which doesn't run on Linux"
+        );
+        // Any other error stays as it was.
+        let mut other = RunReport {
+            error: Some("convert: the book shows nothing".into()),
+            ..Default::default()
+        };
+        explain_missing_previewer(&mut other, false);
+        assert_eq!(other.error.unwrap(), "convert: the book shows nothing");
+    }
+
+    #[test]
+    fn a_row_says_whether_the_book_is_fixed_layout() {
+        let fixed = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/comic/fixed-layout-rtl.epub");
+        assert!(book_row(&fixed).fixed_layout);
+        assert!(!book_row(&deckle_kfx::fixtures::path("deckle-mini.epub")).fixed_layout);
+        assert!(!book_row(&golden_kfx()).fixed_layout, "a KFX is sent as is");
     }
 
     fn keyed_state(dir: &Path, keys: deckle_digest::secret::MemoryKeyring) -> AppState {

@@ -5,6 +5,7 @@ mod accessibility;
 mod backup;
 mod bind;
 mod cli;
+mod converter;
 mod cookbook;
 #[cfg(unix)]
 mod cookbook_delivery;
@@ -25,6 +26,7 @@ mod markdown;
 mod mobi;
 mod morgue;
 mod odt;
+mod own_books;
 #[cfg(unix)]
 mod papers;
 mod pocketbook;
@@ -42,3 +44,13 @@ mod upgrade;
 mod words;
 
 mod press_worker;
+
+/// A Kindle Previewer that is there but won't start (a file that isn't a program), in `dir`.
+/// `previewer` still picks it, so nothing is converted for a Kindle; a missing
+/// Previewer would leave a reflowable book to the built-in converter instead.
+pub(crate) fn previewer_that_wont_start(dir: &std::path::Path) -> std::path::PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    let p = dir.join("not-a-previewer");
+    std::fs::write(&p, b"not a program").unwrap();
+    p
+}

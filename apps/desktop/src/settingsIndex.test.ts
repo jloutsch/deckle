@@ -14,6 +14,7 @@ describe("Search settings", () => {
     expect(searchSettings("casa vargas").map((e) => e.page)).toEqual(["about"]);
     expect(searchSettings("beltr")[0].label).toBe("Made by Casa Vargas");
     expect(searchSettings("previewer")[0].page).toBe("sending");
+    expect(searchSettings("built-in converter").map((e) => [e.label, e.page])).toEqual([["What makes the Kindle book", "sending"]]);
   });
   it("needs every word, and nothing for nothing", () => {
     expect(searchSettings("word wise dictionary").map((e) => e.label)).toEqual(["How many hints"]);
@@ -37,7 +38,7 @@ describe("Overview", () => {
 
   it("checks what's set up", () => {
     expect(setupChecks(all).map((c) => [c.key, c.mark, c.state])).toEqual([
-      ["previewer", "ok", "found, so books can be converted"],
+      ["previewer", "ok", "found"],
       ["library", "ok", "214 books in Deckle"],
       ["originals", "ok", "looking in calibre and 2 folders"],
       ["highlights", "ok", "written to Highlights"],
@@ -49,22 +50,24 @@ describe("Overview", () => {
   it("on the web, a missing Previewer is the reason, not a to-do", () => {
     const missing = { found: false, path: null, version: null, download_url: "" };
     const checks = setupChecks({ previewer: missing, library: null, sources: null, highlights: undefined, devices: [], web: true });
-    expect(checks[0]).toEqual({ key: "previewer", title: "Kindle Previewer", state: "Kindle book conversion needs Kindle Previewer, which doesn't run on Linux.", mark: "optional", page: "sending" });
+    expect(checks[0]).toEqual({ key: "previewer", title: "Kindle Previewer", state: "Fixed-layout books need Kindle Previewer, which doesn't run on Linux.", mark: "optional", page: "sending" });
     expect(setupHeading(checks)).toBe("Everything Deckle needs is set up.");
   });
 
-  it("says what's missing, and only the Previewer is a must", () => {
+  it("says what's missing; without Previewer, books still convert", () => {
     const checks = setupChecks({ previewer: { found: false, path: null, version: null, download_url: "" }, library: { root: null, auto_add: false, books: 0 }, sources: { find_in_calibre: false, calibre: null, folders: [] }, highlights: null, devices: [] });
     expect(checks.map((c) => [c.key, c.mark, c.fix ?? ""])).toEqual([
-      ["previewer", "todo", "Choose…"],
+      ["previewer", "optional", "Choose…"],
       ["library", "optional", "Choose folder…"],
       ["originals", "optional", "Set up…"],
       ["highlights", "optional", "Choose folder…"],
       ["kindles", "optional", ""],
     ]);
-    expect(setupHeading(checks)).toBe("1 thing needs doing before Deckle can send books.");
-    expect(pageNotes(checks)).toEqual({ sending: "to do" });
-    expect(pageNotes(checks, ["Wikipedia summaries", "Open Library details"])).toEqual({ sending: "to do", online: "2 on" });
+    expect(checks[0].state).toBe("not found: only comics and other fixed-layout books need it");
+    expect(checks.some((c) => /can't convert/.test(c.state))).toBe(false);
+    expect(setupHeading(checks)).toBe("Everything Deckle needs is set up.");
+    expect(pageNotes(checks)).toEqual({});
+    expect(pageNotes(checks, ["Wikipedia summaries", "Open Library details"])).toEqual({ online: "2 on" });
   });
 
   it("leaves out what hasn't loaded yet", () => {

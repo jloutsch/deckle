@@ -151,11 +151,12 @@ fn without_previewer_a_failed_export_fails_the_run() {
 }
 
 #[test]
-fn without_previewer_or_an_export_the_run_still_fails() {
+fn without_a_kindle_copy_or_an_export_the_run_still_fails() {
     let home = setup("");
     let o = deckle(home.path())
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .args(["digest", "run", "--date", "2026-10-23", "--previewer"])
-        .arg(home.path().join("no-previewer"))
+        .arg(crate::previewer_that_wont_start(home.path()))
         .output()
         .unwrap();
     assert!(!o.status.success());

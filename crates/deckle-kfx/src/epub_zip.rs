@@ -31,6 +31,18 @@ pub enum InspectError {
     EntryTooLarge(deckle_limits::TooLarge),
 }
 
+/// Most bytes `META-INF/container.xml` and `META-INF/encryption.xml` may hold; each is refused
+/// past it before it is parsed. Real ones hold a few KB.
+const MAX_META_INF_BYTES: u64 = 1024 * 1024;
+
+/// `f`, the entry `name` of `META-INF`, read whole within [`MAX_META_INF_BYTES`].
+fn read_meta_inf(f: impl Read, name: &str) -> Result<Vec<u8>, InspectError> {
+    read_capped(f, MAX_META_INF_BYTES).map_err(|e| match TooLarge::in_io(&e) {
+        Some(t) => InspectError::Xml(format!("{name} is {t}")),
+        None => InspectError::Io(e),
+    })
+}
+
 /// An EPUB opened for reading: zip archive plus the OPF location.
 pub struct EpubReader {
     pub zip: zip::ZipArchive<std::fs::File>,
@@ -57,7 +69,10 @@ impl EpubReader {
         check_declared_sizes(&zip, entry_limit, book_limit)
             .map_err(|e| too_large(e, entry_limit))?;
         if let Ok(mut f) = zip.by_name("META-INF/encryption.xml") {
-            let bytes = read_capped(&mut f, entry_limit).unwrap_or_default();
+            let bytes = match read_meta_inf(&mut f, "META-INF/encryption.xml") {
+                Err(e @ InspectError::Xml(_)) => return Err(e),
+                read => read.unwrap_or_default(),
+            };
             let xml = String::from_utf8_lossy(&bytes);
             // Refused for its depth or entities, it says so rather than counting as DRM.
             if let Err(
@@ -71,10 +86,10 @@ impl EpubReader {
             }
         }
         let container = {
-            let mut f = zip
+            let f = zip
                 .by_name("META-INF/container.xml")
                 .map_err(|_| InspectError::NoContainerXml)?;
-            read_text(&mut f, entry_limit)?
+            utf8(read_meta_inf(f, "META-INF/container.xml")?)?
         };
         let doc = deckle_limits::parse_xml(&container, Default::default())
             .map_err(|e| InspectError::Xml(e.to_string()))?;
@@ -126,6 +141,17 @@ impl EpubReader {
         read_entry(&mut f, self.entry_limit)
     }
 
+    /// The first `n` bytes of `name`, fewer when it is shorter; the rest is not read.
+    pub fn read_prefix(&mut self, name: &str, n: u64) -> Result<Vec<u8>, InspectError> {
+        let f = self
+            .zip
+            .by_name(name)
+            .map_err(|_| InspectError::MissingFile(name.to_owned()))?;
+        let mut out = Vec::new();
+        f.take(n).read_to_end(&mut out).map_err(InspectError::Io)?;
+        Ok(out)
+    }
+
     /// Resolves an href relative to the OPF directory, dropping any fragment.
     pub fn resolve(&self, href: &str) -> String {
         let href = href.split('#').next().unwrap_or("");
@@ -168,7 +194,11 @@ pub fn read_entry(f: impl Read, limit: u64) -> Result<Vec<u8>, InspectError> {
 }
 
 fn read_text(f: impl Read, limit: u64) -> Result<String, InspectError> {
-    String::from_utf8(read_entry(f, limit)?).map_err(|_| {
+    utf8(read_entry(f, limit)?)
+}
+
+fn utf8(bytes: Vec<u8>) -> Result<String, InspectError> {
+    String::from_utf8(bytes).map_err(|_| {
         InspectError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "stream did not contain valid UTF-8",
@@ -330,6 +360,72 @@ mod tests {
         assert!(
             matches!(e, InspectError::EntryTooLarge(t) if t.limit == 100),
             "{e}"
+        );
+    }
+
+    /// `xml`, its last element closed after white space that brings it to `len` bytes.
+    fn padded(xml: &str, close: &str, len: usize) -> Vec<u8> {
+        let open = xml.strip_suffix(close).unwrap();
+        let mut out = open.as_bytes().to_vec();
+        out.resize(len - close.len(), b' ');
+        out.extend(close.as_bytes());
+        out
+    }
+
+    /// A one-chapter book whose `container.xml` is `container`.
+    fn book_with_container(container: &[u8]) -> tempfile::NamedTempFile {
+        let whole = epub_with(&[]);
+        let f = file(&whole);
+        let mut r = EpubReader::open(f.path()).unwrap();
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        for name in ["mimetype", "content.opf", "c.xhtml"] {
+            entries.push((name.to_owned(), r.read_bytes(name).unwrap()));
+        }
+        entries.insert(1, ("META-INF/container.xml".to_owned(), container.to_vec()));
+        let refs: Vec<(&str, &[u8], u64)> = entries
+            .iter()
+            .map(|(n, d)| (n.as_str(), &d[..], d.len() as u64))
+            .collect();
+        file(&crate::fixtures::stored_zip(&refs))
+    }
+
+    const CONTAINER: &str = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+    #[test]
+    fn a_container_xml_past_1_mib_is_refused_before_it_is_parsed() {
+        let at = padded(CONTAINER, "</container>", 1 << 20);
+        let f = book_with_container(&at);
+        assert_eq!(EpubReader::open(f.path()).unwrap().opf_path, "content.opf");
+        let over = padded(CONTAINER, "</container>", (1 << 20) + 1);
+        let f = book_with_container(&over);
+        let e = EpubReader::open(f.path()).err().unwrap();
+        assert_eq!(
+            e.to_string(),
+            "XML error: META-INF/container.xml is more than 1 MB"
+        );
+    }
+
+    #[test]
+    fn an_encryption_xml_past_1_mib_is_refused_before_it_is_parsed() {
+        let xml =
+            r#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"></encryption>"#;
+        let at = padded(xml, "</encryption>", 1 << 20);
+        let f = file(&epub_with(&[(
+            "META-INF/encryption.xml",
+            &at,
+            at.len() as u64,
+        )]));
+        assert!(EpubReader::open(f.path()).is_ok());
+        let over = padded(xml, "</encryption>", (1 << 20) + 1);
+        let f = file(&epub_with(&[(
+            "META-INF/encryption.xml",
+            &over,
+            over.len() as u64,
+        )]));
+        let e = EpubReader::open(f.path()).err().unwrap();
+        assert_eq!(
+            e.to_string(),
+            "XML error: META-INF/encryption.xml is more than 1 MB"
         );
     }
 

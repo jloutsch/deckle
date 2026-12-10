@@ -40,6 +40,21 @@ pub struct TauriEvents(pub AppHandle);
 
 impl deckle_app::events::Events for TauriEvents {
     fn emit(&self, event: &str, payload: serde_json::Value) {
+        // For testing: every event is also appended to the file `DECKLE_EVENT_LOG` names. Off
+        // unless set; the lines hold book titles and file paths.
+        if let Some(log) = std::env::var_os("DECKLE_EVENT_LOG") {
+            use std::io::Write;
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+            {
+                let _ = writeln!(f, "{secs} {event} {payload}");
+            }
+        }
         // As before: a closed window just misses the event.
         let _ = self.0.emit(event, payload);
     }
@@ -77,8 +92,9 @@ pub async fn morgue_show(date: String) -> Result<Option<Detail>, String> {
 }
 
 #[tauri::command]
-pub async fn morgue_send(date: String) -> Result<String, String> {
-    blocking(move || deckle_app::morgue::morgue_send(date, &current_exe()?)).await
+pub async fn morgue_send(app: AppHandle, date: String) -> Result<String, String> {
+    let settings = settings_file(&app);
+    blocking(move || deckle_app::morgue::morgue_send(date, &current_exe()?, &settings)).await
 }
 
 #[tauri::command]
@@ -592,7 +608,8 @@ pub fn edition_preview(paper: Option<String>) -> Option<Preview> {
 #[tauri::command]
 pub fn daily_run(app: AppHandle, send: bool, paper: Option<String>) -> Result<(), String> {
     let exe = current_exe()?;
-    deckle_app::daily::daily_run(Arc::new(TauriEvents(app)), exe, send, paper)
+    let settings = settings_file(&app);
+    deckle_app::daily::daily_run(Arc::new(TauriEvents(app)), exe, settings, send, paper)
 }
 
 #[tauri::command]

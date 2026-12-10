@@ -11,6 +11,7 @@ use regex::{Captures, Regex};
 use super::chunks::{AmongWords, Chunk};
 use super::images::{Dims, Images, SIZE_HINT};
 use super::page_scale::{column_px, page_pt};
+use super::styles::too_many_styles;
 use super::writing;
 use super::{GenerateError, Generator, measure, model_err, py, st, sym};
 
@@ -66,6 +67,9 @@ enum StyleKey {
 pub(crate) struct InlineStyles {
     dims: BTreeMap<String, Dims>,
     styles: Vec<(StyleKey, String, Value)>,
+    /// How many may be made before the book passes `MAX_BOOK_STYLES` with its other styles:
+    /// set before each storyline's entries are made.
+    pub(crate) room: usize,
 }
 
 /// `_INLINE_VALIGN_SYMBOLS` (:245).
@@ -84,16 +88,15 @@ fn inline_valign_symbol(va: &str) -> Option<&'static str> {
 }
 
 /// `_VALIGN_LENGTH_RE` (:258), its `$` also before a final line break.
-static VALIGN_LENGTH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em|rem|%)?\n?\z").unwrap()
-});
+static VALIGN_LENGTH: LazyLock<Regex> =
+    LazyLock::new(|| crate::fixed_regex(r"\A([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em|rem|%)?\n?\z"));
 
 /// `float(text)` of a number a regex matched, which may be in other than ASCII digits.
-fn number_of(text: &str) -> Result<f64, GenerateError> {
-    if !text.is_ascii() {
-        return Err(Unsupported("a picture size in other than ASCII digits"));
-    }
-    Ok(text.parse().unwrap())
+/// The patterns' `\d` is any decimal digit; Rust reads only ASCII ones, so a number in other
+/// digits, which `float()` reads, is refused.
+pub(crate) fn number_of(text: &str) -> Result<f64, GenerateError> {
+    text.parse()
+        .map_err(|_| Unsupported("a picture size in other than ASCII digits"))
 }
 
 /// `f"{x:g}"`, which kfxgen writes as a decimal: a finite one.
@@ -223,8 +226,10 @@ fn inline_key(
     let (mut pct_h, mut w_text) = (None, None);
     if axis == Some("h") && unit == "%" {
         pct_h = Some(number);
-    } else if axis == Some("w") && given_unit == Some("%") {
-        pct_h = Some(number_of(&given.as_ref().unwrap()[2])?);
+    } else if axis == Some("w")
+        && let Some(g) = given.as_ref().filter(|_| given_unit == Some("%"))
+    {
+        pct_h = Some(number_of(&g[2])?);
         w_text = Some(match unit.as_str() {
             "em" => {
                 fill = true;
@@ -239,7 +244,11 @@ fn inline_key(
     }
     if pct_h.is_none() && axis == Some("w") {
         match unit.as_str() {
-            "em" => (w_em, fill) = (number, true),
+            // An em width is in the base em, divided by the paragraph's font size, alone or
+            // beside a px height; beside an em height both stay as written, as Previewer
+            // writes them (#766 QA, probe PEM E01, E05, E06; QA's Q766G Z81; bd68f30).
+            "em" if given_unit == Some("em") => (w_em, fill) = (number, true),
+            "em" => (w_em, fill) = (number / or_one(font_size), true),
             "%" => w_em = number / 100.0 * column_px() / scale,
             u => w_em = number * if u == "px" { 0.45 } else { 1.0 } / 12.0 / or_one(font_size),
         }
@@ -251,6 +260,10 @@ fn inline_key(
         && let Some(m) = m
     {
         h_em = length_em(m, font_size)?;
+        if unit == "em" {
+            // In the base em too (#766 QA, probe PEM E02-E04; bd68f30).
+            h_em /= or_one(font_size);
+        }
         w_em = h_em * width / height;
     }
     let va = extras.get("va").copied();
@@ -335,6 +348,7 @@ impl InlineStyles {
         InlineStyles {
             dims: images.dims_by_resource(),
             styles: Vec::new(),
+            room: usize::MAX,
         }
     }
 
@@ -361,6 +375,9 @@ impl InlineStyles {
         let name = match self.styles.iter().find(|(k, ..)| *k == key) {
             Some((_, name, _)) => name.clone(),
             None => {
+                if self.styles.len() >= self.room {
+                    return Err(too_many_styles());
+                }
                 let name = format!("s_ipic{}", self.styles.len());
                 g.local(&name);
                 let value = style_value(&key, &name);
@@ -398,6 +415,7 @@ impl InlineStyles {
             out.push(match item {
                 AmongWords::Picture(p) => self.entry(g, p)?,
                 AmongWords::Tcy(t) => writing::tcy_entry(g, t),
+                AmongWords::Turn(t) => writing::turn_entry(g, t),
             });
             last = k + 1;
         }
@@ -406,6 +424,11 @@ impl InlineStyles {
             out.push(Value::string(words));
         }
         Ok(Value::List(out))
+    }
+
+    /// How many styles have been made.
+    pub(crate) fn len(&self) -> usize {
+        self.styles.len()
     }
 
     /// The styles' `$157` fragments, in the order they were made.
@@ -437,9 +460,12 @@ pub(crate) fn place_among_words(
             // resumes it.
             entries.push((base, pos, k, true));
         }
-        entries.push((base, item.eid(), 0, true));
-        located.push((item.eid(), item.width(), 0));
-        let at = base + item.width();
+        let mut at = base;
+        for (eid, width) in item.eids() {
+            entries.push((at, eid, 0, true));
+            located.push((eid, width, 0));
+            at += width;
+        }
         done = k + 1;
         if done < len {
             entries.push((at, pos, done, true));

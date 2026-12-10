@@ -178,6 +178,7 @@ mod kindle {
 
     pub(super) fn opts(target: Target) -> RunOptions {
         RunOptions {
+            kindle_converter: deckle_core::pipeline::KindleConverter::Previewer,
             recaps: None,
             preset: None,
             cover: Default::default(),

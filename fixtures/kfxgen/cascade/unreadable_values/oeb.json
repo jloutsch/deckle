@@ -1,0 +1,367 @@
+{
+ "spine": [
+  {
+   "href": "OEBPS/indent_attr.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/indent_rule.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/margin_rule.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/width_rule.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/table_width.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/cell_width.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/img_width.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/img_height.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/float_width.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/padding.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/hidden_rule.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/colour_percent.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/fill_percent.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/shorthand_percent.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/border_percent.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/length_huge.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/unit_overflow.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/span_margin.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/channels.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/img_limit.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/col_width.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/inline_div.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/end.xhtml",
+   "linear": true
+  }
+ ],
+ "page_progression_direction": null,
+ "manifest": [
+  {
+   "id": "i15",
+   "href": "OEBPS/border_percent.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i6",
+   "href": "OEBPS/cell_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i19",
+   "href": "OEBPS/channels.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i21",
+   "href": "OEBPS/col_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i12",
+   "href": "OEBPS/colour_percent.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i23",
+   "href": "OEBPS/end.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i13",
+   "href": "OEBPS/fill_percent.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i9",
+   "href": "OEBPS/float_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i11",
+   "href": "OEBPS/hidden_rule.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i8",
+   "href": "OEBPS/img_height.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i20",
+   "href": "OEBPS/img_limit.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i7",
+   "href": "OEBPS/img_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i1",
+   "href": "OEBPS/indent_attr.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i2",
+   "href": "OEBPS/indent_rule.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i22",
+   "href": "OEBPS/inline_div.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i16",
+   "href": "OEBPS/length_huge.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i3",
+   "href": "OEBPS/margin_rule.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i24",
+   "href": "OEBPS/p.png",
+   "media_type": "image/png"
+  },
+  {
+   "id": "i10",
+   "href": "OEBPS/padding.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i14",
+   "href": "OEBPS/shorthand_percent.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i18",
+   "href": "OEBPS/span_margin.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i5",
+   "href": "OEBPS/table_width.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i17",
+   "href": "OEBPS/unit_overflow.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i4",
+   "href": "OEBPS/width_rule.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "page_css",
+   "href": "page_styles.css",
+   "media_type": "text/css"
+  },
+  {
+   "id": "css",
+   "href": "stylesheet.css",
+   "media_type": "text/css"
+  }
+ ],
+ "toc": [
+  {
+   "title": "indent_attr",
+   "href": "OEBPS/indent_attr.xhtml",
+   "children": []
+  },
+  {
+   "title": "indent_rule",
+   "href": "OEBPS/indent_rule.xhtml",
+   "children": []
+  },
+  {
+   "title": "margin_rule",
+   "href": "OEBPS/margin_rule.xhtml",
+   "children": []
+  },
+  {
+   "title": "width_rule",
+   "href": "OEBPS/width_rule.xhtml",
+   "children": []
+  },
+  {
+   "title": "table_width",
+   "href": "OEBPS/table_width.xhtml",
+   "children": []
+  },
+  {
+   "title": "cell_width",
+   "href": "OEBPS/cell_width.xhtml",
+   "children": []
+  },
+  {
+   "title": "img_width",
+   "href": "OEBPS/img_width.xhtml",
+   "children": []
+  },
+  {
+   "title": "img_height",
+   "href": "OEBPS/img_height.xhtml",
+   "children": []
+  },
+  {
+   "title": "float_width",
+   "href": "OEBPS/float_width.xhtml",
+   "children": []
+  },
+  {
+   "title": "padding",
+   "href": "OEBPS/padding.xhtml",
+   "children": []
+  },
+  {
+   "title": "hidden_rule",
+   "href": "OEBPS/hidden_rule.xhtml",
+   "children": []
+  },
+  {
+   "title": "colour_percent",
+   "href": "OEBPS/colour_percent.xhtml",
+   "children": []
+  },
+  {
+   "title": "fill_percent",
+   "href": "OEBPS/fill_percent.xhtml",
+   "children": []
+  },
+  {
+   "title": "shorthand_percent",
+   "href": "OEBPS/shorthand_percent.xhtml",
+   "children": []
+  },
+  {
+   "title": "border_percent",
+   "href": "OEBPS/border_percent.xhtml",
+   "children": []
+  },
+  {
+   "title": "length_huge",
+   "href": "OEBPS/length_huge.xhtml",
+   "children": []
+  },
+  {
+   "title": "unit_overflow",
+   "href": "OEBPS/unit_overflow.xhtml",
+   "children": []
+  },
+  {
+   "title": "span_margin",
+   "href": "OEBPS/span_margin.xhtml",
+   "children": []
+  },
+  {
+   "title": "channels",
+   "href": "OEBPS/channels.xhtml",
+   "children": []
+  },
+  {
+   "title": "img_limit",
+   "href": "OEBPS/img_limit.xhtml",
+   "children": []
+  },
+  {
+   "title": "col_width",
+   "href": "OEBPS/col_width.xhtml",
+   "children": []
+  },
+  {
+   "title": "inline_div",
+   "href": "OEBPS/inline_div.xhtml",
+   "children": []
+  },
+  {
+   "title": "End",
+   "href": "OEBPS/end.xhtml",
+   "children": []
+  }
+ ],
+ "auto_generated_toc": false,
+ "guide": [],
+ "metadata": {
+  "title": [
+   "Unreadable Values"
+  ],
+  "creator": [
+   "Fixture Author"
+  ],
+  "description": [],
+  "language": [
+   "eng"
+  ],
+  "publisher": [],
+  "date": [],
+  "cover": []
+ },
+ "raw": {
+  "opfname": "OEBPS/content.opf",
+  "sha256": "e8012962bfdae9432121d5dac48d514b7be381d4fcbfb55c1c0ad7bed4b3d655"
+ }
+}

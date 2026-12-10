@@ -7,15 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use deckle_kfx::fragment::Fragment;
 use deckle_kfx::ion::{Struct, Value};
 
-use super::block_styles::{Length, Sizes, number};
+use super::block_styles::{Length, Sizes, number, read_length};
 use super::fonts::FontTable;
 use super::notes::Popups;
 use super::styles::{Style157, StyleArgs, Styles};
 use super::typography::{Typography, read_link_colour, read_typography_flag};
 use super::writing::{
-    Bidi, direction_layers, read_bidi_flag, read_ruby_flag, read_tcy_flag, without_ruby_or_tcy,
+    Bidi, direction_layers, read_bidi_flag, read_ruby_flag, read_tcy_flag, read_turn_flag,
+    without_entries,
 };
-use super::{GenerateError, Generator, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, model_err, py, st, sym};
 use crate::pyvalue::{PyValue, truthy};
 
 use GenerateError::Unsupported;
@@ -67,6 +68,70 @@ pub(crate) enum Flag {
     Transform(String),
     Spacing(Length),
     Colour(i64),
+    /// `make_turn_flag` (#247, b067638): text set the other way from its line, on the one
+    /// placeholder character it takes.
+    Turn(Box<Turned>),
+    /// `MARGIN_LEFT_FLAG`, `MARGIN_RIGHT_FLAG` (#781): a span's own margin on its first and
+    /// last run, as the model gives it (a px still in px).
+    MarginLeft(Length),
+    MarginRight(Length),
+    /// `nested_shift` (#536, #638): a shift inside another, as (depth, shift, keeps its
+    /// parent's size), in the order kfxgen sorts them.
+    Nested(i64, Shift, bool),
+}
+
+/// A shift a `Flag::Nested` names, in the order of kfxgen's names for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Shift {
+    Baseline,
+    Sub,
+    Super,
+    TextBottom,
+    TextTop,
+}
+
+impl Shift {
+    fn flag(self) -> Flag {
+        match self {
+            Shift::Baseline => Flag::Baseline,
+            Shift::Sub => Flag::Sub,
+            Shift::Super => Flag::Super,
+            Shift::TextBottom => Flag::TextBottom,
+            Shift::TextTop => Flag::TextTop,
+        }
+    }
+}
+
+/// `nested_shift` (inline_style.py:33): "sub@2", with "=" after the depth when the element
+/// keeps its parent's size.
+fn nested_shift(s: &str) -> Option<Flag> {
+    let (shift, depth) = s.split_once('@')?;
+    let keeps = depth.ends_with('=');
+    let depth = depth.trim_end_matches('=');
+    let shift = match shift {
+        "baseline" => Shift::Baseline,
+        "sub" => Shift::Sub,
+        "super" => Shift::Super,
+        "text-bottom" => Shift::TextBottom,
+        "text-top" => Shift::TextTop,
+        _ => return None,
+    };
+    let digits = !depth.is_empty() && depth.bytes().all(|b| b.is_ascii_digit());
+    Some(Flag::Nested(
+        digits.then(|| depth.parse().ok())??,
+        shift,
+        keeps,
+    ))
+}
+
+/// `make_turn_flag`'s `(serial, mode, text, spans)`: `horizontal` for horizontal-tb text in
+/// vertical text, else vertical-rl text in a horizontal block; its own runs in `text`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Turned {
+    pub serial: i64,
+    pub horizontal: bool,
+    pub text: String,
+    pub spans: Vec<Span>,
 }
 
 /// A size in CSS px, ordered by `total_cmp` so a run's flags can be a set; read with no sign
@@ -107,6 +172,18 @@ pub(crate) fn link_target(flags: &Flags) -> Option<&str> {
     })
 }
 
+/// A chunk's runs, then the runs inside its text set the other way (#247, b067638): a link
+/// in it is its own (PSB S05).
+pub(crate) fn with_turned(spans: &[Span]) -> impl Iterator<Item = &Span> {
+    let inner = spans.iter().flat_map(|sp| {
+        sp.flags.iter().find_map(|f| match f {
+            Flag::Turn(t) => Some(&t.spans[..]),
+            _ => None,
+        })
+    });
+    spans.iter().chain(inner.flatten())
+}
+
 /// `run_font_size`: the size a run's size flag carries.
 pub(crate) fn run_font_size(flags: &Flags) -> Option<f64> {
     flags.iter().find_map(|f| match f {
@@ -124,7 +201,7 @@ fn mono_families(flags: &Flags) -> Option<&[String]> {
 }
 
 /// `(start, length, flags)`, in characters.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Span {
     pub start: i64,
     pub len: i64,
@@ -146,13 +223,13 @@ fn flag_of(f: &PyValue, at: &str) -> Result<Flag, GenerateError> {
             "underline" => Flag::Underline,
             "line-through" => Flag::Strike,
             "noteref" => Flag::NoteRef,
-            s if s.contains('@') => return Err(Unsupported("a shift inside another")),
-            _ => return Err(Unsupported("a span flag")),
+            s => nested_shift(s).ok_or(Unsupported("a span flag"))?,
         },
         PyValue::Tuple(kv) if kv.len() == 2 => match (kv[0].as_str(), &kv[1]) {
             (Some("link"), PyValue::Str(target)) => Flag::Link(target.clone()),
             (Some("ruby"), v) => read_ruby_flag(v, &format!("{at}.spans"))?,
             (Some("tcy"), v) => read_tcy_flag(v, &format!("{at}.spans"))?,
+            (Some("turn"), v) => read_turn_flag(v, &format!("{at}.spans"))?,
             (Some("bidi"), v) => read_bidi_flag(v, &format!("{at}.spans"))?,
             (Some("lang"), PyValue::Str(lang)) => Flag::Lang(lang.clone()),
             (Some("lang"), _) => {
@@ -181,10 +258,58 @@ fn flag_of(f: &PyValue, at: &str) -> Result<Flag, GenerateError> {
             (Some(kind @ ("small-caps" | "transform" | "spacing" | "colour")), v) => {
                 read_typography_flag(kind, v, &format!("{at}.spans"))?
             }
+            (Some(kind @ ("run-margin-left" | "run-margin-right")), v) => {
+                // kfxgen can't write a px past a float once made pt (Decimal("inf")); it
+                // writes a magnitude past deckle-kfx's decimal (39 digits and more), which the
+                // port refuses (DIVERGENCES.md).
+                let margin = read_length(v)
+                    .filter(|l| py::checked_decimal(&run_margin_length(l).0).is_some())
+                    .ok_or_else(|| {
+                        model_err(format!(
+                            "{at}.spans: a run's margin, (a decimal deckle-kfx can hold, unit)"
+                        ))
+                    })?;
+                if kind == "run-margin-left" {
+                    Flag::MarginLeft(margin)
+                } else {
+                    Flag::MarginRight(margin)
+                }
+            }
             _ => return Err(Unsupported("a span flag")),
         },
         _ => return Err(Unsupported("a span flag")),
     })
+}
+
+/// `run_margin_length` (#781): the length a run's margin writes, a px as 0.45pt.
+fn run_margin_length((mag, unit): &Length) -> Length {
+    if unit == "$319" {
+        let pt = py::py_float(mag).map_or(f64::NAN, |x| x * 0.45);
+        return (py::format_g(pt, 4), "$318".to_owned());
+    }
+    (mag.clone(), unit.clone())
+}
+
+/// `without_negative_opening_margin(spans)` (#781): no negative left margin on the run
+/// opening a piece after a cut, which would pull its line past the column.
+pub(crate) fn without_negative_opening_margin(spans: &mut Vec<Span>) {
+    let Some(i) = spans.iter().position(|s| s.start == 0) else {
+        return;
+    };
+    let Some(margin) = spans[i].flags.iter().find_map(|f| match f {
+        Flag::MarginLeft(l) => Some(l.clone()),
+        _ => None,
+    }) else {
+        return;
+    };
+    // Read when loaded: Python's float() takes it.
+    if py::py_float(&margin.0).is_some_and(|x| x >= 0.0) {
+        return;
+    }
+    spans[i].flags.remove(&Flag::MarginLeft(margin));
+    if spans[i].flags.is_empty() {
+        spans.remove(i);
+    }
 }
 
 /// `make_math_flag`'s `("math", ...)`.
@@ -245,6 +370,9 @@ pub(crate) fn read_spans(v: Option<&PyValue>, at: &str) -> Result<Vec<Span>, Gen
         if count(|f| matches!(f, Flag::Tcy(..))) > 1 {
             return Err(Unsupported("a run of two tate-chu-yoko"));
         }
+        if count(|f| matches!(f, Flag::Turn(..))) > 1 {
+            return Err(Unsupported("a run of two texts set the other way"));
+        }
         if count(|f| matches!(f, Flag::Orientation(_))) > 1
             || count(|f| matches!(f, Flag::EmphasisMarks(_))) > 1
             || count(|f| matches!(f, Flag::SmallCaps(_))) > 1
@@ -256,6 +384,11 @@ pub(crate) fn read_spans(v: Option<&PyValue>, at: &str) -> Result<Vec<Span>, Gen
         }
         if count(|f| matches!(f, Flag::LinkColour(..))) > 1 {
             return Err(Unsupported("a run of two link colours"));
+        }
+        if count(|f| matches!(f, Flag::MarginLeft(_))) > 1
+            || count(|f| matches!(f, Flag::MarginRight(_))) > 1
+        {
+            return Err(Unsupported("a run of two margins on one side"));
         }
         if count(|f| matches!(f, Flag::Size(_))) > 1 || count(|f| matches!(f, Flag::Mono(_))) > 1 {
             return Err(Unsupported("a run of two sizes or two monospace families"));
@@ -443,9 +576,7 @@ pub(crate) fn trim(spans: &mut Vec<Span>, anchors: &mut Anchors, cut: i64, rest:
 /// `build_fragment_266` (:4155).
 fn build_fragment_266(g: &mut Generator, name: &str, position: i64, offset: i64) -> Fragment {
     g.local(name);
-    let Value::Struct(mut target) = st([("$155", Value::Int(position))]) else {
-        unreachable!()
-    };
+    let mut target = ion_struct([("$155", Value::Int(position))]);
     if offset != 0 {
         target.insert("$143", Value::Int(offset));
     }
@@ -482,7 +613,7 @@ pub(crate) fn build_body_anchors(
     // :6885).
     let targets: BTreeSet<&str> = chunks
         .iter()
-        .flat_map(|c| c.spans)
+        .flat_map(|c| with_turned(c.spans))
         .filter_map(|sp| link_target(&sp.flags).filter(|t| !t.is_empty()))
         .collect();
     let mut body_anchor_map = BTreeMap::new();
@@ -605,6 +736,9 @@ fn emphasis_style(
     style.typography = Typography::of_flags(flags);
     for f in flags {
         match f {
+            // A span's own margins (#781).
+            Flag::MarginLeft(l) => style.margin_left = Some(run_margin_length(l)),
+            Flag::MarginRight(l) => style.margin_right = Some(run_margin_length(l)),
             Flag::LinkColour(link, _) if link_found => style.link_colour = *link,
             // A link whose target isn't found is written as text: its colour as the
             // text's (QA on #732, P732b).
@@ -632,8 +766,8 @@ fn emphasis_style(
 pub(crate) struct Run {
     pub start: i64,
     pub len: i64,
-    style: Option<String>,
-    anchor: Option<String>,
+    pub style: Option<String>,
+    pub anchor: Option<String>,
     /// Its anchor is a pop-up note's (#445).
     popup: bool,
     /// The event of a ruby over it: its chapter's ruby fragment and its number there (#236).
@@ -683,7 +817,7 @@ pub(crate) fn entry_runs(
     popups: &Popups,
 ) -> Vec<Run> {
     let mut runs = Vec::new();
-    for mut layer in direction_layers(&without_ruby_or_tcy(spans)) {
+    for mut layer in direction_layers(&without_entries(spans)) {
         // A run layered on others starts from their weight, slant and font (#715).
         let (mut run_b, mut run_i, mut run_fam) = (base.bold, base.italic, base.family);
         let under = std::mem::take(&mut layer.under);
@@ -728,6 +862,7 @@ pub(crate) fn entry_runs(
         let mut has_emphasis = flags.iter().any(|f| match f {
             Flag::Link(_)
             | Flag::Baseline
+            | Flag::Nested(..)
             | Flag::NoteRef
             | Flag::Size(_)
             | Flag::Bidi(..)
@@ -776,6 +911,124 @@ pub(crate) fn entry_runs(
             anchor,
             ruby: None,
         });
+        // A shift inside another: a run layered on this one (#536, :8862).
+        let top = [Flag::Super, Flag::Sub, Flag::TextTop, Flag::TextBottom]
+            .into_iter()
+            .find(|f| flags.contains(f));
+        let mut levels: Vec<(Flag, bool)> = top.into_iter().map(|f| (f, false)).collect();
+        levels.extend(flags.iter().filter_map(|f| match f {
+            Flag::Nested(_, shift, keeps) => Some((shift.flag(), *keeps)),
+            _ => None,
+        }));
+        if levels.len() < 2 {
+            continue;
+        }
+        // Its size is the outer shift's, made smaller by its own.
+        let rest: Flags = flags
+            .iter()
+            .filter(|f| {
+                !matches!(
+                    f,
+                    Flag::Super
+                        | Flag::Sub
+                        | Flag::TextTop
+                        | Flag::TextBottom
+                        | Flag::Nested(..)
+                        | Flag::Size(_)
+                )
+            })
+            .cloned()
+            .collect();
+        let mut scale = 1.0;
+        for pair in levels.windows(2) {
+            let ((outer, kept), (inner, keeps)) = (&pair[0], &pair[1]);
+            if !kept && matches!(outer, Flag::Super | Flag::Sub) {
+                scale *= SHIFT_FONT_SIZE;
+            }
+            let mut inner_flags = rest.clone();
+            inner_flags.insert(inner.clone());
+            let mut style = emphasis_style(
+                &g.fonts,
+                sizes,
+                &inner_flags,
+                (run_b, run_i),
+                run_fam,
+                base,
+                link_found,
+            );
+            if *keeps {
+                // The outer shift's size, its own `font-size: 100%` (#638).
+                style.font_size = 1.0;
+            }
+            if scale != 1.0 {
+                style.font_size = py::round(style.font_size * scale, 6);
+            }
+            let name = styles.allocate(g, "_em", style);
+            if !extra_style_names.contains(&name) {
+                extra_style_names.push(name.clone());
+            }
+            runs.push(Run {
+                start,
+                len,
+                style: Some(name),
+                anchor: None,
+                popup: false,
+                ruby: None,
+            });
+        }
+    }
+    runs
+}
+
+/// The runs of a text set the other way (#247, b067638): a style for what sets a run apart,
+/// a link where it goes somewhere (PSB S05, S06, S08); a size of its own is a run too (QA's
+/// Q765 Y10). Its styles are allocated before its paragraph's runs, as kfxgen does.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn turn_runs(
+    g: &mut Generator,
+    styles: &mut Styles,
+    extra_style_names: &mut Vec<String>,
+    sizes: &Sizes,
+    spans: &[Span],
+    base: &RunBase,
+    body_anchor_map: &BTreeMap<String, String>,
+) -> Vec<Run> {
+    let mut runs = Vec::new();
+    for sp in spans {
+        let target = link_target(&sp.flags).filter(|t| !t.is_empty());
+        let anchor = target.and_then(|t| body_anchor_map.get(t).cloned());
+        // Its flags but its found links and its language.
+        let plain = sp.flags.iter().any(|f| match f {
+            Flag::Link(t) => t.is_empty(),
+            Flag::Lang(_) => false,
+            _ => true,
+        });
+        let style = plain.then(|| {
+            let style = emphasis_style(
+                &g.fonts,
+                sizes,
+                &sp.flags,
+                (base.bold, base.italic),
+                base.family,
+                base,
+                anchor.is_some() || target.is_none(),
+            );
+            let name = styles.allocate(g, "_em", style);
+            if !extra_style_names.contains(&name) {
+                extra_style_names.push(name.clone());
+            }
+            name
+        });
+        if style.is_some() || anchor.is_some() {
+            runs.push(Run {
+                start: sp.start,
+                len: sp.len,
+                style,
+                anchor,
+                popup: false,
+                ruby: None,
+            });
+        }
     }
     runs
 }
@@ -806,12 +1059,10 @@ pub(crate) fn write_runs(
         if run.style.is_none() && run.anchor.is_none() && run.ruby.is_none() {
             continue;
         }
-        let Value::Struct(mut span) = st([
+        let mut span = ion_struct([
             ("$143", Value::Int(run.start)),
             ("$144", Value::Int(run.len)),
-        ]) else {
-            unreachable!()
-        };
+        ]);
         if let Some(anchor) = &run.anchor {
             g.local(anchor);
             if run.popup {

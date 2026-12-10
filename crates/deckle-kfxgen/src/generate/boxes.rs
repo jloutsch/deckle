@@ -6,21 +6,22 @@
 use std::borrow::Borrow;
 use std::collections::HashSet;
 
-use deckle_kfx::ion::Value;
+use deckle_kfx::ion::{Struct, Value};
 
-use super::block_styles::{keep_space, number};
-use super::chapters::{Block, read_block};
+use super::block_styles::{keep_space, number, unit_symbol};
+use super::chapters::{Block, known_keys, read_block};
 use super::chunks::{ChapterNow, Chunk, Marker, Node, emit_paragraph};
 use super::frames;
 use super::images::{IMG_TOKEN, Images};
 use super::inline;
-use super::styles::{LINE_EM, g6};
+use super::page_scale::{em_percent, page_pt};
+use super::styles::{Clear, LINE_EM, g6, read_clear, write_clear};
 use super::table_chunks::{emit_table_chunks, link_target_index};
 use super::table_styles::{apply_border, border_style_symbol, padding_values, side_keys};
-use super::tables::{self, Border, Padding, read_border, read_padding, read_sides};
+use super::tables::{self, Border, Pad, Padding, read_border, read_padding, read_sides};
 use super::title::opens_with_title;
 use super::writing::Bidi;
-use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, sym};
 use crate::pyvalue::{PyValue, truthy};
 
 use GenerateError::Unsupported;
@@ -77,6 +78,8 @@ pub(crate) struct RuleStyle {
     pub fill: Option<i64>,
     /// `(n, "pt" or "em")`.
     pub height: Option<(f64, String)>,
+    /// Its block's clear (`_rule_chunk`, #381): never the model's own.
+    pub clear: Clear,
 }
 
 /// `tables::opt` of `d[key]`, its error naming the key.
@@ -103,21 +106,28 @@ fn measure_of(v: &PyValue) -> Option<(f64, String)> {
 /// A rule block's `rule`.
 pub(crate) fn read_rule(b: &PyValue, at: &str) -> Result<RuleStyle, GenerateError> {
     let at = format!("{at}.rule");
-    let r = match b.get("rule") {
-        Some(r @ PyValue::Dict(_)) => r,
+    let (r, pairs) = match b.get("rule") {
+        Some(r @ PyValue::Dict(pairs)) => (r, pairs),
         _ => return Err(model_err(format!("{at}: a dict"))),
-    };
-    let PyValue::Dict(pairs) = r else {
-        unreachable!()
     };
     for (k, _) in pairs {
         match k.as_str() {
             Some(
                 "space_above" | "space_below" | "width" | "align" | "margin_left" | "margin_right"
-                | "border" | "fill" | "height",
+                | "border" | "fill" | "height"
+                // Its block's replaces it (`_rule_chunk`).
+                | "clear",
             ) => {}
-            Some("clear") => return Err(Unsupported("clearing floats")),
-            _ => return Err(Unsupported("a rule's look")),
+            Some(k) => {
+                return Err(model_err(format!(
+                    "a model key the port does not know: {at}.{k}"
+                )));
+            }
+            None => {
+                return Err(model_err(format!(
+                    "a model key the port does not know: {at}: {k:?}"
+                )));
+            }
         }
     }
     // `rule["space_above"]`: kfxgen reads both as there.
@@ -139,6 +149,7 @@ pub(crate) fn read_rule(b: &PyValue, at: &str) -> Result<RuleStyle, GenerateErro
         border,
         fill: opt_key(r, "fill", &at, "an ARGB int", PyValue::as_int)?,
         height: opt_key(r, "height", &at, "(n, unit)", measure_of)?,
+        clear: None,
     })
 }
 
@@ -166,6 +177,103 @@ pub(crate) struct BoxSpec {
     pub float_wrapper: bool,
     /// A horizontal-tb block in vertical text (#247).
     pub horizontal: bool,
+    /// A vertical-rl block inside a horizontal one (#247, a8b9683), and its space before and
+    /// after it, in ems of the main size.
+    pub vertical: bool,
+    pub start: f64,
+    pub end: f64,
+    /// A horizontal block's share of a vertical list's margins (#247, 3b514d1).
+    pub list_sides: ListSides,
+    /// A list with no markers: Previewer's plain container round its items (#768, 7511ea5).
+    pub plain: bool,
+    /// A list, written as Previewer's `$276` (#768, 7511ea5).
+    pub list: Option<ListSpec>,
+    /// A list item holding several blocks, or none: a `$277` container (#768, 7511ea5).
+    pub item: Option<ListItem>,
+    /// The side it starts below the floats on (#381): its own, or its block's.
+    pub clear: Clear,
+}
+
+/// A list's `list` (7511ea5): its marker style (a KFX symbol), its start, and whether its
+/// markers are inside.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ListSpec {
+    pub kind: String,
+    pub start: Option<i64>,
+    pub inside: bool,
+}
+
+/// A list item's `list_item` or a box's `item` (7511ea5): its number in its list, the
+/// number written for it, and whether it is empty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ListItem {
+    pub n: Option<i64>,
+    pub value: Option<i64>,
+    pub empty: bool,
+    /// Its dict holds a key: Python's `if item`. kfxgen asks `is not None` of a paragraph's
+    /// `list_item` but `if item` of a box's `item`, so `{}` is an item only on a paragraph.
+    pub truthy: bool,
+}
+
+impl ListItem {
+    /// A block's `list_item` or a box's `item`: None for none.
+    pub(crate) fn read(v: Option<&PyValue>, at: &str) -> Result<Option<Self>, GenerateError> {
+        let Some(d) = v.filter(|v| !matches!(v, PyValue::None)) else {
+            return Ok(None);
+        };
+        let int = |key: &str| opt_key(d, key, at, "an int", PyValue::as_int);
+        if !matches!(d, PyValue::Dict(_)) {
+            return Err(model_err(format!("{at}: a dict")));
+        }
+        Ok(Some(ListItem {
+            n: int("n")?,
+            value: int("value")?,
+            empty: truthy(d.get("empty")),
+            truthy: d.is_truthy(),
+        }))
+    }
+
+    /// `_list_entry_keys` of an item (7511ea5): its number, where the Kindle's count would
+    /// differ (S768 L9).
+    pub(crate) fn entry_keys(&self, out: &mut Struct) {
+        if let Some(value) = self.value {
+            out.insert("$104", Value::Int(value));
+        }
+    }
+}
+
+impl BoxSpec {
+    /// `_list_entry_keys` (7511ea5): a list's or an item's own entry keys, the marker style,
+    /// a start or a value, the marker inside, as Previewer writes them (S768 L7, L9, L11).
+    pub(crate) fn list_entry_keys(&self, out: &mut Struct) {
+        if let Some(list) = &self.list {
+            out.insert("$100", sym(&list.kind));
+            if let Some(start) = list.start {
+                out.insert("$104", Value::Int(start));
+            }
+            if list.inside {
+                out.insert("$551", sym("$552"));
+            }
+        }
+        if let Some(item) = &self.item {
+            item.entry_keys(out);
+        }
+    }
+}
+
+/// A horizontal block given a vertical list's margins (PQ4, QA's P749 Q04; 3b514d1), in ems:
+/// its space before and after, the padding of a wrapper it took with the margins inside it
+/// (`_fixed`) and the margins outside it (`_inner`), and the list's top and bottom.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ListSides {
+    pub before: f64,
+    pub after: f64,
+    pub before_fixed: f64,
+    pub after_fixed: f64,
+    pub before_inner: f64,
+    pub after_inner: f64,
+    pub over: f64,
+    pub under: f64,
 }
 
 /// A box block (#238): its look and the blocks in it.
@@ -176,6 +284,38 @@ pub(crate) struct BoxBlock {
     /// Opened before kfxgen's heading, which it draws round (#646).
     pub opened: bool,
 }
+
+/// Every key of a box's `box` that `read_box` reads, those it refuses included.
+const BOX_KEYS: [&str; 28] = [
+    "float_wrapper",
+    "clear",
+    "border",
+    "background",
+    "padding",
+    "font_px",
+    "margin_left",
+    "margin_right",
+    "bidi",
+    "width",
+    "width_px",
+    "float",
+    "centred",
+    "horizontal",
+    "vertical",
+    "start",
+    "end",
+    "plain",
+    "list",
+    "item",
+    "before",
+    "after",
+    "before_fixed",
+    "after_fixed",
+    "before_inner",
+    "after_inner",
+    "over",
+    "under",
+];
 
 /// A box block's `box` and `blocks`; `depth` is 1 for a box in no other.
 pub(crate) fn read_box(b: &PyValue, at: &str, depth: usize) -> Result<BoxBlock, GenerateError> {
@@ -189,12 +329,10 @@ pub(crate) fn read_box(b: &PyValue, at: &str, depth: usize) -> Result<BoxBlock, 
         Some(d @ PyValue::Dict(_)) => d,
         _ => return Err(model_err(format!("{at_box}: a dict"))),
     };
+    known_keys(d, &BOX_KEYS, &at_box)?;
     // A floated paragraph's frame is kfxgen's own (:5673), which the converter never writes.
     if truthy(d.get("float_wrapper")) {
         return Err(Unsupported("a box marked as a float's frame"));
-    }
-    if truthy(d.get("clear")) {
-        return Err(Unsupported("clearing floats"));
     }
     let spec = BoxSpec {
         border: read_border(d.get("border"), &format!("{at_box}.border"))?,
@@ -212,11 +350,34 @@ pub(crate) fn read_box(b: &PyValue, at: &str, depth: usize) -> Result<BoxBlock, 
         centred: truthy(d.get("centred")),
         float_wrapper: false,
         horizontal: truthy(d.get("horizontal")),
+        vertical: truthy(d.get("vertical")),
+        start: opt_key(d, "start", &at_box, "a number", number)?.unwrap_or(0.0),
+        end: opt_key(d, "end", &at_box, "a number", number)?.unwrap_or(0.0),
+        plain: truthy(d.get("plain")),
+        list: read_list(d, &at_box)?,
+        item: ListItem::read(d.get("item"), &format!("{at_box}.item"))?.filter(|i| i.truthy),
+        clear: read_clear(d.get("clear"), &at_box)?,
+        list_sides: {
+            let em = |key: &str| -> Result<f64, GenerateError> {
+                Ok(opt_key(d, key, &at_box, "a number", number)?.unwrap_or(0.0))
+            };
+            ListSides {
+                before: em("before")?,
+                after: em("after")?,
+                before_fixed: em("before_fixed")?,
+                after_fixed: em("after_fixed")?,
+                before_inner: em("before_inner")?,
+                after_inner: em("after_inner")?,
+                over: em("over")?,
+                under: em("under")?,
+            }
+        },
     };
+    // An empty list item is an empty `$277` (Q771 X26).
     let blocks = b
         .get("blocks")
         .and_then(PyValue::as_list)
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() || spec.item.is_some())
         .ok_or_else(|| model_err(format!("{at}.blocks: a list of blocks")))?
         .iter()
         .enumerate()
@@ -227,6 +388,25 @@ pub(crate) fn read_box(b: &PyValue, at: &str, depth: usize) -> Result<BoxBlock, 
         blocks,
         opened: false,
     })
+}
+
+/// A box's `list` (7511ea5): `{"type": symbol, "start": int or None, "inside": bool}`.
+fn read_list(d: &PyValue, at: &str) -> Result<Option<ListSpec>, GenerateError> {
+    let Some(l) = d.get("list").filter(|v| !matches!(v, PyValue::None)) else {
+        return Ok(None);
+    };
+    let at = format!("{at}.list");
+    let kind = match l.get("type") {
+        Some(t) => unit_symbol(t)
+            .ok_or_else(|| model_err(format!("{at}.type: a KFX symbol")))?
+            .to_owned(),
+        None => return Err(model_err(format!("{at}.type: a KFX symbol"))),
+    };
+    Ok(Some(ListSpec {
+        kind,
+        start: opt_key(l, "start", &at, "an int", PyValue::as_int)?,
+        inside: truthy(l.get("inside")),
+    }))
 }
 
 /// The deepest boxes the port writes, as for contents (`nav.rs`).
@@ -242,8 +422,12 @@ pub(crate) struct BoxOpen {
 
 impl BoxOpen {
     fn of(block: &Block, b: &BoxBlock) -> Self {
+        let mut spec = b.spec.clone();
+        if block.clear.is_some() {
+            spec.clear = block.clear; // (#381)
+        }
         BoxOpen {
-            spec: b.spec.clone(),
+            spec,
             space_above: block.margin_above.flatten().unwrap_or(0.0),
             space_below: block.margin_below,
         }
@@ -303,6 +487,10 @@ pub(crate) fn emit_box_chunks(
         )))));
     }
     let mut pending = own;
+    // A list's count as the Kindle keeps it (#768, 7511ea5): an item whose number differs,
+    // from a `value` or after an item that made no entry, writes it as its `$104`. 0 counts
+    // (Q771 X27).
+    let mut count = b.spec.list.as_ref().map(|l| l.start.unwrap_or(1));
     for kid in &b.blocks {
         let first = chunks.len();
         // A table or a box inside is nested in it, as Kindle Previewer nests them (#310).
@@ -316,9 +504,37 @@ pub(crate) fn emit_box_chunks(
             return Err(Unsupported("a rule in a box"));
         } else {
             let unplaced = emit_paragraph(kid, false, now, images, chunks)?;
+            if let Some(item) = &kid.list_item {
+                mark_list_item(chunks, first, item);
+            }
             frames::size_pictures_in_box(&b.spec, &mut chunks[first..])?;
             unplaced
         };
+        let item = kid
+            .list_item
+            .as_ref()
+            .or_else(|| kid.boxed.as_ref().and_then(|bx| bx.spec.item.as_ref()));
+        if let (Some(n), Some(item)) = (count.as_mut(), item)
+            && (chunks[first..].iter().any(Chunk::is_content) || item.empty)
+            && let Some(number) = item.n
+        {
+            let value = (number != *n).then_some(number);
+            *n = number
+                .checked_add(1)
+                .ok_or_else(|| model_err(format!("a list item numbered {number}")))?;
+            // On the entry made of the item: its paragraph's, or its container's.
+            for c in &mut chunks[first..] {
+                let made = match &mut c.marker {
+                    None => c.list_item.as_mut(),
+                    Some(Marker::Open(Node::Box(bx))) => bx.spec.item.as_mut(),
+                    _ => None,
+                };
+                if let Some(made) = made {
+                    made.value = value;
+                    break;
+                }
+            }
+        }
         if !pending.is_empty() && chunks[first..].iter().any(Chunk::is_content) {
             let at = link_target_index(chunks, first);
             chunks[at].anchors.attach(&pending);
@@ -328,6 +544,36 @@ pub(crate) fn emit_box_chunks(
     }
     chunks.push(Chunk::marker(Marker::Close));
     Ok(pending)
+}
+
+/// `_mark_list_item` (7511ea5): the chunks of a one-paragraph list item. One text chunk is
+/// the `$277` itself; anything else (a picture beside its words, a cut) goes in an item
+/// container.
+fn mark_list_item(chunks: &mut Vec<Chunk>, first: usize, item: &ListItem) {
+    let made: Vec<usize> = (first..chunks.len())
+        .filter(|&i| chunks[i].marker.is_none())
+        .collect();
+    match made[..] {
+        [] => {}
+        [only] if chunks[only].rule.is_none() && chunks[only].picture.is_none() => {
+            chunks[only].list_item = Some(item.clone());
+        }
+        _ => {
+            let open = BoxOpen {
+                spec: BoxSpec {
+                    item: Some(item.clone()).filter(|i| i.truthy),
+                    ..BoxSpec::default()
+                },
+                space_above: 0.0,
+                space_below: 0.0,
+            };
+            chunks.insert(
+                first,
+                Chunk::marker(Marker::Open(Node::Box(Box::new(open)))),
+            );
+            chunks.push(Chunk::marker(Marker::Close));
+        }
+    }
 }
 
 /// `_block_keys` (:1110): every anchor key a block holds, in a box or a table included.
@@ -347,7 +593,8 @@ pub(crate) fn block_keys(b: &Block) -> Vec<String> {
 pub(crate) struct BoxStyle {
     pub border: Option<Border>,
     pub background: Option<i64>,
-    pub padding: Option<Padding>,
+    /// The padding, and its sides as written.
+    pub padding: Option<(Padding, Vec<(&'static str, Value)>)>,
     pub margin_left: Option<f64>,
     pub margin_right: Option<f64>,
     pub space_above: f64,
@@ -356,11 +603,17 @@ pub(crate) struct BoxStyle {
     pub float_side: Option<String>,
     pub centred: bool,
     pub horizontal: bool,
+    /// A vertical block's (a8b9683): the flag, its space before and after.
+    pub vertical: Option<(f64, f64)>,
+    /// A horizontal block's, zero on any other box (3b514d1).
+    pub list_sides: ListSides,
+    pub clear: Clear,
 }
 
 impl BoxStyle {
-    /// `own`: the box's font size against the main text's, `_rem(box["font_px"])`.
-    pub(crate) fn of(open: &BoxOpen, own: f64) -> Self {
+    /// `own`: the box's font size against the main text's, `_rem(box["font_px"])`. Refused
+    /// when kfxgen can't write its padding: `quantize` raises past 28 digits (:2071).
+    pub(crate) fn of(open: &BoxOpen, own: f64) -> Result<Self, GenerateError> {
         use super::tables::Pad;
         let padding = open.spec.padding.clone().map(|p| {
             if own == 1.0 {
@@ -373,7 +626,18 @@ impl BoxStyle {
                 })
                 .collect()
         });
-        BoxStyle {
+        let padding = match padding {
+            None => None,
+            Some(p) => match padding_values(&p, None) {
+                Some(values) => Some((p, values)),
+                None => {
+                    return Err(model_err(
+                        "a box's padding: a side kfxgen can write in 28 digits",
+                    ));
+                }
+            },
+        };
+        Ok(BoxStyle {
             border: open.spec.border.clone(),
             background: open.spec.background,
             padding,
@@ -384,8 +648,19 @@ impl BoxStyle {
             width: open.spec.width,
             float_side: open.spec.float.clone(),
             centred: open.spec.centred,
+            clear: open.spec.clear,
             horizontal: open.spec.horizontal,
-        }
+            // In the main size already (`_margin_em`; QA's U14, U15).
+            vertical: open
+                .spec
+                .vertical
+                .then_some((open.spec.start, open.spec.end)),
+            list_sides: if open.spec.horizontal {
+                open.spec.list_sides.clone()
+            } else {
+                ListSides::default()
+            },
+        })
     }
 }
 
@@ -393,22 +668,100 @@ impl BoxStyle {
 /// writes it.
 pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -> Value {
     g.local(name);
-    let Value::Struct(mut v) = st([("$173", sym(name))]) else {
-        unreachable!()
-    };
+    let mut v = ion_struct([("$173", sym(name))]);
     apply_border(&mut v, s.border.as_ref(), false);
     if let Some(fill) = s.background {
         v.insert("$70", Value::Int(fill));
     }
-    if let Some(p) = &s.padding {
-        let values =
-            padding_values(p, None).expect("checked before it was allocated (BoxStyle::check)");
-        for (key, value) in values {
+    if let Some((p, values)) = &s.padding {
+        for (key, value) in values.iter().cloned() {
             v.insert(key, value);
+        }
+        if s.vertical.is_some() {
+            // A vertical block's padding by its own axes, as Previewer writes it (QA's Q763
+            // T02): top and bottom along the line, in em; left and right across it, in line
+            // heights (a8b9683).
+            let side = |name: &str| p.iter().find(|(s, _)| s == name).map(|(_, v)| *v);
+            for (name, key) in [("top", "$52"), ("bottom", "$54")] {
+                match side(name) {
+                    // A % stays a % (QA's U08).
+                    Some(Pad::Pct(n)) => v.insert(key, g6(n, "$314")),
+                    Some(Pad::Em(em)) if em != 0.0 => v.insert(key, g6(em, "$308")),
+                    _ => {}
+                }
+            }
+            for (name, key) in [("left", "$53"), ("right", "$55")] {
+                let em = match side(name) {
+                    // A % of the page, in ems (U08: 5% is 2em).
+                    Some(Pad::Pct(n)) => n * page_pt() / 1200.0,
+                    Some(Pad::Em(em)) => em,
+                    None => 0.0,
+                };
+                if em != 0.0 {
+                    v.insert(key, g6(em / LINE_EM, "$310"));
+                }
+            }
+        }
+    }
+    if let Some((start, end)) = s.vertical {
+        // A vertical block's space before and after it, its right and left, in line heights
+        // (PSB R06; QA's Q763 T01).
+        for (key, em) in [("$50", start), ("$48", end)] {
+            if em != 0.0 {
+                v.insert(key, g6(em / LINE_EM, "$310"));
+            }
+        }
+    }
+    // A horizontal block given a vertical list's margins (PQ4, QA's P749 Q04; 3b514d1): its
+    // space before and after on its right and left, in line heights; the list's top and
+    // bottom on its top and bottom, in em. Sides whose own margin went into the sum: written
+    // there, even when it comes to 0 (QA's Q764E W51, W54), not again below.
+    let l = &s.list_sides;
+    let mut summed = Vec::new();
+    for (key, (run, fixed, inner), own) in [
+        (
+            "$50",
+            (l.before, l.before_fixed, l.before_inner),
+            s.margin_right,
+        ),
+        (
+            "$48",
+            (l.after, l.after_fixed, l.after_inner),
+            s.margin_left,
+        ),
+    ] {
+        let taken = run != 0.0 || fixed != 0.0;
+        if taken {
+            summed.push(key);
+        }
+        // Its own side margin, in vertical text the space before or after it too, meets the
+        // margins next to it: the list's (PQ4 L08), or inside a padding the ones inside it,
+        // the padding and the margins outside it adding (QA's W21, W30, W41).
+        let own = match own {
+            Some(own) if own != 0.0 && taken => own / em_percent(),
+            _ => 0.0,
+        };
+        // Touching margins: the largest positive plus the most negative, as the converter's
+        // `_collapse`.
+        let meet = |a: f64, b: f64| 0.0f64.max(a).max(b) + 0.0f64.min(a).min(b);
+        let em = if fixed != 0.0 {
+            meet(inner, own) + fixed + run
+        } else {
+            meet(run, own)
+        };
+        if em != 0.0 {
+            v.insert(key, g6(em / LINE_EM, "$310"));
+        }
+    }
+    for (key, em) in [("$47", l.over), ("$49", l.under)] {
+        if em != 0.0 {
+            v.insert(key, g6(em, "$308"));
         }
     }
     for (key, pct) in [("$48", s.margin_left), ("$50", s.margin_right)] {
-        if let Some(pct) = pct.filter(|&p| p != 0.0) {
+        if let Some(pct) = pct.filter(|&p| p != 0.0)
+            && !summed.contains(&key)
+        {
             v.insert(key, g6(pct, "$314"));
         }
     }
@@ -428,6 +781,8 @@ pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -
     if s.centred {
         v.insert("$580", sym("$320"));
     }
+    // A box set to clear floats (#381).
+    write_clear(&mut v, s.clear);
     if s.horizontal {
         // A horizontal block in vertical text, as Kindle Previewer 4.0.3 writes it (P247h,
         // #247, 0bc705d :3913): horizontal-tb, the page's width, and its two fit flags.
@@ -436,27 +791,21 @@ pub(crate) fn build_box_style_157(g: &mut Generator, name: &str, s: &BoxStyle) -
         v.insert("$478", Value::Bool(true));
         v.insert("$784", Value::Bool(true));
     }
-    Value::Struct(v)
-}
-
-impl BoxStyle {
-    /// Whether kfxgen can write its padding: `quantize` raises past 28 digits (:2071).
-    pub(crate) fn check(&self) -> Result<(), GenerateError> {
-        match &self.padding {
-            Some(p) if padding_values(p, None).is_none() => Err(model_err(
-                "a box's padding: a side kfxgen can write in 28 digits",
-            )),
-            _ => Ok(()),
-        }
+    if s.vertical.is_some() {
+        // A vertical-rl block inside a horizontal one, as Kindle Previewer 4.0.3 writes it
+        // (PSB R01-R07, QA's P749 Q09c): vertical-rl, the page's height, and the two fit flags.
+        v.insert("$560", sym("$559"));
+        v.insert("$57", measure(py::decimal("100"), "$314"));
+        v.insert("$478", Value::Bool(true));
+        v.insert("$784", Value::Bool(true));
     }
+    Value::Struct(v)
 }
 
 /// `build_rule_style_157` (:3915): an `<hr>` as Kindle Previewer 4.0.3 writes it (#722).
 pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle) -> Value {
     g.local(name);
-    let Value::Struct(mut v) = st([("$173", sym(name))]) else {
-        unreachable!()
-    };
+    let mut v = ion_struct([("$173", sym(name))]);
     for (key, em) in [("$47", s.space_above), ("$49", s.space_below)] {
         if let Some(em) = em.filter(|&e| e != 0.0) {
             v.insert(key, g6(em / LINE_EM, "$310"));
@@ -486,18 +835,18 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
         .border
         .iter()
         .flatten()
-        .filter(|(_, (kind, ..))| border_style_symbol(kind).is_some())
+        .filter_map(|(side, spec)| Some((side, spec, border_style_symbol(&spec.0)?)))
         .collect();
     let colour_of = |c: &Option<i64>| c.filter(|&c| c != 0);
     let border_width = |w: &RuleWidth| match *w {
         RuleWidth::Pt(pt) => g6(pt, "$318"),
         RuleWidth::Em(em) => g6(em, "$308"),
     };
-    if sides.len() == 4 && sides.iter().all(|(_, spec)| *spec == sides[0].1) {
-        let (kind, width, colour) = &sides[0].1;
+    if sides.len() == 4 && sides.iter().all(|(_, spec, _)| *spec == sides[0].1) {
+        let ((kind, width, colour), symbol) = (sides[0].1, sides[0].2);
         v.insert("$93", border_width(width));
         if !(kind == "inset" && colour.is_none()) {
-            v.insert("$88", sym(border_style_symbol(kind).unwrap()));
+            v.insert("$88", sym(symbol));
         }
         if let Some(c) = colour_of(colour) {
             v.insert("$83", Value::Int(c));
@@ -505,12 +854,13 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
     } else if !sides.is_empty() {
         for side in ["top", "right", "bottom", "left"] {
             let [w, st_key, c] = side_keys(side);
-            let Some((_, (kind, width, colour))) = sides.iter().find(|(s, _)| s == side) else {
+            let Some((_, (_, width, colour), symbol)) = sides.iter().find(|(s, ..)| *s == side)
+            else {
                 v.insert(w, g6(0.0, "$318"));
                 continue;
             };
             v.insert(w, border_width(width));
-            v.insert(st_key, sym(border_style_symbol(kind).unwrap()));
+            v.insert(st_key, sym(symbol));
             if let Some(colour) = colour_of(colour) {
                 v.insert(c, Value::Int(colour));
             }
@@ -525,6 +875,7 @@ pub(crate) fn build_rule_style_157(g: &mut Generator, name: &str, s: &RuleStyle)
     if let Some((n, unit)) = &s.height {
         v.insert("$62", g6(*n, if unit == "pt" { "$318" } else { "$308" }));
     }
+    write_clear(&mut v, s.clear);
     Value::Struct(v)
 }
 
@@ -535,19 +886,22 @@ fn is_text_block(b: &Block) -> bool {
         && !py::strip(&IMG_TOKEN.replace_all(&b.text, "")).is_empty()
 }
 
-/// `_cut_title_from_box` (:1379): the box block with `title` cut from its first paragraph,
-/// through a box it opens with (#238, #310), and the ids it carries; None when it doesn't
-/// open with the title. The box is None when nothing is left in it.
-pub(crate) fn cut_title_from_box(
+/// `_cut_title_from_box` (:1379): the blocks of the box `bx` (`block`'s) with `title` cut
+/// from its first paragraph, through a box it opens with (#238, #310), and the ids it
+/// carries; None when it doesn't open with the title. No blocks when nothing is left in it.
+fn cut_title_from_box(
     block: &Block,
+    bx: &BoxBlock,
     title: &str,
-) -> Option<(Option<Block>, Vec<String>)> {
-    let bx = block.boxed.as_deref()?;
+) -> Option<(Vec<Block>, Vec<String>)> {
     let first = bx.blocks.first()?;
     let (mut kids, mut carried): (Vec<Block>, Vec<String>);
-    if first.boxed.is_some() {
-        let (inner, more) = cut_title_from_box(first, title)?;
-        kids = inner.into_iter().collect();
+    if let Some(inner_bx) = first.boxed.as_deref() {
+        let (inner, more) = cut_title_from_box(first, inner_bx, title)?;
+        kids = Vec::new();
+        if !inner.is_empty() {
+            kids.push(with_blocks(first, inner_bx, inner, inner_bx.opened));
+        }
         kids.extend_from_slice(&bx.blocks[1..]);
         carried = more;
     } else if !is_text_block(first) {
@@ -579,22 +933,21 @@ pub(crate) fn cut_title_from_box(
     }
     if kids.is_empty() {
         carried.extend(block.anchors.keys.iter().cloned());
-        return Some((None, carried));
     }
-    Some((Some(with_blocks(block, bx, kids)), carried))
+    Some((kids, carried))
 }
 
 /// `_box_heading` (:5921): the box `block`, which opened with the chapter's title, opened
 /// before kfxgen's heading at `heading`, as Kindle Previewer 4.0.3 draws it round the
 /// book's heading (#646). With `close` it holds the heading alone. Returns where the heading
 /// is now.
-pub(crate) fn box_heading(
+fn box_heading(
     block: &Block,
+    bx: &BoxBlock,
     chunks: &mut Vec<Chunk>,
     heading: usize,
     close: bool,
 ) -> usize {
-    let bx = block.boxed.as_deref().expect("a box block");
     chunks.insert(
         heading,
         Chunk::marker(Marker::Open(Node::Box(Box::new(BoxOpen::of(block, bx))))),
@@ -654,6 +1007,7 @@ pub(crate) fn drop_box_lines(
     path: &[usize],
     row: Option<usize>,
 ) -> (Option<Block>, Vec<String>) {
+    // INFALLIBLE: callers pass a box block: `drop_box_lines` follows a box path from `box_title_lines`.
     let bx = block.boxed.as_deref().expect("a box block");
     let kids = &bx.blocks;
     let j = path[0];
@@ -662,6 +1016,7 @@ pub(crate) fn drop_box_lines(
     match (path.len(), row) {
         (1, None) => carried.extend(kids[j].anchors.keys.iter().cloned()),
         (1, Some(r)) => {
+            // INFALLIBLE: a path with a row ends at a table line (`box_title_lines`).
             let t = kids[j].table.as_deref().expect("a table line");
             let order = tables::source_order(&t.rows);
             let upto = order.iter().position(|&o| o == r).unwrap_or(0);
@@ -681,11 +1036,11 @@ pub(crate) fn drop_box_lines(
         carried.extend(block.anchors.keys.iter().cloned());
         return (None, carried);
     }
-    (Some(with_blocks(block, bx, rest)), carried)
+    (Some(with_blocks(block, bx, rest, bx.opened)), carried)
 }
 
-/// `{**box, "blocks": kids, "text": "\n\n".join(...)}`.
-fn with_blocks(block: &Block, bx: &BoxBlock, kids: Vec<Block>) -> Block {
+/// `{**box, "blocks": kids, "text": "\n\n".join(...)}`, the box's `opened` given.
+fn with_blocks(block: &Block, bx: &BoxBlock, kids: Vec<Block>, opened: bool) -> Block {
     let text = kids
         .iter()
         .map(|k| k.text.as_str())
@@ -695,6 +1050,7 @@ fn with_blocks(block: &Block, bx: &BoxBlock, kids: Vec<Block>) -> Block {
         text,
         boxed: Some(Box::new(BoxBlock {
             blocks: kids,
+            opened,
             ..bx.clone()
         })),
         ..block.clone()
@@ -711,23 +1067,22 @@ pub(crate) fn cut_title_in_box(
     heading_chunk: &mut Option<usize>,
     carried: &mut Vec<String>,
 ) -> bool {
-    let Some((mut kept, keys)) = cut_title_from_box(&iter_blocks[0], title) else {
+    let first = &iter_blocks[0];
+    let Some(first_box) = first.boxed.as_deref() else {
         return false;
     };
-    let first = iter_blocks.remove(0);
+    let Some((kids, keys)) = cut_title_from_box(first, first_box, title) else {
+        return false;
+    };
     carried.extend(keys);
-    let first_box = first.boxed.as_deref().expect("a box");
-    let kept_fewer = kept.as_ref().is_none_or(|k| {
-        let kids = &k.boxed.as_deref().expect("a box").blocks;
-        kids.len() < first_box.blocks.len()
-    });
     // A paragraph running the title in keeps the rest in the box, the heading above.
-    if let Some(h) = *heading_chunk
-        && h + 1 == chunks.len()
-        && first_box.blocks[0].boxed.is_none()
-        && kept_fewer
-    {
-        let at = box_heading(&first, chunks, h, kept.is_none());
+    let head = heading_chunk.filter(|&h| {
+        h + 1 == chunks.len()
+            && first_box.blocks[0].boxed.is_none()
+            && kids.len() < first_box.blocks.len()
+    });
+    if let Some(h) = head {
+        let at = box_heading(first, first_box, chunks, h, kids.is_empty());
         *heading_chunk = Some(at);
         let kid = &first_box.blocks[0];
         keep_space(
@@ -736,10 +1091,9 @@ pub(crate) fn cut_title_in_box(
             None,
             kid.margin_below,
         );
-        if let Some(k) = kept.as_mut().and_then(|k| k.boxed.as_mut()) {
-            k.opened = true;
-        }
     }
-    iter_blocks.splice(0..0, kept);
+    let kept = (!kids.is_empty())
+        .then(|| with_blocks(first, first_box, kids, first_box.opened || head.is_some()));
+    iter_blocks.splice(0..1, kept);
     true
 }

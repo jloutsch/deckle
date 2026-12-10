@@ -38,6 +38,17 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // Windows gives the main thread 1 MiB, which a debug build of the commands overflows.
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || main_on(args))
+        .map_or(ExitCode::FAILURE, |h| {
+            h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))
+        })
+}
+
+fn main_on(args: Vec<std::ffi::OsString>) -> ExitCode {
     let cli = match cli::Cli::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => {
@@ -296,33 +307,67 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
             container_id,
             creator,
             previewer: pv,
+            converter: converter_flag,
         } => {
+            use deckle_core::pipeline::{BookKind, Route};
             let pages = cli::parse_pages(pages.as_deref())?;
             let is_kpf = input
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("kpf"));
-            let (kpf_path, authors, language, _work) = if is_kpf {
+            // What keeps the converted book's work folder until it is read.
+            let (mut _work, mut _prepared) = (None, None);
+            let mut warnings = Vec::new();
+            let (book, kind, authors, language) = if is_kpf {
                 (
                     input.clone(),
+                    BookKind::Kpf,
                     if no_authors { Some(Vec::new()) } else { None },
-                    None,
                     None,
                 )
             } else {
-                let p = previewer::locate(pv.as_deref()).map_err(|e| e.to_string())?;
+                let c = converter(converter_flag)?;
                 let info = inspect(&input).map_err(|e| e.to_string())?;
-                let work = tempfile::tempdir().map_err(|e| e.to_string())?;
-                let normalized = work.path().join("normalized.epub");
-                normalize(&input, &normalized, &NormalizeOptions::default())
-                    .map_err(|e| e.to_string())?;
-                let r = previewer::convert(&p, &normalized, &work.path().join("previewer"))
-                    .map_err(|e| e.to_string())?;
+                let located = located_unless_native(c, info.fixed_layout, pv.as_deref());
+                let found = located.as_ref().is_some_and(|l| {
+                    !matches!(l, Err(previewer::ConvertError::PreviewerMissing { .. }))
+                });
                 let authors = if no_authors || info.creators.is_empty() {
                     Some(Vec::new())
                 } else {
                     Some(deckle_core::pipeline::kfx_authors(&info))
                 };
-                (r.kpf, authors, Some(info.language), Some(work))
+                match deckle_core::pipeline::route(c, info.fixed_layout, found)? {
+                    Route::Previewer => {
+                        let p = located
+                            .unwrap_or_else(|| previewer::locate(pv.as_deref()))
+                            .map_err(|e| e.to_string())?;
+                        let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+                        let normalized = work.path().join("normalized.epub");
+                        normalize(&input, &normalized, &NormalizeOptions::default())
+                            .map_err(|e| e.to_string())?;
+                        let r = previewer::convert(&p, &normalized, &work.path().join("previewer"))
+                            .map_err(|e| e.to_string())?;
+                        _work = Some(work);
+                        (r.kpf, BookKind::Kpf, authors, Some(info.language))
+                    }
+                    // `prepare` runs the built-in converter (and Previewer for a book it
+                    // refuses, under `auto`), normalizing as above.
+                    Route::Native => {
+                        let opts = convert_run_options(c, pv.clone());
+                        let mut prepared =
+                            deckle_core::pipeline::prepare(&input, &opts, &mut |_| {}).map_err(
+                                |mut r| {
+                                    converter_notes(&mut r, &opts);
+                                    r.error.unwrap_or_else(|| "not converted".into())
+                                },
+                            )?;
+                        converter_notes(&mut prepared.report, &opts);
+                        warnings = std::mem::take(&mut prepared.report.warnings);
+                        let book = (prepared.book.clone(), prepared.kind);
+                        _prepared = Some(prepared);
+                        (book.0, book.1, authors, Some(info.language))
+                    }
+                }
             };
             let opts = ConvertOptions {
                 cde_type: cde.into(),
@@ -335,7 +380,16 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 creator,
                 exact_language: false,
             };
-            let out = kpf_to_kfx(&kpf_path, &opts).map_err(|e| e.to_string())?;
+            let out = match kind {
+                BookKind::Kpf => kpf_to_kfx(&book, &opts),
+                BookKind::Kfx => {
+                    let bytes = std::fs::read(&book)
+                        .map_err(|e| format!("cannot read {}: {e}", book.display()))?;
+                    deckle_kfx::convert::kfx_to_kfx(&bytes, &opts)
+                }
+            }
+            .map_err(|e| e.to_string())?;
+            warnings.extend(out.warnings.iter().cloned());
             std::fs::write(&output, &out.bytes)
                 .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
             #[derive(serde::Serialize)]
@@ -349,7 +403,7 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 output: &output,
                 bytes: out.bytes.len(),
                 pages: out.pages,
-                warnings: &out.warnings,
+                warnings: &warnings,
             };
             emit(json, &o, || {
                 format!(
@@ -359,10 +413,10 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                     out.pages
                         .map(|p| format!(", {p} pages"))
                         .unwrap_or_default(),
-                    if out.warnings.is_empty() {
+                    if warnings.is_empty() {
                         String::new()
                     } else {
-                        format!("\nwarnings: {}", out.warnings.join("; "))
+                        format!("\nwarnings: {}", warnings.join("; "))
                     }
                 )
             })?;
@@ -545,6 +599,7 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
             cde,
             pages,
             previewer: pv,
+            converter: converter_flag,
             amazon_match,
             fill_metadata,
             typography,
@@ -649,8 +704,9 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 let opts = deckle_core::reader::BookOptions { whos_who, recaps };
                 return send_to_reader(&epubs, &reader, &opts, json);
             }
-            // Fail before any work (and before touching the target) when Previewer is missing.
-            let located = previewer::locate(pv.as_deref()).map_err(|e| e.to_string())?;
+            // Before any work: an unknown converter. Previewer is looked for per book, once it
+            // is known to be fixed layout or not.
+            let kindle_converter = converter(converter_flag)?;
             // `--kindle`: that Kindle when it's connected; otherwise the books wait for it.
             let chosen = match &kindle {
                 Some(k) => {
@@ -678,6 +734,7 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 }
             };
             let mut opts = RunOptions {
+                kindle_converter,
                 recaps: extras,
                 preset: None,
                 cover: Default::default(),
@@ -694,7 +751,7 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 asin,
                 pages,
                 target,
-                previewer: Some(located.path),
+                previewer: pv,
                 keep_work_dir,
                 xray: xray.unwrap_or(cli::XRayArg::Auto).into(),
                 llm: llm.config(llm_model, llm_endpoint),
@@ -740,7 +797,9 @@ fn dispatch(cli: cli::Cli) -> Result<ExitCode, String> {
                 .iter()
                 .map(|e| {
                     let net = deckle_digest::Http::typed(e.to_str());
-                    run_input(e, &opts, &net)
+                    let mut r = run_input(e, &opts, &net);
+                    converter_notes(&mut r, &opts);
+                    r
                 })
                 .collect();
             let failed = reports.iter().filter(|r| r.error.is_some()).count();
@@ -975,8 +1034,12 @@ fn queue_one(
     } else {
         input.to_path_buf()
     };
-    let prepared = deckle_core::pipeline::prepare(&source, opts, &mut |_| {})
-        .map_err(|r| r.error.unwrap_or_else(|| "not converted".into()))?;
+    let mut prepared =
+        deckle_core::pipeline::prepare(&source, opts, &mut |_| {}).map_err(|mut r| {
+            converter_notes(&mut r, opts);
+            r.error.unwrap_or_else(|| "not converted".into())
+        })?;
+    converter_notes(&mut prepared.report, opts);
     let name = deckle_core::deliver::device_filename(&prepared.report.info);
     outbox
         .add_prepared_owned(&prepared, &name, None, Some(id))
@@ -1044,6 +1107,232 @@ fn add_to_library(source: &Path, mut report: RunReport, target: &Target) -> RunR
         report.warnings.push(deckle_library::auto_add_warning(&e));
     }
     report
+}
+
+/// `deckle convert`'s book up to the built-in converter: normalized as the Previewer path does
+/// it (no cover made, no text changes, nothing looked up).
+fn convert_run_options(
+    c: deckle_core::pipeline::KindleConverter,
+    previewer: Option<PathBuf>,
+) -> RunOptions {
+    RunOptions {
+        kindle_converter: c,
+        recaps: None,
+        preset: None,
+        cover: Default::default(),
+        cde_type: deckle_kfx::convert::CdeType::Pdoc,
+        cde_override: None,
+        amazon_match: false,
+        generated_cover: None,
+        metadata_fill: false,
+        typography: false,
+        popup_notes: false,
+        verified_real_asin: false,
+        asin: None,
+        pages: None,
+        // `prepare` delivers nothing.
+        target: Target::Folder(std::env::temp_dir()),
+        previewer,
+        keep_work_dir: false,
+        xray: deckle_core::pipeline::XRayMode::Off,
+        llm: None,
+        wikipedia: false,
+        word_wise: None,
+        replaces: Vec::new(),
+        originals: None,
+    }
+}
+
+/// The Kindle converter: `flag`, else `DECKLE_KINDLE_CONVERTER` (empty is unset), else the
+/// desktop app's saved setting, else the default. Background work (Inbox, Kitchen Book, Morgue,
+/// a scheduled paper, whose job passes no environment) passes `None`.
+pub(crate) fn converter(
+    flag: Option<cli::ConverterArg>,
+) -> Result<deckle_core::pipeline::KindleConverter, String> {
+    converter_from(flag, std::env::var_os("DECKLE_KINDLE_CONVERTER"), || {
+        app_converter(&deckle_digest::editor::AppAi::path())
+    })
+}
+
+fn converter_from(
+    flag: Option<cli::ConverterArg>,
+    env: Option<std::ffi::OsString>,
+    app: impl FnOnce() -> Option<deckle_core::pipeline::KindleConverter>,
+) -> Result<deckle_core::pipeline::KindleConverter, String> {
+    use clap::ValueEnum;
+    if let Some(f) = flag {
+        return Ok(f.into());
+    }
+    match env.filter(|v| !v.is_empty()) {
+        None => Ok(app().unwrap_or_default()),
+        Some(v) => v
+            .to_str()
+            .and_then(|s| cli::ConverterArg::from_str(s, false).ok())
+            .map(Into::into)
+            .ok_or_else(|| {
+                format!(
+                    "DECKLE_KINDLE_CONVERTER is {:?}; use previewer, native or auto",
+                    v.to_string_lossy()
+                )
+            }),
+    }
+}
+
+/// The desktop app's saved `kindle_converter` in its `settings.json` (read as `AppAi::read`
+/// reads the AI keys). A file without the key is from a release before the setting, when
+/// Kindle Previewer made the books: `previewer`, as the app reads it. A missing or unreadable
+/// file or an unknown word is `None`: this source is never an error.
+fn app_converter(path: &Path) -> Option<deckle_core::pipeline::KindleConverter> {
+    use clap::ValueEnum;
+    #[derive(serde::Deserialize)]
+    struct Keys {
+        #[serde(default)]
+        kindle_converter: Option<serde_json::Value>,
+    }
+    let keys: Keys = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let Some(word) = keys.kindle_converter else {
+        return Some(deckle_core::pipeline::KindleConverter::Previewer);
+    };
+    cli::ConverterArg::from_str(word.as_str()?, false)
+        .ok()
+        .map(Into::into)
+}
+
+/// Whether this household has, or sends to, a Kindle: the paper is bound to one, a Kindle has
+/// its own entry in `[sync.devices]` (a name or a setting), the desktop app has seen one
+/// (`devices.json`, which holds Kindles only), or one is plugged in now.
+fn kindle_known(cfg: &deckle_digest::Config) -> bool {
+    kindle_known_from(cfg, &deckle_core::devices::default_registry_file(), || {
+        detect_kindle().is_some()
+    })
+}
+
+fn kindle_known_from(
+    cfg: &deckle_digest::Config,
+    registry: &Path,
+    plugged_in: impl FnOnce() -> bool,
+) -> bool {
+    !cfg.kindle.trim().is_empty()
+        || cfg.sync.devices.keys().any(|id| is_kindle_id(id))
+        || deckle_core::devices::DeviceRegistry::load(registry)
+            .is_ok_and(|r| !r.profiles.is_empty())
+        || plugged_in()
+}
+
+/// Whether a `[sync.devices]` key is a Kindle's: every key but an e-reader's, which are
+/// `kobo/<serial>`, `pocketbook/<volume>` (`Reader::id`) and `remarkable/usb|ssh`. A Kindle's is
+/// its serial, `<product>/mtp` or `<model>/<volume>[#serial]` (`sync::device_id`).
+fn is_kindle_id(id: &str) -> bool {
+    !["kobo/", "pocketbook/", "remarkable/"]
+        .iter()
+        .any(|reader| id.starts_with(reader))
+}
+
+/// Why `digest run` or the Inbox makes no Kindle copy of a reflowable book.
+struct Held {
+    /// Previewer's own error.
+    why: String,
+    /// Previewer isn't installed (else it is there but won't start).
+    missing: bool,
+}
+
+/// When a reflowable book gets no Kindle copy: under `previewer`, a Previewer that is there but
+/// won't start (`auto` makes it with the built-in converter then); under `previewer` or `auto`
+/// (the default), none installed in a household with no Kindle known, as before the built-in
+/// converter (the caller makes the copy anyway when nothing else takes the book). `native`
+/// always makes it, and never looks for Previewer.
+fn kindle_copy_held(
+    c: deckle_core::pipeline::KindleConverter,
+    pv: Option<&Path>,
+    kindle_known: impl FnOnce() -> bool,
+) -> Result<Option<Held>, String> {
+    kindle_copy(c, pv, kindle_known).map(|(held, _)| held)
+}
+
+/// [`kindle_copy_held`], and whether the built-in converter makes a reflowable book's Kindle
+/// copy ([`deckle_core::pipeline::route`]'s answer), from one look for Previewer.
+fn kindle_copy(
+    c: deckle_core::pipeline::KindleConverter,
+    pv: Option<&Path>,
+    kindle_known: impl FnOnce() -> bool,
+) -> Result<(Option<Held>, bool), String> {
+    use deckle_core::pipeline::{KindleConverter, Route};
+    if c == KindleConverter::Native {
+        return Ok((None, true));
+    }
+    let located = previewer::locate(pv);
+    let missing = matches!(
+        located,
+        Err(previewer::ConvertError::PreviewerMissing { .. })
+    );
+    let route = deckle_core::pipeline::route(c, false, !missing)?;
+    let held = match (route, located) {
+        (Route::Previewer, Err(e)) => Some(Held {
+            why: e.to_string(),
+            missing: false,
+        }),
+        (Route::Native, Err(e)) if missing && c != KindleConverter::Native && !kindle_known() => {
+            Some(Held {
+                why: e.to_string(),
+                missing: true,
+            })
+        }
+        _ => None,
+    };
+    Ok((held, route == Route::Native))
+}
+
+/// Previewer for `deckle convert`, looked for unless `native` makes the book without it (a
+/// reflowable book): `None` then, and Previewer is not started.
+fn located_unless_native(
+    c: deckle_core::pipeline::KindleConverter,
+    fixed_layout: bool,
+    pv: Option<&Path>,
+) -> Option<Result<previewer::Previewer, previewer::ConvertError>> {
+    (c != deckle_core::pipeline::KindleConverter::Native || fixed_layout)
+        .then(|| previewer::locate(pv))
+}
+
+/// What the command line adds to a book's report when Kindle Previewer isn't installed and the
+/// book reached the convert stage (so the built-in converter took it): once per process, that
+/// the built-in converter stood in for Previewer under `previewer`, unless the book's own warning
+/// ([`deckle_core::pipeline::MADE_BY_BUILT_IN`]) says so already; and, under a book it refused,
+/// that Previewer can convert it (not under `native`, which never uses Previewer).
+pub(crate) fn converter_notes(r: &mut RunReport, opts: &RunOptions) {
+    use deckle_core::pipeline::KindleConverter;
+    if opts.kindle_converter == KindleConverter::Native
+        || !r.stage_ms.contains_key("convert")
+        || !matches!(
+            previewer::locate(opts.previewer.as_deref()),
+            Err(previewer::ConvertError::PreviewerMissing { .. })
+        )
+    {
+        return;
+    }
+    if opts.kindle_converter == KindleConverter::Previewer
+        && !r
+            .warnings
+            .iter()
+            .any(|w| w == deckle_core::pipeline::MADE_BY_BUILT_IN)
+    {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            eprintln!("Kindle Previewer is not installed; using the built-in converter.")
+        });
+    }
+    // Only for what the built-in converter can't do yet: not an empty book, a limit, a timeout
+    // or a write error.
+    if let Some(e) = &mut r.error
+        && deckle_core::pipeline::previewer_could_convert(e)
+    {
+        e.push_str(". Kindle Previewer can convert this book if you install it.");
+    }
+}
+
+/// A `prepare` error that means the book waits for Kindle Previewer (not installed, or won't
+/// start, for a book that needs it): the reason, without its stage.
+pub(crate) fn waits_for_previewer(error: &str) -> Option<&str> {
+    error.strip_prefix("previewer: ")
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -2009,9 +2298,11 @@ fn kindle(json: bool, to: &str, action: cli::KindleCommand) -> Result<ExitCode, 
             yes,
             include_reading,
             previewer: pv,
+            converter: converter_flag,
         } => {
             drop(conn);
-            kindle_upgrade(json, &target, &files, dry_run, yes, include_reading, pv)
+            let c = converter(converter_flag)?;
+            kindle_upgrade(json, &target, &files, dry_run, yes, include_reading, pv, c)
         }
         cli::KindleCommand::PutBack { file } => {
             let config = deckle_library::config::default_path();
@@ -2129,6 +2420,7 @@ fn old_copy_note(error: &str) -> &'static str {
 
 /// `kindle upgrade`: books with an original on this computer, rebuilt and put in place of the
 /// Kindle's copy, which is kept (Books and Kindle design §6).
+#[allow(clippy::too_many_arguments)]
 fn kindle_upgrade(
     json: bool,
     target: &Target,
@@ -2137,6 +2429,7 @@ fn kindle_upgrade(
     yes: bool,
     include_reading: bool,
     pv: Option<PathBuf>,
+    kindle_converter: deckle_core::pipeline::KindleConverter,
 ) -> Result<ExitCode, String> {
     use deckle_core::deliver::Conn;
     use deckle_library::upgrade::{Class, Sorted};
@@ -2279,7 +2572,6 @@ fn kindle_upgrade(
             _ => {}
         }
     }
-    let located = previewer::locate(pv.as_deref()).map_err(|e| e.to_string())?;
     let mut reports = Vec::new();
     for s in &plan {
         let file = &s.shelved.book.file;
@@ -2304,6 +2596,7 @@ fn kindle_upgrade(
         let at = deckle_core::devices::now_iso();
         let kept = deckle_library::upgrade::originals_dir(&config, &device.key, file, &at);
         let opts = RunOptions {
+            kindle_converter,
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -2319,7 +2612,7 @@ fn kindle_upgrade(
             asin: None,
             pages: Some(None),
             target: target.clone(),
-            previewer: Some(located.path.clone()),
+            previewer: pv.clone(),
             keep_work_dir: false,
             xray: deckle_core::pipeline::XRayMode::Auto,
             llm: None,
@@ -2329,6 +2622,7 @@ fn kindle_upgrade(
             originals: Some(kept.clone()),
         };
         let mut r = run(&source, &opts);
+        converter_notes(&mut r, &opts);
         if let Err(e) = deckle_library::auto_add(&config, &source, &r, target) {
             r.warnings.push(deckle_library::auto_add_warning(&e));
         }
@@ -2398,6 +2692,7 @@ fn reprocess(
     dry_run: bool,
     yes: bool,
     pv: Option<PathBuf>,
+    kindle_converter: deckle_core::pipeline::KindleConverter,
 ) -> Result<ExitCode, String> {
     use deckle_core::deliver::Conn;
     let target = resolve_target(to)?;
@@ -2467,7 +2762,6 @@ fn reprocess(
             return Ok(ExitCode::SUCCESS);
         }
     }
-    let located = previewer::locate(pv.as_deref()).map_err(|e| e.to_string())?;
     let mut reports = Vec::new();
     for u in &plan {
         let cde = match u.cde.as_deref() {
@@ -2476,6 +2770,7 @@ fn reprocess(
             _ => None,
         };
         let opts = RunOptions {
+            kindle_converter,
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -2490,7 +2785,7 @@ fn reprocess(
             asin: None,
             pages: Some(None),
             target: target.clone(),
-            previewer: Some(located.path.clone()),
+            previewer: pv.clone(),
             keep_work_dir: false,
             xray: deckle_core::pipeline::XRayMode::Auto,
             llm: None,
@@ -2501,6 +2796,7 @@ fn reprocess(
             originals: None,
         };
         let mut r = run(&u.source, &opts);
+        converter_notes(&mut r, &opts);
         if r.error.is_none()
             && let Err(e) = deckle_library::record_run(lib, &u.source, &r, &target)
         {
@@ -2648,7 +2944,16 @@ fn library(json: bool, action: cli::LibraryCommand) -> Result<ExitCode, String> 
             dry_run,
             yes,
             previewer: pv,
-        } => reprocess(json, &lib, &to, dry_run, yes, pv),
+            converter: converter_flag,
+        } => reprocess(
+            json,
+            &lib,
+            &to,
+            dry_run,
+            yes,
+            pv,
+            converter(converter_flag)?,
+        ),
         cli::LibraryCommand::Scan => {
             let r = lib.scan();
             for p in &r.adopted {
@@ -3212,7 +3517,7 @@ fn digest(
             let date = parse_date(date.as_deref())?;
             std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
             let now = deckle_digest::chrono::Utc::now();
-            scan_inbox(&cfg, false);
+            scan_inbox(&cfg, false, converter(None));
             let net = household_net(&path, &cfg);
             let built = deckle_digest::build_gathered(
                 &cfg,
@@ -3273,6 +3578,7 @@ fn digest(
             to,
             date,
             previewer: pv,
+            converter: converter_flag,
             keep_work_dir,
             force,
         } => {
@@ -3294,15 +3600,21 @@ fn digest(
                 })?;
                 return Ok(ExitCode::SUCCESS);
             }
+            let kindle_converter = converter(converter_flag)?;
             // Two papers due at the same minute convert one after the other (many papers §5).
             let _lock = run_lock()?;
             let mut no_kindle = None;
-            // Export folders need no Previewer (other readers design §6), nor does email, which
-            // sends the EPUB: without one, the paper still goes to them, and nothing is
+            // The paper is reflowable. Under `auto` (the default) or `previewer` with no
+            // Previewer, a household with no Kindle known gets what it got before the built-in
+            // converter.
+            let (held, built_in) =
+                kindle_copy(kindle_converter, pv.as_deref(), || kindle_known(&cfg))?;
+            // Export folders need no Kindle copy (other readers design §6), nor does email,
+            // which sends the EPUB: without one, the paper still goes to them, and nothing is
             // converted or queued for a Kindle.
-            let located = match previewer::locate(pv.as_deref()) {
-                Ok(l) => Some(l),
-                Err(e)
+            let kindle = match held {
+                None => true,
+                Some(Held { why: e, .. })
                     if to == "device"
                         && (!cfg.export.is_empty()
                             || reader_seen()
@@ -3319,9 +3631,12 @@ fn digest(
                     {
                         cfg.reading.long_read_words = usize::MAX;
                     }
-                    None
+                    false
                 }
-                Err(e) => return Err(e.to_string()),
+                // Nothing else takes the paper: the built-in converter makes the Kindle copy,
+                // where a missing Previewer was an error.
+                Some(Held { missing: true, .. }) => true,
+                Some(Held { why, .. }) => return Err(why),
             };
             // A folder target must exist (and is created) before any work; `device` may be
             // absent: the edition then waits in the outbox.
@@ -3330,7 +3645,7 @@ fn digest(
             let converted = work.join("kfx");
             std::fs::create_dir_all(&converted).map_err(|e| e.to_string())?;
             let now = deckle_digest::chrono::Utc::now();
-            scan_inbox(&cfg, false);
+            scan_inbox(&cfg, false, Ok(kindle_converter));
             let net = household_net(&path, &cfg);
             let first = deckle_digest::build_gathered(
                 &cfg,
@@ -3343,14 +3658,10 @@ fn digest(
             save_jars_noted(&net);
             let (mut built, mut gathered) = first?;
             record_naming(&cfg, &gathered);
-            let opts = paper_options(
-                located.as_ref().map(|l| l.path.clone()),
-                keep_work_dir,
-                &converted,
-            );
-            let (mut long_reads, failed) = match located {
-                Some(_) => prepare_long_reads(&built, &opts),
-                None => Default::default(),
+            let opts = paper_options(kindle_converter, pv, keep_work_dir, &converted);
+            let (mut long_reads, failed) = match kindle {
+                true => prepare_long_reads(&built, &opts),
+                false => Default::default(),
             };
             let mut notes: Vec<String> = Vec::new();
             if !failed.is_empty() {
@@ -3406,7 +3717,7 @@ fn digest(
             let kobo_queue = epub_queue();
             let epub_queued = folder.is_none()
                 && bound.is_none()
-                && epub_wanted(located.is_some())
+                && epub_wanted(kindle)
                 && match queue_epubs(&kobo_queue, &built, date) {
                     Ok(()) => true,
                     Err(e) => {
@@ -3448,8 +3759,16 @@ fn digest(
             let email = EmailRun {
                 email: email.unwrap_or_default(),
             };
-            // Converted only when it goes by USB, to a Kindle there is a Previewer for.
-            let report = (to_usb && located.is_some()).then(|| run(&built.epub, &opts));
+            // Converted only when it goes by USB, and a Kindle copy can be made.
+            let report = match to_usb && kindle {
+                true => {
+                    let epub = kindle_paper(&built, &gathered, &cfg, &work, built_in)?;
+                    let mut r = run(&epub, &opts);
+                    converter_notes(&mut r, &opts);
+                    Some(r)
+                }
+                false => None,
+            };
             let kfx = report.as_ref().and_then(|r| {
                 r.error
                     .is_none()
@@ -3483,7 +3802,7 @@ fn digest(
             // With no Kindle copy, nowhere took the paper when this stays true (#34): the run
             // fails, so the daemon tries again rather than count it printed.
             let mut nowhere = false;
-            if located.is_none() {
+            if !kindle {
                 // Nothing for a Kindle: the export folders, the e-reader or reMarkable outbox or
                 // the email were the delivery.
                 // The EPUB outbox fills with no Previewer whether or not an e-reader was ever
@@ -3635,9 +3954,9 @@ fn digest(
                 let mut text = format!("{head}\n{}", section_lines(&built));
                 let exported = deckle_digest::export::lines(&exports);
                 let sunday = deckle_digest::puzzle::book::sunday::lines(&sunday_books);
-                let usb = match located {
-                    Some(_) => outcome.describe(&queue),
-                    None => String::new(),
+                let usb = match kindle {
+                    true => outcome.describe(&queue),
+                    false => String::new(),
                 };
                 let reader_lines = match (&reader, &device) {
                     (Some(o), Some(d)) => {
@@ -4009,19 +4328,21 @@ fn digest(
                 wireless.tick(&cfg, &path);
                 calibre_writer.tick();
                 shelves_publisher.tick();
-                scan_inbox(&cfg, true);
+                scan_inbox(&cfg, true, converter(None));
                 say_once(
                     "cookbook",
                     &mut build_error,
-                    cookbook_delivery::rebuild_if_dirty(&cookbook, None).map(|built| {
-                        if let Some(b) = built {
-                            eprintln!(
-                                "cookbook: rebuilt with {} {}, sent when each Kindle connects",
-                                b.recipes,
-                                if b.recipes == 1 { "recipe" } else { "recipes" }
-                            );
-                        }
-                    }),
+                    cookbook_delivery::rebuild_if_dirty(&cookbook, None, converter(None)).map(
+                        |built| {
+                            if let Some(b) = built {
+                                eprintln!(
+                                    "cookbook: rebuilt with {} {}, sent when each Kindle connects",
+                                    b.recipes,
+                                    if b.recipes == 1 { "recipe" } else { "recipes" }
+                                );
+                            }
+                        },
+                    ),
                 );
                 let kindle = detect_kindle();
                 let id = kindle.as_ref().map(deckle_core::sync::device_id);
@@ -4815,10 +5136,16 @@ fn queue_kindle_pdf(
         .map(|e| format!("the Kindle's PDF of the paper wasn't queued: {e}"))
 }
 
-/// The paper's build: into `converted`, always PDOC, because the cover is the front page and
-/// must always show (design §5).
-fn paper_options(previewer: Option<PathBuf>, keep_work_dir: bool, converted: &Path) -> RunOptions {
+/// The paper's build by `kindle_converter`: into `converted`, always PDOC, because the cover is
+/// the front page and must always show (design §5).
+fn paper_options(
+    kindle_converter: deckle_core::pipeline::KindleConverter,
+    previewer: Option<PathBuf>,
+    keep_work_dir: bool,
+    converted: &Path,
+) -> RunOptions {
     RunOptions {
+        kindle_converter,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -4842,6 +5169,33 @@ fn paper_options(previewer: Option<PathBuf>, keep_work_dir: bool, converted: &Pa
         replaces: Vec::new(),
         originals: None,
     }
+}
+
+/// The EPUB the paper's Kindle copy is made from: the paper as built, for Kindle Previewer; for
+/// the built-in converter, the same paper in the form it converts
+/// ([`deckle_digest::Gathered::for_built_in_converter`]), written under the same name in
+/// `work/built-in/`. The exports, the e-readers, email and the Morgue get the paper as built.
+fn kindle_paper(
+    built: &deckle_digest::BuildReport,
+    gathered: &deckle_digest::Gathered,
+    cfg: &deckle_digest::Config,
+    work: &Path,
+    built_in: bool,
+) -> Result<PathBuf, String> {
+    if !built_in {
+        return Ok(built.epub.clone());
+    }
+    let name = built
+        .epub
+        .file_name()
+        .ok_or_else(|| format!("{}: not a file", built.epub.display()))?;
+    let path = work.join("built-in").join(name);
+    deckle_digest::write_edition_as(
+        &gathered.for_built_in_converter(),
+        &path,
+        cfg.kindle_photos(),
+    )?;
+    Ok(path)
 }
 
 /// A long read to queue: its name in the outbox, the book up to the KPF, its fallback build.
@@ -4871,7 +5225,14 @@ fn prepare_long_reads(
     let mut failed = Vec::new();
     for (id, epub) in book_ids.zip(&built.long_reads) {
         let prepared = deckle_core::pipeline::prepare(epub, &opts, &mut |_| {})
-            .map_err(|r| r.error.unwrap_or_else(|| "not converted".into()))
+            .map(|mut p| {
+                converter_notes(&mut p.report, &opts);
+                p
+            })
+            .map_err(|mut r| {
+                converter_notes(&mut r, &opts);
+                r.error.unwrap_or_else(|| "not converted".into())
+            })
             .and_then(|p| deckle_core::pipeline::fallback_kfx(&p).map(|f| (p, f)));
         match prepared {
             Ok((p, fallback)) => {
@@ -5255,10 +5616,10 @@ fn epub_queue() -> deckle_core::queue::Queue {
     deckle_core::queue::Queue::new(deckle_core::queue::Queue::epub_dir())
 }
 
-/// Whether the paper is also queued as an EPUB: a Kobo or a PocketBook has been seen, or there
-/// is no Previewer to make the Kindle's copy.
-fn epub_wanted(previewer_found: bool) -> bool {
-    !previewer_found || reader_seen()
+/// Whether the paper is also queued as an EPUB: a Kobo or a PocketBook has been seen, or no
+/// Kindle copy can be made.
+fn epub_wanted(kindle: bool) -> bool {
+    !kindle || reader_seen()
 }
 
 /// A Kobo or a PocketBook has been plugged in here before, or is now.
@@ -6355,12 +6716,13 @@ fn morgue_send(
     let kfx = if kept.is_file() {
         kept
     } else {
-        let located = previewer::locate(None).map_err(|e| e.to_string())?;
         let converted = deckle_core::wordwise::default_cache_dir()
             .join("digest")
             .join("kfx");
         std::fs::create_dir_all(&converted).map_err(|e| e.to_string())?;
-        let report = run(&epub, &paper_options(Some(located.path), false, &converted));
+        let opts = paper_options(converter(None)?, None, false, &converted);
+        let mut report = run(&epub, &opts);
+        converter_notes(&mut report, &opts);
         if let Some(e) = &report.error {
             return Err(format!("converting {}: {e}", epub.display()));
         }
@@ -6741,7 +7103,12 @@ fn reading_queue(cfg: &deckle_digest::Config) -> deckle_digest::reading::Reading
 /// Queues what was dropped in the Inbox folder: articles for the paper, books for the
 /// outbox (design §10). Says so when it found anything. Recipes for the cookbook are added
 /// only with `recipes` (the watcher): fetching a backlog of them must not hold up a build.
-fn scan_inbox(cfg: &deckle_digest::Config, recipes: bool) {
+/// `kindle_converter`: the run's `converter()` (`digest run`'s flag reaches the Inbox this way).
+fn scan_inbox(
+    cfg: &deckle_digest::Config,
+    recipes: bool,
+    kindle_converter: Result<deckle_core::pipeline::KindleConverter, String>,
+) {
     let dir = match deckle_digest::inbox::saved_path("[reading] inbox", &cfg.reading.inbox) {
         Ok(d) => d,
         Err(e) => {
@@ -6755,17 +7122,31 @@ fn scan_inbox(cfg: &deckle_digest::Config, recipes: bool) {
         .named()
         .map(|(id, name)| (name.to_owned(), id.to_owned()))
         .collect();
+    let readers = reader_seen().then(epub_queue);
+    // An e-reader takes the book, and with no Previewer and no Kindle known (default setting)
+    // there is no Kindle copy, as before the built-in converter: the e-reader's copy is done.
+    let held = match (&readers, &kindle_converter) {
+        (Some(_), Ok(c)) => kindle_copy_held(*c, None, || kindle_known(cfg))
+            .ok()
+            .flatten(),
+        _ => None,
+    };
+    let mut pipeline = inbox::pipeline(kindle_converter);
+    let kindle =
+        move |book: &Path, outbox: &deckle_core::queue::Queue, owner: Option<&str>| match &held {
+            Some(h) => Err(deckle_digest::inbox::Skip::Retry(format!(
+                "can't convert books yet: {}",
+                h.why
+            ))),
+            None => pipeline(book, outbox, owner),
+        };
     let r = inbox::scan(
         &dir,
         &reading_queue(cfg),
         &outbox,
         std::time::SystemTime::now(),
         &kindles,
-        &mut inbox::with_readers(
-            reader_seen().then(epub_queue),
-            kindle_seen(),
-            inbox::pipeline(),
-        ),
+        &mut inbox::with_readers(readers, kindle_seen(), kindle),
     );
     // Said once per run: the watcher scans every few seconds.
     static WARNED: std::sync::Once = std::sync::Once::new();
@@ -6940,6 +7321,330 @@ mod tests {
     use deckle_core::pipeline::XRayMode;
     use deckle_digest::reading::Outcome;
 
+    /// Flag, then `DECKLE_KINDLE_CONVERTER` (an empty value is unset), then the app's saved
+    /// setting, then the default; the words are the setting's own, lowercase only.
+    #[test]
+    fn the_converter_comes_from_the_flag_the_environment_then_the_app() {
+        use cli::ConverterArg;
+        use deckle_core::pipeline::KindleConverter;
+        let env = |v: &str| Some(std::ffi::OsString::from(v));
+        let none = || None;
+        let app_auto = || Some(KindleConverter::Auto);
+        assert_eq!(
+            converter_from(Some(ConverterArg::Native), env("auto"), app_auto),
+            Ok(KindleConverter::Native)
+        );
+        assert_eq!(
+            converter_from(None, env("native"), app_auto),
+            Ok(KindleConverter::Native)
+        );
+        assert_eq!(
+            converter_from(None, env("auto"), none),
+            Ok(KindleConverter::Auto)
+        );
+        assert_eq!(
+            converter_from(None, env("previewer"), app_auto),
+            Ok(KindleConverter::Previewer)
+        );
+        assert_eq!(
+            converter_from(None, env(""), app_auto),
+            Ok(KindleConverter::Auto)
+        );
+        assert_eq!(
+            converter_from(None, None, app_auto),
+            Ok(KindleConverter::Auto)
+        );
+        assert_eq!(
+            converter_from(None, env(""), none),
+            Ok(KindleConverter::Auto)
+        );
+        assert_eq!(converter_from(None, None, none), Ok(KindleConverter::Auto));
+        for bad in ["bogus", "Native", " auto"] {
+            let e = converter_from(None, env(bad), app_auto).unwrap_err();
+            assert!(e.contains("previewer, native or auto"), "{e}");
+        }
+        // Each word is the one the app's settings write.
+        for c in [
+            KindleConverter::Previewer,
+            KindleConverter::Native,
+            KindleConverter::Auto,
+        ] {
+            let word = serde_json::to_value(c).unwrap();
+            assert_eq!(
+                converter_from(None, env(word.as_str().unwrap()), none),
+                Ok(c)
+            );
+        }
+    }
+
+    /// The app's `settings.json` (a scratch one): its `kindle_converter`, `previewer` for a
+    /// file from before the setting, and `None` (the default) for anything else, never an error.
+    #[test]
+    fn the_apps_saved_converter_is_read_and_anything_else_is_none() {
+        use deckle_core::pipeline::KindleConverter;
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("settings.json");
+        let read = |json: &str| {
+            std::fs::write(&file, json).unwrap();
+            app_converter(&file)
+        };
+        assert_eq!(
+            read(r#"{"llm_provider":"ollama","kindle_converter":"native"}"#),
+            Some(KindleConverter::Native)
+        );
+        assert_eq!(
+            read(r#"{"kindle_converter":"auto"}"#),
+            Some(KindleConverter::Auto)
+        );
+        assert_eq!(
+            read(r#"{"kindle_converter":"previewer"}"#),
+            Some(KindleConverter::Previewer)
+        );
+        // A file from before the setting (no release saved it): Previewer made that owner's
+        // books, as the app reads it too.
+        for old in ["{}", r#"{"llm_provider":"ollama"}"#] {
+            assert_eq!(read(old), Some(KindleConverter::Previewer), "{old}");
+        }
+        for other in [
+            r#"{"kindle_converter":"bogus"}"#,
+            r#"{"kindle_converter":"Native"}"#,
+            r#"{"kindle_converter":3}"#,
+            "not json",
+        ] {
+            assert_eq!(read(other), None, "{other}");
+        }
+        assert_eq!(app_converter(&tmp.path().join("missing.json")), None);
+    }
+
+    /// Each signal that this household has or sends to a Kindle, alone.
+    #[test]
+    fn a_kindle_is_known_from_the_paper_the_sync_devices_the_app_or_a_plug_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let no_registry = tmp.path().join("devices.json");
+        let empty = deckle_digest::Config::default();
+        assert!(!kindle_known_from(&empty, &no_registry, || false));
+        assert!(kindle_known_from(&empty, &no_registry, || true));
+        let bound = deckle_digest::Config {
+            kindle: "Mom's Kindle".into(),
+            ..Default::default()
+        };
+        assert!(kindle_known_from(&bound, &no_registry, || false));
+        let mut named = deckle_digest::Config::default();
+        named.sync.devices.insert(
+            "G000AAAA".into(),
+            deckle_digest::config::DeviceSync {
+                name: Some("Mom's Kindle".into()),
+                ..Default::default()
+            },
+        );
+        assert!(kindle_known_from(&named, &no_registry, || false));
+        // An e-reader's entry is not a Kindle's: `kobo/<serial>`, `pocketbook/<volume>`,
+        // `remarkable/usb|ssh` (`Reader::id`, `Remarkable::id`).
+        let mut readers = deckle_digest::Config::default();
+        for id in [
+            "kobo/N4181",
+            "pocketbook/PB632",
+            "remarkable/usb",
+            "remarkable/ssh",
+        ] {
+            readers.sync.devices.insert(
+                id.into(),
+                deckle_digest::config::DeviceSync {
+                    prune: Some(false),
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(!kindle_known_from(&readers, &no_registry, || false));
+        // A Kindle's, in each form `sync::device_id` gives, with only a setting.
+        for id in ["G0001", "Kindle/mtp", "Kindle Paperwhite/Kindle#G0002"] {
+            let mut one = readers.clone();
+            one.sync.devices.insert(
+                id.into(),
+                deckle_digest::config::DeviceSync {
+                    cookbook: Some(false),
+                    ..Default::default()
+                },
+            );
+            assert!(kindle_known_from(&one, &no_registry, || false), "{id}");
+        }
+        let registry = tmp.path().join("seen.json");
+        deckle_core::devices::DeviceRegistry {
+            profiles: vec![deckle_core::devices::DeviceProfile::new(
+                "G000AAAA", "Kindle",
+            )],
+        }
+        .save(&registry)
+        .unwrap();
+        assert!(kindle_known_from(&empty, &registry, || false));
+    }
+
+    /// An executable script at `dir/name` that leaves `dir/<name>.ran` when started: a
+    /// Previewer that says whether anyone started it.
+    #[cfg(unix)]
+    fn recording_previewer(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        let ran = dir.join(format!("{name}.ran"));
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ntouch '{}'\necho 'Kindle Previewer 3.88.0'\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (script, ran)
+    }
+
+    /// `previewer` and `auto` (the default) hold the copy back when no Previewer is installed
+    /// and no Kindle is known; `previewer` also for a Previewer that won't start. `native`
+    /// always makes it, without starting Previewer.
+    #[test]
+    fn who_gets_no_kindle_copy() {
+        use deckle_core::pipeline::KindleConverter::{Auto, Native, Previewer};
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("no-previewer");
+        let wont_start = tmp.path().join("not-a-previewer");
+        std::fs::write(&wont_start, b"not a program").unwrap();
+        let held = |c, pv: &Path, known: bool| kindle_copy_held(c, Some(pv), || known).unwrap();
+
+        // No Previewer, nothing known: held, as before the built-in converter.
+        let h = held(Previewer, &missing, false).expect("held");
+        assert!(h.missing);
+        assert!(
+            h.why.contains("Kindle Previewer is not installed"),
+            "{}",
+            h.why
+        );
+        // The default (`auto`) holds it in the same case.
+        let h = held(Auto, &missing, false).expect("held");
+        assert!(h.missing);
+        // A Kindle known: the built-in converter makes it.
+        assert!(held(Previewer, &missing, true).is_none());
+        assert!(held(Auto, &missing, true).is_none());
+        // An explicit choice of the built-in converter: made, Kindle or not.
+        assert!(held(Native, &missing, false).is_none());
+        // A Previewer that won't start: held under `previewer`, Kindle or not; not otherwise.
+        let h = held(Previewer, &wont_start, true).expect("held");
+        assert!(!h.missing);
+        assert!(h.why.contains("could not be started"), "{}", h.why);
+        assert!(held(Native, &wont_start, false).is_none());
+        assert!(held(Auto, &wont_start, false).is_none());
+        // Who makes the copy: the built-in converter, except under `previewer` with a
+        // Previewer that is there (here, one that won't start, which holds it).
+        let built_in = |c, pv: &Path| kindle_copy(c, Some(pv), || true).unwrap().1;
+        assert!(built_in(Previewer, &missing));
+        assert!(!built_in(Previewer, &wont_start));
+        for c in [Native, Auto] {
+            assert!(built_in(c, &missing) && built_in(c, &wont_start), "{c:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn native_never_starts_previewer_for_a_reflowable_book() {
+        use deckle_core::pipeline::KindleConverter::{Native, Previewer};
+        let tmp = tempfile::tempdir().unwrap();
+        let (pv, ran) = recording_previewer(tmp.path(), "pv");
+        assert!(
+            kindle_copy_held(Native, Some(&pv), || false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(located_unless_native(Native, false, Some(&pv)).is_none());
+        assert!(!ran.exists(), "Previewer was started under native");
+        // A fixed-layout book needs it under `native` too; the default looks for it.
+        assert!(located_unless_native(Native, true, Some(&pv)).is_some());
+        assert!(ran.exists());
+        let (pv, ran) = recording_previewer(tmp.path(), "pv2");
+        assert!(
+            kindle_copy_held(Previewer, Some(&pv), || false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(ran.exists());
+    }
+
+    /// The phase 4 review's C-1: the built-in converter refused the paper's weather page. It
+    /// gets the paper in the form it converts; Previewer gets the paper as built, untouched.
+    #[test]
+    fn the_built_in_converter_gets_a_paper_it_can_convert() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = deckle_digest::Config::parse(deckle_digest::config::STARTER).unwrap();
+        cfg.sections = vec![deckle_digest::SectionKind::Weather];
+        cfg.reading.queue_path = Some(tmp.path().join("reading.jsonl"));
+        cfg.almanac_path = Some(tmp.path().join("almanac.json"));
+        cfg.puzzle_path = Some(tmp.path().join("puzzles.json"));
+        cfg.shelf_path = Some(tmp.path().join("shelf.json"));
+        let forecast = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../deckle-digest/tests/fixtures/weather.json");
+        let net = |url: &str| -> Result<Vec<u8>, String> {
+            match url.starts_with("https://api.open-meteo.com/") {
+                true => std::fs::read(&forecast).map_err(|e| e.to_string()),
+                false => Err(format!("offline: {url}")),
+            }
+        };
+        let work = tmp.path().join("work");
+        let (built, gathered) = deckle_digest::build_gathered(
+            &cfg,
+            deckle_digest::chrono::NaiveDate::from_ymd_opt(2026, 10, 20).unwrap(),
+            "2026-10-20T22:00:00Z".parse().unwrap(),
+            &work,
+            &net,
+            &Default::default(),
+        )
+        .unwrap();
+        let as_built = std::fs::read(&built.epub).unwrap();
+        assert_eq!(
+            kindle_paper(&built, &gathered, &cfg, &work, false).unwrap(),
+            built.epub
+        );
+        let epub = kindle_paper(&built, &gathered, &cfg, &work, true).unwrap();
+        assert_eq!(std::fs::read(&built.epub).unwrap(), as_built);
+        assert_eq!(epub.file_name(), built.epub.file_name());
+        let out = tmp.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let opts = paper_options(
+            deckle_core::pipeline::KindleConverter::Native,
+            Some(tmp.path().join("no-previewer")),
+            false,
+            &out,
+        );
+        let r = run(&epub, &opts);
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(r.delivered.is_some());
+    }
+
+    /// The install sentence goes only on what the built-in converter can't do yet.
+    #[test]
+    fn previewer_is_suggested_only_for_content_the_built_in_converter_cant_do() {
+        let tmp = tempfile::tempdir().unwrap();
+        let opts = paper_options(
+            Default::default(),
+            Some(tmp.path().join("no-previewer")),
+            false,
+            tmp.path(),
+        );
+        let refused = |error: &str| {
+            let mut r = RunReport {
+                error: Some(error.into()),
+                ..Default::default()
+            };
+            r.stage_ms.insert("convert", 1);
+            converter_notes(&mut r, &opts);
+            r.error.unwrap()
+        };
+        assert!(
+            refused("convert: OEBPS/c0.xhtml: math cannot be converted")
+                .ends_with("math cannot be converted. Kindle Previewer can convert this book if you install it.")
+        );
+        // Which refusals count is `previewer_could_convert`'s test, in deckle-core.
+        let other = "convert: this book took longer than 300 seconds to convert";
+        assert_eq!(refused(other), other);
+    }
+
     #[test]
     fn watcher_errors_carry_their_own_label_once() {
         let mut said = None;
@@ -7109,7 +7814,12 @@ mod tests {
             notes: Vec::new(),
             prefix: deckle_digest::EDITION_PREFIX.to_owned(),
         };
-        let opts = paper_options(Some(fake_previewer()), false, tmp.path());
+        let opts = paper_options(
+            Default::default(),
+            Some(fake_previewer()),
+            false,
+            tmp.path(),
+        );
         let (ok, failed) = prepare_long_reads(&built, &opts);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, "c3");

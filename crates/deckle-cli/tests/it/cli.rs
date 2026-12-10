@@ -403,32 +403,6 @@ fn run_takes_a_saved_web_page_and_reports_a_stub() {
     );
 }
 
-#[test]
-fn run_checks_previewer_before_creating_the_output_folder() {
-    let tmp = tempfile::tempdir().unwrap();
-    let target = tmp.path().join("new-folder");
-    let res = Command::cargo_bin("deckle")
-        .unwrap()
-        .args(["run"])
-        .arg(deckle_kfx::fixtures::path("deckle-mini.epub"))
-        .args(["--to"])
-        .arg(&target)
-        .args(["--previewer", "/nonexistent/KindlePreviewer4CLI"])
-        .output()
-        .unwrap();
-    assert!(!res.status.success());
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&res.stdout),
-        String::from_utf8_lossy(&res.stderr)
-    );
-    assert!(text.contains("Kindle Previewer is not installed"), "{text}");
-    assert!(
-        !target.exists(),
-        "output folder must not be created before the Previewer check"
-    );
-}
-
 fn save(queue: &std::path::Path, args: &[&str]) -> (bool, String) {
     let out = Command::cargo_bin("deckle")
         .unwrap()
@@ -918,6 +892,67 @@ fn library_reprocess_updates_books_sent_before_engine_stamps() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&again.stdout).contains("is current"));
+}
+
+/// No Previewer: `library reprocess` still rebuilds, through the built-in converter (no
+/// up-front check). The first send is made the same way.
+#[test]
+fn library_reprocess_works_without_previewer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let out = tmp.path().join("out");
+    let root = tmp.path().join("Library");
+    let missing = tmp.path().join("no-previewer");
+    deckle_at(&home)
+        .args(["library", "init"])
+        .arg(&root)
+        .assert()
+        .success();
+    deckle_at(&home)
+        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .args(["run"])
+        .arg(deckle_kfx::fixtures::path("deckle-mini.epub"))
+        .args(["--xray", "off", "--word-wise", "off", "--to"])
+        .arg(&out)
+        .args(["--previewer"])
+        .arg(&missing)
+        .assert()
+        .success();
+    let sidecar = root.join("Testwright, Jane/Deckle Mini Fixture/deckle.json");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
+    v["sends"][0].as_object_mut().unwrap().remove("stamped");
+    std::fs::write(&sidecar, serde_json::to_vec(&v).unwrap()).unwrap();
+
+    let done = deckle_at(&home)
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
+        .args(["library", "reprocess", "--yes", "--previewer"])
+        .arg(&missing)
+        .args(["--to"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(done.status.success(), "{text}");
+    assert!(text.contains("OK    "), "{text}");
+    // The book's own warning says `previewer` stood in for Previewer; no note besides.
+    assert!(
+        text.contains(
+            "convert: made by the built-in converter (beta); Kindle Previewer is not installed"
+        ),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Kindle Previewer is not installed; using the built-in converter."),
+        "{text}"
+    );
+    let after: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
+    assert_eq!(after["sends"][0]["stamped"], true);
 }
 
 /// `deckle run` on the DOCX fixture (no cover) through the fake Previewer, with `extra` flags.

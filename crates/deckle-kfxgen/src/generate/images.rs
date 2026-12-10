@@ -12,27 +12,31 @@ use std::sync::LazyLock;
 
 use deckle_kfx::fragment::{Fragment, FragmentList};
 use deckle_kfx::ion::Value;
+use deckle_limits::MAX_BOOK_STYLES;
 use regex::Regex;
 
+use super::block_styles::Length;
 use super::chapters::{Block, Chapter, first_writing_mode};
 use super::chunks::Chunk;
 use super::inline::{Anchors, Flag, Span};
-use super::page_scale::column_px;
+use super::inline_picture_entries::number_of;
+use super::page_scale::{column_px, em_percent, page_pt};
+use super::styles::{Clear, too_many_styles, write_clear};
 use super::table_styles::align_symbol;
-use super::{GenerateError, Generator, measure, model_err, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
 
 use GenerateError::Unsupported;
 
 /// `_img_tokens.IMG_TOKEN_RE`: a picture in the text, `(href, alt, size, float, extra)`.
 const TOKEN: &str = r"\x00IMG\x01([^\x01]*)\x01([^\x00\x01]*)(?:\x01([^\x00\x01]*))?(?:\x01([^\x00\x01]*))?(?:\x01([^\x00]*))?\x00";
-pub(crate) static IMG_TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(TOKEN).unwrap());
+pub(crate) static IMG_TOKEN: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(TOKEN));
 /// `IMG_TOKEN_RE.fullmatch`.
-static WHOLE_TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"\A(?:{TOKEN})\z")).unwrap());
+pub(crate) static WHOLE_TOKEN: LazyLock<Regex> =
+    LazyLock::new(|| crate::fixed_regex(&format!(r"\A(?:{TOKEN})\z")));
 /// `_SIZE_HINT_RE` (:59), its `$` also before a final line break, as Python's is.
 pub(crate) static SIZE_HINT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A([wh])=(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z").unwrap());
+    LazyLock::new(|| crate::fixed_regex(r"\A([wh])=(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z"));
 
 pub(crate) const COVER_RESOURCE: &str = "cover_img";
 const COVER_LOCATION: &str = "resource/cover_img";
@@ -217,9 +221,15 @@ fn detect_image_dimensions(data: &[u8]) -> Option<(i64, i64)> {
             i += 2 + length;
         }
     } else if data.starts_with(b"\x89PNG") && data.len() > 24 {
-        let int =
-            |r: std::ops::Range<usize>| i64::from(u32::from_be_bytes(data[r].try_into().unwrap()));
-        return Some((int(16..20), int(20..24)));
+        let int = |at: usize| {
+            i64::from(u32::from_be_bytes([
+                data[at],
+                data[at + 1],
+                data[at + 2],
+                data[at + 3],
+            ]))
+        };
+        return Some((int(16), int(20)));
     }
     None
 }
@@ -234,13 +244,11 @@ fn build_fragment_164(
 ) -> Fragment {
     g.local(resource);
     g.local(location);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         ("$175", sym(resource)),
         ("$161", sym(if jpeg { "$285" } else { "$284" })),
         ("$165", Value::string(location)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if let Some((w, h)) = size.filter(|&(w, h)| w != 0 && h != 0) {
         v.insert("$422", Value::Int(w));
         v.insert("$423", Value::Int(h));
@@ -303,15 +311,21 @@ fn as_dims(size: Option<(i64, i64)>) -> Dims {
     size.map_or((None, None), |(w, h)| (Some(w as f64), Some(h as f64)))
 }
 
-/// The cover's and the body's resources, in kfxgen's order (:4679–4849).
-pub(crate) fn build_resources(g: &mut Generator, args: &PyValue) -> Result<Images, GenerateError> {
+/// The cover's and the body's resources, in kfxgen's order (:4679–4849), of the model's
+/// `images` and `cover_image` arguments.
+pub(crate) fn build_resources(
+    g: &mut Generator,
+    args: &PyValue,
+    pictures: Option<&PyValue>,
+    cover: Option<&PyValue>,
+) -> Result<Images, GenerateError> {
     let mut images = Images {
         resolved_refs: args
             .get("resolved_image_refs")
             .is_some_and(PyValue::is_truthy),
         ..Images::default()
     };
-    let cover_image = match args.get("cover_image") {
+    let cover_image = match cover {
         None | Some(PyValue::None) => None,
         Some(PyValue::Bytes(b)) => Some(&b[..]).filter(|b| !b.is_empty()),
         Some(_) => return Err(model_err("args.cover_image: bytes or None")),
@@ -330,7 +344,7 @@ pub(crate) fn build_resources(g: &mut Generator, args: &PyValue) -> Result<Image
     }
 
     let mut cover_hrefs = Vec::new();
-    let mut entries: Vec<(&str, &[u8])> = match args.get("images") {
+    let mut entries: Vec<(&str, &[u8])> = match pictures {
         None | Some(PyValue::None) => Vec::new(),
         Some(PyValue::Dict(pairs)) => pairs
             .iter()
@@ -417,10 +431,37 @@ pub(crate) struct Picture {
     pub float: Option<String>,
     /// In a link's container: inline, the one position its link covers (#355).
     pub inline: bool,
-    /// In a horizontal block of vertical text: its size only (#247), and a block picture's
-    /// alignment there (0bc705d :5898).
+    /// In vertical text or a horizontal block of it: its size only (#247), and a block
+    /// picture's alignment there (0bc705d :5898).
     pub plain: bool,
     pub box_align: Option<String>,
+    /// The markup's height, the token's `h` (#247, a1ba662).
+    pub height: Option<String>,
+    /// Directly in vertical-rl text: sized by its height (#247, a1ba662).
+    pub upright: bool,
+    /// Its own side margins, the token's `ml` and `mr`, and `c` when auto margins centre
+    /// it (`r`: the left one alone, setting it right) (#769, f605dd6).
+    pub own_margins: [Option<String>; 2],
+    pub own_centre: Option<String>,
+    /// A block picture's place as its block gives it (#769, f605dd6); None for one placed
+    /// as before, centred.
+    pub place: Option<Box<Place>>,
+    /// Its block's clear, when it is the block's first entry (#381).
+    pub clear: Clear,
+}
+
+/// `_emit_paragraph`'s `place` of a block picture (f605dd6): its block's text-align, its
+/// first-line indent when the picture opens the block, its side margins, the side margins
+/// of the boxes it is in (outermost first), and its block's font size in CSS px. A linked
+/// picture's is all None: its container is placed instead.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Place {
+    pub align: Option<String>,
+    pub indent: Option<Length>,
+    pub left: Option<Length>,
+    pub right: Option<Length>,
+    pub boxes: Vec<[Option<Length>; 2]>,
+    pub font_px: Option<f64>,
 }
 
 /// Whether `text` holds pictures and nothing else but spaces: `IMG_TOKEN_RE.sub("", text)`
@@ -437,6 +478,20 @@ pub(crate) fn has_picture(text: &str) -> bool {
 pub(crate) fn picture_of(m: &regex::Captures, images: &Images) -> Option<Picture> {
     let (resource, _) = images.resource(&m[1])?;
     let field = |i: usize| m.get(i).map(|g| g.as_str()).filter(|s| !s.is_empty());
+    // `dict(e.split("=", 1) for e in extras.split(";") if "=" in e)`: a later key wins.
+    let extras: Vec<(&str, &str)> = field(5)
+        .unwrap_or("")
+        .split(';')
+        .filter_map(|e| e.split_once('='))
+        .collect();
+    let extra = |key: &str| {
+        extras
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| *v)
+            .filter(|v| !v.is_empty())
+    };
     Some(Picture {
         resource: resource.clone(),
         alt: m[2].replace('\x02', " "),
@@ -445,7 +500,160 @@ pub(crate) fn picture_of(m: &regex::Captures, images: &Images) -> Option<Picture
         inline: false,
         plain: false,
         box_align: None,
+        // The markup's height: in vertical text it sizes the picture whenever given (#247,
+        // a1ba662).
+        height: extra("h").map(str::to_owned),
+        upright: false,
+        own_margins: [
+            extra("ml").map(str::to_owned),
+            extra("mr").map(str::to_owned),
+        ],
+        own_centre: extra("c").map(str::to_owned),
+        place: None,
+        clear: None,
     })
+}
+
+/// `inline_style.parse_css_length(value, negative=True)` (3641f3d): a CSS length as
+/// (magnitude, KFX unit), a negative one too; None for none, a zero, or another unit. `in`,
+/// `cm` and `ex` are read as pt, mm and em. It reads only what the converter's
+/// `parse_css_length` already took (a picture's `ml=`/`mr=`), so what b6d1fa5 changed there
+/// (an ASCII pattern, finite numbers only) gives no other answer here.
+fn parse_css_length(value: &str) -> Option<Length> {
+    static CSS_LENGTH: LazyLock<Regex> = LazyLock::new(|| {
+        crate::fixed_regex(r"\A([+-]?[0-9]*\.?[0-9]+)((?i:em|rem|%|pt|px|mm|in|cm|ex))\z")
+    });
+    let m = CSS_LENGTH.captures(value.trim_matches(py::is_space))?;
+    let number: f64 = m[1].parse().ok()?;
+    if number == 0.0 {
+        return None;
+    }
+    let (mut mag, mut unit) = (m[1].to_owned(), m[2].to_lowercase());
+    let factor = match unit.as_str() {
+        "in" => Some((72.0, "pt")),
+        "cm" => Some((10.0, "mm")),
+        "ex" => Some((0.44, "em")),
+        _ => None,
+    };
+    if let Some((factor, to)) = factor {
+        mag = format!("{:.4}", number * factor);
+        unit = to.to_owned();
+    }
+    if mag.contains('.') {
+        mag = mag.trim_end_matches('0').trim_end_matches('.').to_owned();
+    }
+    let symbol = match unit.as_str() {
+        "em" => "$308",
+        "rem" => "$505",
+        "%" => "$314",
+        "pt" => "$318",
+        "px" => "$319",
+        _ => "$316",
+    };
+    Some((mag, symbol.to_owned()))
+}
+
+/// A length's magnitude, as `float()` reads it.
+fn magnitude((mag, _): &Length) -> f64 {
+    mag.parse().unwrap_or(0.0)
+}
+
+/// `_share` (f605dd6): a length as a % of the page, at Previewer's rates (1em 12pt, 1px
+/// 0.45pt); an em at `scale`, its block's font size against the main text's.
+fn share(length: Option<&Length>, scale: f64) -> f64 {
+    let Some(length) = length else {
+        return 0.0;
+    };
+    let em = em_percent();
+    let per = match length.1.as_str() {
+        "$308" => em * scale,
+        "$505" => em,
+        "$319" => em * 0.45 / 12.0,
+        "$318" => em / 12.0,
+        "$316" => em * 72.0 / 25.4 / 12.0,
+        "$314" => 1.0,
+        _ => 0.0,
+    };
+    magnitude(length) * per
+}
+
+/// `_sides` (f605dd6): a picture's or its link container's (`$48`, `$50`) in % of the page,
+/// as Kindle Previewer 4.0.3 adds them (#769; QA's Q770, Q770E, Q770G): its containers' side
+/// margins, outermost first, then its block's, its block's first-line indent and its own.
+///
+/// A % margin is of the width left when a box outside it has a margin on that side, else of
+/// the page; every margin, em ones too, takes its share off the width left. An indent in %
+/// is of the width left; one in em or pt is divided by the width the containers leave, not
+/// the block's own margins. An em of its block at `scale`.
+pub(crate) fn sides(
+    boxes: &[[Option<Length>; 2]],
+    scale: f64,
+    (left, right): (Option<&Length>, Option<&Length>),
+    indent: Option<&Length>,
+    own: [Option<&Length>; 2],
+) -> [f64; 2] {
+    let mut width = 100.0;
+    let mut out = [0.0, 0.0];
+    let mut held = [false, false];
+    // (its share of the page, its share off the width left).
+    let part = |i: usize, length: &Length, s: f64, width: f64, held: &[bool; 2]| {
+        if length.1 == "$314" {
+            let frac = magnitude(length) / 100.0;
+            (frac * if held[i] { width } else { 100.0 }, frac * width)
+        } else {
+            let pct = share(Some(length), s);
+            (pct, pct)
+        }
+    };
+    let add = |sides: [Option<&Length>; 2],
+               at: f64,
+               width: &mut f64,
+               out: &mut [f64; 2],
+               held: &mut [bool; 2]| {
+        let mut taken = 0.0;
+        for (i, length) in sides.into_iter().enumerate() {
+            let Some(length) = length.filter(|l| magnitude(l) != 0.0) else {
+                continue;
+            };
+            let (pct, off) = part(i, length, at, *width, held);
+            out[i] += pct;
+            taken += off;
+            held[i] = true;
+        }
+        *width = f64::max(*width - taken, 1.0);
+    };
+    for b in boxes.iter().rev() {
+        add(
+            [b[0].as_ref(), b[1].as_ref()],
+            1.0,
+            &mut width,
+            &mut out,
+            &mut held,
+        );
+    }
+    let left_by_containers = width;
+    add([left, right], scale, &mut width, &mut out, &mut held);
+    if let Some(indent) = indent {
+        if indent.1 == "$314" {
+            out[0] += part(0, indent, 1.0, width, &held).0;
+        } else {
+            out[0] += share(Some(indent), scale) * 100.0 / left_by_containers;
+        }
+    }
+    for (i, length) in own.into_iter().enumerate() {
+        if let Some(length) = length {
+            out[i] += part(i, length, scale, width, &held).0;
+        }
+    }
+    out
+}
+
+/// A block's font size against the main text's: `font_px / main_px` when both are set.
+pub(crate) fn place_scale(font_px: Option<f64>, main_px: Option<f64>) -> f64 {
+    match (font_px, main_px) {
+        (Some(f), Some(m)) if f != 0.0 && m != 0.0 => f / m,
+        _ => 1.0,
+    }
 }
 
 /// `_picture_link` (0bc705d :1835): the link of the first run covering the token at `at`, in
@@ -539,27 +747,27 @@ fn with_anchors(anchors: &mut Anchors, source: Anchors) {
 fn drop_leading_cover(blocks: &mut Vec<Block>, images: &Images) -> Option<Option<Anchors>> {
     let n = blocks.iter().position(|b| !py::strip(&b.text).is_empty())?;
     let mut pending = blocks[n].anchors.clone();
-    if let Some(boxed) = &blocks[n].boxed {
+    let block = &mut blocks[n];
+    if let Some(boxed) = block.boxed.as_mut() {
         let mut kids = boxed.blocks.clone();
         let inner = drop_leading_cover(&mut kids, images)?;
         if !kids.is_empty() {
             if let Some(inner) = inner {
                 with_anchors(&mut kids[0].anchors, inner);
             }
-            let block = &mut blocks[n];
             block.text = kids
                 .iter()
                 .map(|k| k.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            block.boxed.as_mut().unwrap().blocks = kids;
+            boxed.blocks = kids;
             return Some(None);
         }
         if let Some(inner) = inner {
             with_anchors(&mut pending, inner);
         }
     } else {
-        let m = WHOLE_TOKEN.captures(py::strip(&blocks[n].text))?;
+        let m = WHOLE_TOKEN.captures(py::strip(&block.text))?;
         let (resource, _) = images.resource(&m[1])?;
         if resource != COVER_RESOURCE {
             return None;
@@ -581,11 +789,8 @@ fn parse_size_hint(hint: &str) -> Result<Option<(char, f64)>, GenerateError> {
     let Some(m) = SIZE_HINT.captures(hint) else {
         return Ok(None);
     };
-    if !m[2].is_ascii() {
-        return Err(Unsupported("a picture size in other than ASCII digits"));
-    }
+    let number = number_of(&m[2])?;
     let axis = if &m[1] == "w" { 'w' } else { 'h' };
-    let number: f64 = m[2].parse().unwrap();
     let pct = match m.get(3).map_or("px", |u| u.as_str()) {
         "%" => number,
         _ if axis == 'h' => return Ok(None),
@@ -607,9 +812,140 @@ fn parse_size_hint(hint: &str) -> Result<Option<(char, f64)>, GenerateError> {
 /// A picture style's size: `_image_size_key` (:7029).
 type SizeKey = (char, f64);
 
-/// `_plain_key` (0bc705d :7138): a plain picture's size, whether the markup set it, and a
-/// block picture's alignment (#247).
-type PlainKey = (SizeKey, bool, Option<String>);
+/// `_place_key` (f605dd6): a block picture's `$580` or None, and its `$48` and `$50` in %.
+type PlaceKey = (Option<&'static str>, f64, f64);
+
+/// `_floated_key`: (size, float side, clear, place). A floated picture isn't placed; a
+/// cleared one is (#769).
+type FloatKey = (SizeKey, Option<String>, Clear, Option<PlaceKey>);
+
+/// `_place_order` (f605dd6): a picture placed as before sorts first.
+fn place_order(place: &Option<PlaceKey>) -> (bool, &'static str, Num, Num) {
+    match place {
+        None => (false, "", Num::new(0.0), Num::new(0.0)),
+        Some((align, left, right)) => {
+            (true, align.unwrap_or(""), Num::new(*left), Num::new(*right))
+        }
+    }
+}
+
+/// A size or place in a picture style's sort key, ordered as Python's `<` orders them: -0.0
+/// as 0.0. They are never NaN (sizes are rounded and capped, places pass [`up`]), and
+/// `total_cmp` orders every other float as `<` does.
+#[derive(Debug, Clone, Copy)]
+struct Num(f64);
+
+impl Num {
+    fn new(x: f64) -> Num {
+        Num(x + 0.0)
+    }
+}
+
+impl PartialEq for Num {
+    fn eq(&self, other: &Num) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Num {}
+
+impl PartialOrd for Num {
+    fn partial_cmp(&self, other: &Num) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Num {
+    fn cmp(&self, other: &Num) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+/// `_plain_key` (a1ba662): a plain picture's size, whether the markup set it, a block
+/// picture's alignment (#247), and whether a height in em gives it `$64` (QA's Q761 E04).
+/// Its clear is never one: the port refuses a plain picture's clear.
+type PlainKey = (SizeKey, bool, Option<String>, bool);
+
+/// `_LENGTH_RE` (a1ba662): a length, as `_img_size_hint` and `_img_inline_extras` pass it.
+static LENGTH: LazyLock<Regex> =
+    LazyLock::new(|| crate::fixed_regex(r"\A(\d+(?:\.\d+)?)(%|px|em|pt)?\n?\z"));
+
+/// `_up` (a1ba662): a picture's percentage, at most 100, to three places rounded half up, as
+/// Previewer rounds it (7.813, where `round` gives 7.812; QA's Q761 E32):
+/// `Decimal(f"{min(100.0, pct):.9f}").quantize(Decimal("0.001"), ROUND_HALF_UP)`. An infinity,
+/// or a result past the context's 28 digits, raises `InvalidOperation` there.
+pub(crate) fn up(pct: f64) -> Result<f64, GenerateError> {
+    let x = pct.min(100.0);
+    let cannot = || {
+        model_err(format!(
+            "a picture's percentage of {pct}: kfxgen cannot round it"
+        ))
+    };
+    // Before the text: "-inf" has no fraction to slice.
+    if !x.is_finite() {
+        return Err(cannot());
+    }
+    let text = format!("{:.9}", x.abs());
+    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
+    let digits = format!("{int}{}", &frac[..3]);
+    if digits.trim_start_matches('0').len() > 28 {
+        return Err(cannot());
+    }
+    // At most 28 digits past the leading zeros: within an i128.
+    let mut milli = (digits.bytes()).fold(0i128, |n, d| n * 10 + i128::from(d - b'0'));
+    if frac.as_bytes()[3] >= b'5' {
+        milli += 1;
+    }
+    // `float()` of the decimal: its text, parsed, is the nearest float.
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    Ok(format!("{sign}{}.{:03}", milli / 1000, milli % 1000)
+        .parse()
+        // INFALLIBLE: the text is digits, a dot and three digits this function formatted, which f64 parses.
+        .unwrap())
+}
+
+/// Points per unit for a picture's height in vertical text, as Kindle Previewer 4.0.3
+/// counts it (`_HEIGHT_PT`, a1ba662; QA's Q761 E01-E06): px at the picture's own 0.75pt,
+/// pt through px at 0.45pt, em at 12pt.
+fn height_pt(unit: &str) -> f64 {
+    match unit {
+        "em" => 12.0,
+        "pt" => 0.75 / 0.45,
+        _ => 0.75,
+    }
+}
+
+/// `_WIDTH_PT` (a1ba662): a width in px at 0.45pt, em at 12pt, pt as it is.
+fn width_pt(unit: &str) -> f64 {
+    match unit {
+        "px" => 0.45,
+        "em" => 12.0,
+        _ => 1.0,
+    }
+}
+
+/// `_upright_lengths` (a1ba662): a picture's height and width as the markup gives them, each
+/// a (number, unit) or None.
+fn upright_lengths(p: &Picture) -> Result<[Option<(f64, String)>; 2], GenerateError> {
+    let mut raw = [p.height.clone().unwrap_or_default(), String::new()];
+    if let Some(size) = SIZE_HINT.captures(p.size.as_deref().unwrap_or(""))
+        && !(&size[1] == "h" && !raw[0].is_empty())
+    {
+        raw[usize::from(&size[1] == "w")] =
+            format!("{}{}", &size[2], size.get(3).map_or("", |u| u.as_str()));
+    }
+    let mut out = [None, None];
+    for (slot, text) in out.iter_mut().zip(&raw) {
+        let Some(m) = LENGTH.captures(text) else {
+            continue;
+        };
+        let number = number_of(&m[1])?;
+        if number > 0.0 {
+            *slot = Some((number, m.get(2).map_or("px", |u| u.as_str()).to_owned()));
+        }
+    }
+    Ok(out)
+}
 
 /// The `$157` styles of the book's pictures (:7008): one per width, then per height, then
 /// per floated size and side, then per plain picture's key (#247), each in sorted order (#96,
@@ -617,9 +953,12 @@ type PlainKey = (SizeKey, bool, Option<String>);
 #[derive(Default)]
 pub(crate) struct ImageStyles {
     resource_dims: BTreeMap<String, Dims>,
-    widths: Vec<(f64, String)>,
-    heights: Vec<(f64, String)>,
-    floats: Vec<(SizeKey, String, String)>,
+    main_px: Option<f64>,
+    widths: Vec<((f64, Option<PlaceKey>), String)>,
+    heights: Vec<((f64, Option<PlaceKey>), String)>,
+    /// `_floated_key`: a floated picture's size and side, or a cleared one's size, clear and
+    /// place (#381).
+    floats: Vec<(FloatKey, String)>,
     plains: Vec<(PlainKey, String)>,
 }
 
@@ -628,9 +967,13 @@ impl ImageStyles {
         g: &mut Generator,
         pictures: &[&Picture],
         images: &Images,
+        main_px: Option<f64>,
         extra_style_names: &mut Vec<String>,
     ) -> Result<Self, GenerateError> {
-        let mut styles = ImageStyles::default();
+        let mut styles = ImageStyles {
+            main_px,
+            ..ImageStyles::default()
+        };
         if pictures.is_empty() {
             return Ok(styles);
         }
@@ -646,50 +989,80 @@ impl ImageStyles {
                 plains.push(styles.plain_key(p)?);
                 continue;
             }
+            if let Some(key) = styles.float_key(p)? {
+                floats.push(key);
+                continue;
+            }
             let key = styles.size_key(p)?;
-            match (&p.float, key.0) {
-                (Some(side), _) => floats.push((key, side.clone())),
-                (None, 'w') => widths.push(key.1),
-                (None, _) => heights.push(key.1),
+            match key.0 {
+                'w' => widths.push((key.1, styles.place_key(p)?)),
+                _ => heights.push((key.1, styles.place_key(p)?)),
             }
         }
-        // By (axis, size, sized, alignment or ""), as kfxgen sorts them (0bc705d :7174).
+        // By (axis, size, sized, alignment or "", clear or "", `$64`), as kfxgen sorts them
+        // (a1ba662).
         plains.sort_by(|a, b| {
-            (a.0.0, a.0.1, a.1, a.2.as_deref().unwrap_or(""))
-                .partial_cmp(&(b.0.0, b.0.1, b.1, b.2.as_deref().unwrap_or("")))
-                .unwrap()
+            (
+                a.0.0,
+                Num::new(a.0.1),
+                a.1,
+                a.2.as_deref().unwrap_or(""),
+                a.3,
+            )
+                .cmp(&(
+                    b.0.0,
+                    Num::new(b.0.1),
+                    b.1,
+                    b.2.as_deref().unwrap_or(""),
+                    b.3,
+                ))
         });
         plains.dedup();
+        // By (size, a place's order), as kfxgen sorts them (f605dd6).
         for v in [&mut widths, &mut heights] {
-            v.sort_by(f64::total_cmp);
+            v.sort_by(|a, b| {
+                (Num::new(a.0), place_order(&a.1)).cmp(&(Num::new(b.0), place_order(&b.1)))
+            });
             v.dedup();
         }
-        floats.sort_by(|a, b| {
-            (a.0.0, a.0.1, &a.1)
-                .partial_cmp(&(b.0.0, b.0.1, &b.1))
-                .unwrap()
-        });
+        // By (axis, size, side or "", clear or "", a place's order), as kfxgen sorts them.
+        let order = |k: &FloatKey| {
+            (
+                k.0.0,
+                Num::new(k.0.1),
+                k.1.clone().unwrap_or_default(),
+                k.2,
+                place_order(&k.3),
+            )
+        };
+        floats.sort_by_key(order);
         floats.dedup();
-        for (idx, pct) in widths.into_iter().enumerate() {
+        // Each is a style of the book's (`Styles::within` counts them with the others): too
+        // many are refused before they are made.
+        if widths.len() + heights.len() + floats.len() + plains.len() > MAX_BOOK_STYLES {
+            return Err(too_many_styles());
+        }
+        for (idx, key) in widths.into_iter().enumerate() {
             let name = format!("s_img_w{idx}");
-            let f = build_fragment_157_image(g, &name, ('w', pct), None);
+            let f = build_fragment_157_image(g, &name, ('w', key.0), None, key.1.as_ref(), None);
             g.push(f);
             extra_style_names.push(name.clone());
-            styles.widths.push((pct, name));
+            styles.widths.push((key, name));
         }
-        for (idx, pct) in heights.into_iter().enumerate() {
+        for (idx, key) in heights.into_iter().enumerate() {
             let name = format!("s_img_h{idx}");
-            let f = build_fragment_157_image(g, &name, ('h', pct), None);
+            let f = build_fragment_157_image(g, &name, ('h', key.0), None, key.1.as_ref(), None);
             g.push(f);
             extra_style_names.push(name.clone());
-            styles.heights.push((pct, name));
+            styles.heights.push((key, name));
         }
-        for (idx, (key, side)) in floats.into_iter().enumerate() {
+        for (idx, key) in floats.into_iter().enumerate() {
             let name = format!("s_img_f{idx}");
-            let f = build_fragment_157_image(g, &name, key, Some(&side));
+            let f =
+                build_fragment_157_image(g, &name, key.0, key.1.as_deref(), key.3.as_ref(), key.2);
             g.push(f);
             extra_style_names.push(name.clone());
-            styles.floats.push((key, side, name));
+            styles.floats.push((key, name));
         }
         // After the others, so a book's other pictures keep their names (0bc705d :7222).
         for (idx, key) in plains.into_iter().enumerate() {
@@ -702,10 +1075,102 @@ impl ImageStyles {
         Ok(styles)
     }
 
-    /// `_plain_key` (0bc705d :7138).
+    /// `_place_key` (f605dd6): a block picture's place, (`$580` or None, `$48` %, `$50` %), or
+    /// None for a picture placed as before, centred.
+    fn place_key(&self, p: &Picture) -> Result<Option<PlaceKey>, GenerateError> {
+        let Some(place) = &p.place else {
+            return Ok(None);
+        };
+        let align = match p.own_centre.as_deref() {
+            // display: block with auto margins: both centre it (PBJ J04), the left one alone
+            // sets it right (QA's Q770 Y17).
+            Some("r") => Some("right"),
+            Some(_) => Some("center"),
+            None => place.align.as_deref(),
+        };
+        let symbol = match align {
+            Some("left") => Some("$59"),
+            Some("center") => Some("$320"),
+            Some("right") => Some("$61"),
+            _ => None,
+        };
+        let own = p
+            .own_margins
+            .each_ref()
+            .map(|m| m.as_deref().and_then(parse_css_length));
+        let [left, right] = sides(
+            &place.boxes,
+            place_scale(place.font_px, self.main_px),
+            (place.left.as_ref(), place.right.as_ref()),
+            place.indent.as_ref(),
+            [own[0].as_ref(), own[1].as_ref()],
+        );
+        Ok(Some((symbol, up(left)?, up(right)?)))
+    }
+
+    /// `_floated` and `_floated_key`: a floated or cleared picture's key, None for any other.
+    fn float_key(&self, p: &Picture) -> Result<Option<FloatKey>, GenerateError> {
+        if p.float.is_none() && p.clear.is_none() {
+            return Ok(None);
+        }
+        let place = match p.float {
+            Some(_) => None,
+            None => self.place_key(p)?,
+        };
+        Ok(Some((self.size_key(p)?, p.float.clone(), p.clear, place)))
+    }
+
+    /// `_plain_key` (a1ba662).
     fn plain_key(&self, p: &Picture) -> Result<PlainKey, GenerateError> {
+        // Its clear is part of kfxgen's key (QA's Q761 E61-E63), not ported.
+        if p.clear.is_some() {
+            return Err(Unsupported("clearing floats in vertical text"));
+        }
+        if p.upright {
+            let [height, width] = upright_lengths(p)?;
+            let em_high = height.as_ref().is_some_and(|(_, unit)| unit == "em");
+            return Ok((
+                self.upright_size_key(p)?,
+                height.is_some() || width.is_some(),
+                p.box_align.clone(),
+                em_high,
+            ));
+        }
         let sized = parse_size_hint(p.size.as_deref().unwrap_or(""))?.is_some();
-        Ok((self.size_key(p)?, sized, p.box_align.clone()))
+        Ok((self.size_key(p)?, sized, p.box_align.clone(), false))
+    }
+
+    /// `_upright_size_key` (a1ba662): a picture directly in vertical-rl text is sized by its
+    /// height (`$57`), capped at 100%, as Kindle Previewer 4.0.3 writes it (PVA, PVAL; QA's
+    /// Q761 E01-E06, E51-E55). A height the markup gives wins, in % or a length; else a width
+    /// in % keeps its axis; else a width in a length gives the height at the picture's
+    /// proportions; else the picture's own height. Lengths count in points over the page.
+    fn upright_size_key(&self, p: &Picture) -> Result<SizeKey, GenerateError> {
+        let [height, width] = upright_lengths(p)?;
+        match (&height, &width) {
+            (Some((n, unit)), _) if unit == "%" => return Ok(('h', up(*n)?)),
+            (Some((n, unit)), _) => {
+                let pt = n * height_pt(unit);
+                return Ok(('h', up(pt / page_pt() * 100.0)?));
+            }
+            (None, Some((n, unit))) if unit == "%" => return Ok(('w', up(*n)?)),
+            _ => {}
+        }
+        let (Some(w), Some(h)) = self
+            .resource_dims
+            .get(&p.resource)
+            .map_or((None, None), |d| (d.0, d.1))
+        else {
+            return self.size_key(p);
+        };
+        if w == 0.0 || h == 0.0 {
+            return self.size_key(p);
+        }
+        let pt = match &width {
+            Some((n, unit)) => n * width_pt(unit) * h / w,
+            None => h * 0.75,
+        };
+        Ok(('h', up(pt / page_pt() * 100.0)?))
     }
 
     /// `_image_size_key` (:7029): the markup's size, else the picture's own width against
@@ -721,6 +1186,11 @@ impl ImageStyles {
         })
     }
 
+    /// How many styles were made.
+    pub(crate) fn len(&self) -> usize {
+        self.widths.len() + self.heights.len() + self.floats.len() + self.plains.len()
+    }
+
     /// `_image_style_for` (:7108).
     pub(crate) fn style_for(&self, p: &Picture) -> Result<Option<String>, GenerateError> {
         if p.plain {
@@ -731,35 +1201,42 @@ impl ImageStyles {
                 .find(|(k, _)| *k == key)
                 .map(|(_, n)| n.clone()));
         }
-        let key = self.size_key(p)?;
-        let name = match &p.float {
-            Some(side) => self
+        if let Some(key) = self.float_key(p)? {
+            return Ok(self
                 .floats
                 .iter()
-                .find(|(k, s, _)| *k == key && s == side)
-                .map(|(_, _, n)| n),
-            None => if key.0 == 'h' {
-                &self.heights
-            } else {
-                &self.widths
+                .find(|(k, _)| *k == key)
+                .map(|(_, n)| n.clone()));
+        }
+        let key = self.size_key(p)?;
+        let name = {
+            {
+                let place = self.place_key(p)?;
+                if key.0 == 'h' {
+                    &self.heights
+                } else {
+                    &self.widths
+                }
+                .iter()
+                .find(|((pct, at), _)| *pct == key.1 && *at == place)
+                .map(|(_, n)| n)
             }
-            .iter()
-            .find(|(pct, _)| *pct == key.1)
-            .map(|(_, n)| n),
         };
         Ok(name.cloned())
     }
 }
 
-/// `build_fragment_157_image` (:4096).
+/// `build_fragment_157_image` (f605dd6).
 fn build_fragment_157_image(
     g: &mut Generator,
     name: &str,
     (axis, pct): SizeKey,
     float_side: Option<&str>,
+    place: Option<&PlaceKey>,
+    clear: Clear,
 ) -> Fragment {
     g.local(name);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         (
             if axis == 'h' { "$57" } else { "$56" },
             measure(py::decimal_of_float(pct), "$314"),
@@ -773,14 +1250,28 @@ fn build_fragment_157_image(
         ("$42", measure(py::decimal("1"), "$310")),
         ("$580", sym("$320")),
         ("$173", sym(name)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if let Some(side) = float_side {
         // Floated: not centred, the text after it wraps beside it (#243).
         v.remove("$580");
         v.insert("$140", sym(if side == "left" { "$59" } else { "$61" }));
+    } else if let Some((align, left, right)) = place {
+        // Placed as its block places it (#769): aligned only when the block is, and its
+        // margins as `$48`/`$50`, in % of the page, a negative one too (QA's Q770 Y12).
+        match align {
+            Some(align) => v.insert("$580", sym(align)),
+            None => {
+                v.remove("$580");
+            }
+        }
+        for (key, pct) in [("$48", left), ("$50", right)] {
+            if *pct != 0.0 {
+                v.insert(key, measure(py::decimal(&py::format_g(*pct, 6)), "$314"));
+            }
+        }
     }
+    // A picture set to clear floats (#381).
+    write_clear(&mut v, clear);
     Fragment::new("$157", Some(name), Value::Struct(v))
 }
 
@@ -790,23 +1281,25 @@ fn build_fragment_157_image(
 fn build_plain_image_style_157(
     g: &mut Generator,
     name: &str,
-    ((axis, pct), sized, box_align): &PlainKey,
+    ((axis, pct), sized, box_align, em_high): &PlainKey,
 ) -> Fragment {
     g.local(name);
-    let Value::Struct(mut v) = st([
+    let mut v = ion_struct([
         (
             if *axis == 'h' { "$57" } else { "$56" },
             measure(py::decimal_of_float(*pct), "$314"),
         ),
         ("$173", sym(name)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if *sized {
         v.insert("$546", sym("$377"));
     }
     if let Some(align) = box_align.as_deref().and_then(align_symbol) {
         v.insert("$580", sym(align));
+    }
+    if *em_high {
+        // A height in em, in vertical text (QA's Q761 E04).
+        v.insert("$64", measure(py::decimal("100"), "$314"));
     }
     Fragment::new("$157", Some(name), Value::Struct(v))
 }
@@ -913,10 +1406,12 @@ pub(crate) fn entity_dependencies(fragments: &FragmentList) -> Vec<Value> {
             let found: Vec<Value> = order
                 .iter()
                 .filter(|&&j| seen[j] && frags[j].ftype.as_str() == dependant)
+                // INFALLIBLE: `$260`, `$164` and `$417` fragments are only made with an id.
                 .map(|&j| sym(frags[j].fid.as_ref().unwrap().as_str()))
                 .collect();
             if !found.is_empty() {
                 out.push(st([
+                    // INFALLIBLE: `$260`, `$164` and `$417` fragments are only made with an id.
                     ("$155", sym(frags[i].fid.as_ref().unwrap().as_str())),
                     ("$254", Value::List(found)),
                 ]));
@@ -975,15 +1470,13 @@ pub(crate) fn picture_entry(
     style: &str,
 ) -> deckle_kfx::ion::Struct {
     g.local(&p.resource);
-    let Value::Struct(mut entry) = st([
+    let mut entry = ion_struct([
         ("$155", Value::Int(position)),
         ("$157", sym(style)),
         ("$159", sym("$271")),
         ("$584", Value::string(&p.alt)),
         ("$175", sym(&p.resource)),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if p.inline {
         entry.insert("$601", sym("$283"));
     }
@@ -1010,4 +1503,18 @@ pub(crate) fn push_preserved(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::up;
+
+    /// `_up` of -inf raises in kfxgen (`Decimal.quantize` of an infinity): an error here, not
+    /// a panic. NaN is 100, as `min(100.0, nan)` is in Python.
+    #[test]
+    fn up_of_a_number_that_is_not_finite() {
+        assert!(up(f64::NEG_INFINITY).is_err());
+        assert_eq!(up(f64::NAN).unwrap(), 100.0);
+        assert_eq!(up(f64::INFINITY).unwrap(), 100.0);
+    }
 }

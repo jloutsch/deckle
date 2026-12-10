@@ -239,7 +239,13 @@ commands! { ctx;
     daily_next { paper: Option<String> } => next::daily_next(paper),
     daily_next_refresh { paper: Option<String> } => next::daily_next_refresh(paper),
     daily_run { send: bool, paper: Option<String> } =>
-        daily::daily_run(ctx.events.clone(), ctx.exe.clone(), send, paper),
+        daily::daily_run(
+            ctx.events.clone(),
+            ctx.exe.clone(),
+            ctx.state.settings_file.clone(),
+            send,
+            paper,
+        ),
     daily_save { config: Config, paper: Option<String> } => {
         crate::confine_saved::daily(ctx, &config, paper.as_deref())?;
         daily::daily_save(config, paper)
@@ -355,7 +361,8 @@ commands! { ctx;
         morgue::morgue_open(date)
     },
     morgue_search { query: String } => morgue::morgue_search(query),
-    morgue_send { date: String } => morgue::morgue_send(date, &ctx.exe),
+    morgue_send { date: String } =>
+        morgue::morgue_send(date, &ctx.exe, &ctx.state.settings_file),
     morgue_show { date: String } => morgue::morgue_show(date),
     name_kindle { sync_id: String, name: String } => commands::name_kindle(sync_id, name),
     paper_create { title: String, reader: String } => daily::paper_create(title, reader),
