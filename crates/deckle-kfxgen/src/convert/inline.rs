@@ -54,6 +54,19 @@ use crate::generate::images::IMG_TOKEN;
 use crate::generate::py;
 use crate::pyvalue::PyValue;
 
+/// MathML's namespace.
+pub(crate) const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
+
+/// A MathML `<annotation>` or `<annotation-xml>`, in MathML's namespace or none: another form
+/// of a formula (its TeX, say), which math written as its text leaves out.
+fn is_math_annotation(dom: &Dom, n: NodeId) -> bool {
+    !dom.is_comment(n)
+        && matches!(
+            dom.qualified(n),
+            (None | Some(MATHML_NS), "annotation" | "annotation-xml")
+        )
+}
+
 /// `BOLD_WEIGHT_THRESHOLD` (`font_table.py`).
 const BOLD_WEIGHT: i64 = 600;
 /// The namespace of `epub:` names.
@@ -1249,10 +1262,11 @@ impl<'a, 's> Walk<'a, 's> {
             if !self.math_as_text {
                 return Err(self.unsupported("math"));
             }
-            // Its text as a run of the paragraph; its children are not walked.
+            // Its text as a run of the paragraph; its children are not walked. An annotation
+            // (the formula's TeX, say) is another form of it, not text to read.
             let alt = py::strip(dom.attr(n, "alttext").unwrap_or_default());
             let text = if alt.is_empty() {
-                words(&dom.itertext(n))
+                words(&dom.itertext_except(n, |d| is_math_annotation(dom, d)))
             } else {
                 words(alt)
             };

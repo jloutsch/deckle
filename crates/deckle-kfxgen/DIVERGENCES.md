@@ -1308,7 +1308,9 @@ kfxgen draws each MathML `<math>` as an image. The port refuses a book holding o
 (`Error::Unsupported`, "math"), as before. With `ConvertOptions::unsupported_as_text` on (the
 app turns it on when Kindle Previewer is missing) the book converts and each `<math>` is
 written as its text: its `alttext` attribute, trimmed, or without one its own text with
-whitespace collapsed to single spaces. The text is an ordinary run of the paragraph around it,
+whitespace collapsed to single spaces. That own text leaves out each `<annotation>` and
+`<annotation-xml>` (in MathML's namespace or none), another form of the formula such as the TeX
+source pandoc writes, so a formula is written once. The text is an ordinary run of the paragraph around it,
 charged to the file's text budget like any text, and a `<math>` drawn as a block is a line of
 its paragraph as other inline blocks are. A `<math>` that is not shown writes nothing, and a
 block holding one is no longer refused. One warning per book says how many were written so:

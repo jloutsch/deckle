@@ -51,7 +51,7 @@ use crate::generate::page_scale::em_percent;
 use crate::generate::py;
 use crate::pyvalue::{PyValue, truthy};
 
-const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
+use crate::convert::inline::MATHML_NS;
 const WEIGHT_NOT_A_NUMBER: Raised = Raised {
     exception: "ValueError",
     note: "_walk_split_row: int() of a cell's font-weight of digits int() does not read",

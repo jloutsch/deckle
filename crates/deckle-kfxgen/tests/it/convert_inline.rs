@@ -273,6 +273,33 @@ fn math_without_alttext_becomes_its_text() {
     assert_eq!(text_with_math_as_text(&html), ("x a+b y".to_owned(), 1));
 }
 
+/// pandoc's MathML: the rendering in `<semantics>`, then its TeX in an `<annotation>`.
+const E_MC2: &str = "<semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow>\
+     <annotation encoding=\"application/x-tex\">E=mc^2</annotation></semantics>";
+
+/// An annotation is another form of the formula (its TeX, say), not text to read: left out.
+#[test]
+fn math_without_alttext_leaves_its_annotations_out() {
+    let html = format!("<p>x <math xmlns=\"{MATHML}\">{E_MC2}</math> y</p>");
+    assert_eq!(text_with_math_as_text(&html), ("x E=mc2 y".to_owned(), 1));
+    let html = format!(
+        "<p>x <math xmlns=\"{MATHML}\"><semantics><mi>a</mi>\
+         <annotation-xml encoding=\"MathML-Content\"><ci>a</ci></annotation-xml>\
+         <annotation encoding=\"text/plain\">a</annotation></semantics></math> y</p>"
+    );
+    assert_eq!(text_with_math_as_text(&html), ("x a y".to_owned(), 1));
+}
+
+/// With an `alttext`, that is the text, annotation or not.
+#[test]
+fn math_with_alttext_and_an_annotation_is_its_alttext() {
+    let html = format!("<p>x <math xmlns=\"{MATHML}\" alttext=\"E = mc^2\">{E_MC2}</math> y</p>");
+    assert_eq!(
+        text_with_math_as_text(&html),
+        ("x E = mc^2 y".to_owned(), 1)
+    );
+}
+
 /// A book of one page `body`, converted with math written as text.
 fn text_of_book_with_math_as_text(body: &str) -> Result<String, String> {
     let dir = tempfile::tempdir().unwrap();
@@ -305,20 +332,31 @@ fn block_math_becomes_its_own_paragraph() {
         text_of_book_with_math_as_text(&body).unwrap(),
         "Before.\n\nE=mc^2\n\nAfter."
     );
+    let body = format!(
+        "<p>Before.</p><math xmlns=\"{MATHML}\" display=\"block\">{E_MC2}</math><p>After.</p>"
+    );
+    assert_eq!(
+        text_of_book_with_math_as_text(&body).unwrap(),
+        "Before.\n\nE=mc2\n\nAfter."
+    );
 }
 
 #[test]
-fn math_in_a_cell_a_list_a_link_and_a_heading_becomes_text() {
+fn math_in_a_cell_a_list_a_link_a_heading_and_a_footnote_becomes_text() {
     let m = |t: &str| format!("<math xmlns=\"{MATHML}\" alttext=\"{t}\"><mi>z</mi></math>");
+    let ops = "xmlns:epub=\"http://www.idpf.org/2007/ops\"";
     let body = format!(
-        "<h1>H {h}</h1><table><tr><td>C {c}</td></tr></table><ul><li>L {l}</li></ul><p><a href=\"a.xhtml\">K {k}</a></p>",
+        "<h1>H {h}</h1><table><tr><td>C {c}</td></tr></table><ul><li>L {l}</li></ul><p><a href=\"a.xhtml\">K {k}</a></p>\
+         <p {ops}>See<a epub:type=\"noteref\" href=\"#n1\">1</a>.</p>\
+         <aside {ops} epub:type=\"footnote\" id=\"n1\"><p>N {n}</p></aside>",
         h = m("hh"),
         c = m("cc"),
         l = m("ll"),
         k = m("kk"),
+        n = m("nn"),
     );
     let text = text_of_book_with_math_as_text(&body).unwrap();
-    for want in ["H hh", "C cc", "L ll", "K kk"] {
+    for want in ["H hh", "C cc", "L ll", "K kk", "N nn"] {
         assert!(text.contains(want), "{want:?} not in {text:?}");
     }
 }

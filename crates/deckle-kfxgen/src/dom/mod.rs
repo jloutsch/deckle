@@ -692,6 +692,12 @@ impl Dom {
     /// under it and the tail of each comment under it, in document order. A comment's own text
     /// is left out, and `n`'s tail; a comment's `itertext` is empty.
     pub fn itertext(&self, n: NodeId) -> String {
+        self.itertext_except(n, |_| false)
+    }
+
+    /// [`Self::itertext`] without the text inside each element under `n` that `skip` names
+    /// (its own text and everything under it); its tail is kept, as it follows the element.
+    pub fn itertext_except(&self, n: NodeId, skip: impl Fn(NodeId) -> bool) -> String {
         let mut out = String::new();
         if self.el(n).comment {
             return out;
@@ -704,10 +710,13 @@ impl Dom {
                 out.push_str(&e.tail);
                 continue;
             }
-            out.push_str(&e.text);
             if m != n {
                 stack.push((m, false));
+                if skip(m) {
+                    continue;
+                }
             }
+            out.push_str(&e.text);
             stack.extend(e.children.iter().rev().map(|&c| (c, true)));
         }
         out
