@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { expect, test } from "vitest";
-import { monthGrid, sizeLine } from "./morgueView";
+import { latestOnly, monthGrid, sizeLine } from "./morgueView";
 import type { MorgueDay } from "./types";
 
 const day = (date: string): MorgueDay => ({ date, paper: "The Deckle Daily", lead: "Mill sold" });
@@ -36,3 +36,47 @@ test("sizeLine", () => {
   expect(sizeLine(214, 618_659_840)).toBe("Morgue: 214 editions, 590 MB");
   expect(sizeLine(0, 0)).toBe("Morgue: 0 editions, 0 MB");
 });
+
+/** A promise and the functions that settle it, for answers that arrive out of order. */
+function later<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test("an older answer that arrives last is dropped (#89)", async () => {
+  const answers = { "2026-10-01": later<string>(), "2026-10-02": later<string>() };
+  const show = latestOnly((date: keyof typeof answers) => answers[date].promise);
+  const first = show.get("2026-10-01");
+  const second = show.get("2026-10-02");
+  answers["2026-10-02"].resolve("Friday");
+  answers["2026-10-01"].resolve("Thursday");
+  expect(await second).toBe("Friday");
+  expect(await first).toBeNull();
+});
+
+test("an older request's error is dropped, the latest one's is not", async () => {
+  const a = later<string>();
+  const b = later<string>();
+  const show = latestOnly((n: number) => (n === 1 ? a.promise : b.promise));
+  const first = show.get(1);
+  const second = show.get(2);
+  a.reject(new Error("old"));
+  b.reject(new Error("new"));
+  expect(await first).toBeNull();
+  await expect(second).rejects.toThrow("new");
+});
+
+test("cancel drops the answer in flight", async () => {
+  const a = later<string>();
+  const show = latestOnly(() => a.promise);
+  const pending = show.get(undefined);
+  show.cancel();
+  a.resolve("late");
+  expect(await pending).toBeNull();
+});
+

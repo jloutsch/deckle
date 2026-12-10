@@ -20,6 +20,10 @@ pub const CATCH_UP_UNTIL: u8 = 12;
 pub const RETRY_EVERY_MIN: i64 = 15;
 /// A paper always runs on time: from its minute through the next this-many minutes, any hour.
 const ON_TIME_MIN: u32 = 15;
+/// An edition that wasn't missed through downtime (it failed today, or another paper's build
+/// held the daemon at its press time) is still printed for this long after its press time, or
+/// until [`CATCH_UP_UNTIL`] if that's later (#39). Six hours is what a 05:30 paper gets anyway.
+const LATE_FOR_MIN: u32 = 6 * 60;
 
 /// What the daemon remembers between restarts (`/config/deckle/daemon.json`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -28,6 +32,10 @@ pub struct DaemonState {
     pub printed: BTreeMap<String, NaiveDate>,
     /// Paper slug -> when the last failed try began.
     pub last_attempt: BTreeMap<String, DateTime<Utc>>,
+    /// When this daemon started; not saved. `None`: it just started, so anything already past
+    /// its window was missed through downtime.
+    #[serde(skip)]
+    pub up_since: Option<DateTime<Utc>>,
 }
 
 impl DaemonState {
@@ -58,8 +66,11 @@ pub enum Decision {
 #[derive(Debug, PartialEq, Eq)]
 pub enum SkipWhy {
     NotToday,
-    /// Missed its on-time window and it's past noon.
-    PastNoon,
+    /// Missed its on-time window, and it's past `until` (local minutes after midnight): noon,
+    /// or later for an edition that wasn't missed through downtime.
+    Missed {
+        until: u32,
+    },
     RetryLater,
 }
 
@@ -91,8 +102,25 @@ pub fn decide(job: &Schedule, now: DateTime<Tz>, state: &DaemonState, exists: bo
         return Decision::Wait;
     }
     let on_time = minute < at + ON_TIME_MIN;
-    if !on_time && now.hour() >= u32::from(CATCH_UP_UNTIL) {
-        return Decision::Skip(SkipWhy::PastNoon);
+    let noon = u32::from(CATCH_UP_UNTIL) * 60;
+    // The local date and minute of an instant, to compare with today's press time.
+    let local = |t: &DateTime<Utc>| {
+        let t = t.with_timezone(&now.timezone());
+        (t.date_naive(), t.hour() * 60 + t.minute())
+    };
+    let today = now.date_naive();
+    let failed_today = state
+        .last_attempt
+        .get(&job.slug)
+        .is_some_and(|t| local(t).0 == today && local(t).1 >= at);
+    let up_at_press = state.up_since.is_some_and(|t| local(&t) <= (today, at));
+    let until = if failed_today || up_at_press {
+        noon.max(at + LATE_FOR_MIN)
+    } else {
+        noon
+    };
+    if !on_time && minute >= until {
+        return Decision::Skip(SkipWhy::Missed { until });
     }
     // A future-dated attempt (clock stepped back) is stale, or it would block retries for hours.
     let recent_failure = state.last_attempt.get(&job.slug).is_some_and(|t| {
@@ -115,6 +143,7 @@ mod tests {
     use super::*;
 
     const NY: Tz = chrono_tz::America::New_York;
+    const NOON: SkipWhy = SkipWhy::Missed { until: 12 * 60 };
 
     fn job(hour: u8, minute: u8, days: &[Day]) -> Schedule {
         Schedule {
@@ -159,7 +188,7 @@ mod tests {
 
     #[test]
     fn restart_after_noon_skips() {
-        assert_eq!(morning(at(12, 0)), Decision::Skip(SkipWhy::PastNoon));
+        assert_eq!(morning(at(12, 0)), Decision::Skip(NOON));
     }
 
     #[test]
@@ -171,7 +200,7 @@ mod tests {
     #[test]
     fn afternoon_paper_late_skips() {
         let d = decide(&job(14, 0, &[]), at(14, 20), &DaemonState::default(), false);
-        assert_eq!(d, Decision::Skip(SkipWhy::PastNoon));
+        assert_eq!(d, Decision::Skip(NOON));
     }
 
     #[test]
@@ -218,9 +247,66 @@ mod tests {
             Decision::Skip(SkipWhy::RetryLater)
         );
         assert_eq!(decide(&j, at(5, 46), &s, false), Decision::Run);
+        assert_eq!(decide(&j, at(12, 5), &s, false), Decision::Skip(NOON));
+    }
+
+    /// #39: a retry 15 minutes on is past the on-time window; an afternoon paper used to be
+    /// dropped there, and so did one due at 11:45 or later.
+    #[test]
+    fn a_failed_afternoon_paper_is_retried_for_six_hours() {
+        for (h, m) in [(14u32, 0u32), (11, 50)] {
+            let j = job(h as u8, m as u8, &[]);
+            let mut s = DaemonState::default();
+            s.last_attempt
+                .insert("main".into(), at(h, m).with_timezone(&Utc));
+            let later = |min: i64| at(h, m) + chrono::Duration::minutes(min);
+            assert_eq!(
+                decide(&j, later(14), &s, false),
+                Decision::Skip(SkipWhy::RetryLater)
+            );
+            assert_eq!(decide(&j, later(15), &s, false), Decision::Run, "{h}:{m}");
+            assert_eq!(decide(&j, later(5 * 60), &s, false), Decision::Run);
+            let until = (h * 60 + m) + 6 * 60;
+            assert_eq!(
+                decide(&j, later(6 * 60), &s, false),
+                Decision::Skip(SkipWhy::Missed { until })
+            );
+        }
+    }
+
+    /// A failure yesterday doesn't stretch today's window.
+    #[test]
+    fn yesterdays_failure_is_not_todays() {
+        let mut s = DaemonState::default();
+        s.last_attempt.insert(
+            "main".into(),
+            (at(14, 0) - chrono::Duration::days(1)).with_timezone(&Utc),
+        );
         assert_eq!(
-            decide(&j, at(12, 5), &s, false),
-            Decision::Skip(SkipWhy::PastNoon)
+            decide(&job(14, 0, &[]), at(14, 20), &s, false),
+            Decision::Skip(NOON)
+        );
+    }
+
+    /// #39: another paper's long build held the daemon past this one's on-time window.
+    #[test]
+    fn a_paper_held_up_by_another_build_still_prints() {
+        let s = DaemonState {
+            up_since: Some(at(13, 0).with_timezone(&Utc)),
+            ..DaemonState::default()
+        };
+        assert_eq!(
+            decide(&job(14, 0, &[]), at(14, 40), &s, false),
+            Decision::Run
+        );
+        // a restart after the press time is still a missed edition, caught up only before noon
+        let s = DaemonState {
+            up_since: Some(at(14, 30).with_timezone(&Utc)),
+            ..DaemonState::default()
+        };
+        assert_eq!(
+            decide(&job(14, 0, &[]), at(14, 40), &s, false),
+            Decision::Skip(NOON)
         );
     }
 

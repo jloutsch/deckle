@@ -801,7 +801,9 @@ Mac.
 - **No Kindle Previewer needed.** Without Previewer, `digest run` still builds the paper and puts
   it in the export folders, says "no Kindle copy" in its notes, and queues nothing for a Kindle.
   Long reads then print inside the paper, unless an export takes them (`books = true`). With
-  Previewer installed, the Kindle gets its copy as before.
+  Previewer installed, the Kindle gets its copy as before. A folder that can't be written is a
+  line in the report, unless nothing took the paper (no folder, outbox or email): then the run
+  fails, and the Docker daemon tries again in 15 minutes.
 - **Only the morning run exports.** `digest run` does, like email; `digest build` and
   `--to <folder>` don't.
 - **Pruning** only removes `deckle-daily-YYYY-MM-DD.epub` files beyond `keep` (`.kepub.epub` in a

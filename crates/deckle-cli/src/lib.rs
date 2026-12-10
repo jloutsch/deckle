@@ -3309,19 +3309,8 @@ fn digest(
                             || cfg.remarkable.enabled
                             || cfg.email.enabled) =>
                 {
-                    let to: Vec<&str> = [
-                        (!cfg.export.is_empty()).then_some("the export folders"),
-                        reader_seen().then_some("the e-reader outbox"),
-                        cfg.remarkable.enabled.then_some("the reMarkable"),
-                        cfg.email.enabled.then_some("email"),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                    no_kindle = Some(format!(
-                        "no Kindle copy: {e}; the paper went to {} only",
-                        to.join(" and ")
-                    ));
+                    // Said after the run, from where the paper actually went (#34)
+                    no_kindle = Some(e.to_string());
                     // A long read with no book to become prints in the paper, unless an
                     // e-reader or an export folder takes it as a book.
                     if !reader_seen()
@@ -3387,7 +3376,6 @@ fn digest(
             // Keep the paper in the Morgue whatever happens to its conversion.
             let note = archive_to_morgue(&cfg, date, &built.epub, &gathered.without_nudges());
             built.notes.extend(note);
-            built.notes.extend(no_kindle);
             // Export folders, like email, belong to the morning run, not to `--to <folder>`.
             // A paper bound to one Kindle goes only there (many papers §4).
             let exports = match (&folder, &bound) {
@@ -3492,10 +3480,34 @@ fn digest(
                         false
                     }
                 };
+            // With no Kindle copy, nowhere took the paper when this stays true (#34): the run
+            // fails, so the daemon tries again rather than count it printed.
+            let mut nowhere = false;
             if located.is_none() {
                 // Nothing for a Kindle: the export folders, the e-reader or reMarkable outbox or
                 // the email were the delivery.
-                if exported || epub_queued || rm_queued || !to_usb {
+                // The EPUB outbox fills with no Previewer whether or not an e-reader was ever
+                // plugged in; it counts only for one that was.
+                let to: Vec<&str> = [
+                    exported.then_some("the export folders"),
+                    (epub_queued && reader_seen()).then_some("the e-reader outbox"),
+                    rm_queued.then_some("the reMarkable"),
+                    (!to_usb).then_some("email"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                let why = no_kindle.as_deref().unwrap_or("no Previewer");
+                if to.is_empty() {
+                    nowhere = true;
+                    built
+                        .notes
+                        .push(format!("no Kindle copy: {why}; nothing took the paper"));
+                } else {
+                    built.notes.push(format!(
+                        "no Kindle copy: {why}; the paper went to {} only",
+                        to.join(" and ")
+                    ));
                     reading_queue(&cfg)
                         .commit(date, &reading_outcomes)
                         .map_err(|e| format!("reading queue: {e}"))?;
@@ -3656,7 +3668,7 @@ fn digest(
                 }
                 text
             })?;
-            Ok(if failed.is_some() || undelivered {
+            Ok(if failed.is_some() || undelivered || nowhere {
                 ExitCode::from(EXIT_FAILURE)
             } else {
                 ExitCode::SUCCESS

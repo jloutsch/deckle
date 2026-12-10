@@ -46,6 +46,18 @@
 - **Release downloads can be checked.** Each release carries a `SHA256SUMS` for its files, and
   the files and the container image carry signed build provenance (`gh attestation verify`,
   docs/release.md). Running the workflow again no longer replaces a published release's files.
+- **A failed paper is tried again in the afternoon too.** In Docker, a paper due at 11:45 or
+  later that failed was never tried again, because the retry fell outside its window; neither
+  was one whose press time came while another paper was still building. Both are now printed
+  within six hours of their press time.
+- **A paper that went nowhere is a failed run.** With no Kindle Previewer, a paper whose export
+  folders, outbox and email all failed exited as printed, so Docker didn't try it again that
+  day. The run now fails, and its note says where the paper actually went, or that nothing
+  took it.
+- **Every edition sends the date it shows.** Picking a second date before the first one's
+  details arrived could leave the first date's details on screen, so Send again went to one date
+  and Show in Finder or Download to another. The panel now empties when you pick a date and shows
+  only that date's edition, and every button acts on it.
 
 ## 0.16.1 — safer pictures, feeds and listeners
 

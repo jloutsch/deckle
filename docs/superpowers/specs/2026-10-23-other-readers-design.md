@@ -167,7 +167,7 @@ enabled = false                    # the paper goes as PDF, books as EPUB (§13)
 ```
 
 - An export runs after every build, plugged in or not. A folder is always reachable, and it has no outbox.
-- `dir` follows the `~` rule `[reading] inbox` uses. A missing folder is a report line, not a failed run, the same as an email failure (send-to-Kindle email §13).
+- `dir` follows the `~` rule `[reading] inbox` uses. A missing folder is a report line, not a failed run, the same as an email failure (send-to-Kindle email §13). Unless nothing else took the paper: with no Kindle copy and every export, outbox and email failed, the run fails, so the daemon tries again instead of counting it printed (#34, 2026-12-04).
 - `deny_unknown_fields` and the `toml_edit` merge apply, as for every table.
 - **Email stays Kindle-only** in this spec (the `to` check in `mail.rs`). Opening it to any address is §13.
 
