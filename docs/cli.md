@@ -90,7 +90,9 @@ papers and `digest watch` start with no variable of their own, so they follow th
 - `previewer`: Kindle Previewer when it is installed, the built-in converter when it is not.
 - `native`: the built-in converter, even when Kindle Previewer is installed.
 
-A `previewer` saved in the app's settings stays `previewer`.
+A `previewer` saved in the app's settings stays `previewer`. So does an app settings file from
+a release before the setting (none of them saved it, and Previewer made their books): it reads
+as `previewer`. With no settings file at all, the default is `auto`.
 
 The Inbox, the Kitchen Book and `digest morgue send` follow the variable or the app's setting;
 the Inbox scan inside `digest run --converter` follows the flag.

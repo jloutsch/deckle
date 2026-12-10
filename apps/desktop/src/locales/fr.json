@@ -35,7 +35,7 @@
   "welcome.extras.puzzleBooks": "<b>Des livres de jeux sur lesquels écrire.</b> Mots croisés avec vos propres mots et définitions, mots mêlés, sudoku, échelles de mots, cryptogrammes, nonogrammes et labyrinthes, dans un livre qui accepte le stylet, comme sur un Kindle Scribe ou une reMarkable. L’onglet Puzzles en fait un en une minute.",
   "welcome.extras.shelf": "<b>Votre étagère.</b> Les livres que vous êtes en train de lire, un ancien surlignage et les mots cherchés cette semaine, lus sur votre propre Kindle, sur cet ordinateur uniquement.",
   "welcome.extras.ai": "<b>Un modèle d’IA, si vous le souhaitez.</b> Désactivé par défaut. Une fois activé, il fusionne en un seul le même article venu de plusieurs flux, écrit de courts résumés de rubrique et donne à vos livres des descriptions X-Ray et des résumés de chapitre. Il peut tourner gratuitement sur ce {machine} grâce à Ollama, sans que rien n’en sorte, ou chez un service payant.",
-  "welcome.extras.aiLink": "Réglages → IA s’occupe de la configuration.",
+  "welcome.extras.aiLink": "La configuration se fait dans Settings → AI.",
   "welcome.where.title": "Où trouver quoi",
   "welcome.where.dailyTab": "Daily",
   "welcome.where.daily": "Votre ville, vos flux et vos centres d’intérêt ; les rubriques dans l’ordre d’impression ; et Delivery : un Kindle par USB ou par e-mail, une Kobo, une PocketBook, une reMarkable ou n’importe quel dossier.",
@@ -47,7 +47,7 @@
   "welcome.where.puzzles": "Un livre de jeux sur lequel écrire, sept sortes, envoyé au Scribe ou enregistré pour une reMarkable.",
   "welcome.where.kindleTab": "Kindle",
   "welcome.where.kindle": "Ce qu’il contient, où vous en êtes, et ce que Deckle peut améliorer.",
-  "welcome.where.aiTab": "Réglages → IA",
+  "welcome.where.aiTab": "Settings → AI",
   "welcome.where.ai": "Désactivée, sur ce {machine} ou chez un service en ligne, pour X-Ray, les résumés de chapitre et la rédaction du journal.",
   "welcome.where.again": "Cet accueil se trouve dans Réglages → À propos si vous voulez le revoir.",
   "welcome.pages": "Pages",
@@ -81,8 +81,8 @@
   "daily.run.missedKindle": "Ce journal n’est pas arrivé sur votre Kindle. Il attend dans la boîte d’envoi et partira au prochain envoi.",
   "daily.run.missedReader": "Ce journal n’est pas arrivé sur votre Kobo ou PocketBook. Il attend dans la boîte d’envoi et partira au prochain envoi.",
   "converterOffer.title": "Créer des livres Kindle sans Kindle Previewer ?",
-  "converterOffer.body": "Cette version de Deckle peut créer elle-même des livres Kindle. C'est plus rapide et cela ne lance pas Kindle Previewer. Les livres qu'elle ne sait pas encore convertir passent toujours par Kindle Previewer. Le convertisseur intégré est en bêta.",
+  "converterOffer.body": "Cette version de Deckle peut créer elle-même des livres Kindle. C’est plus rapide et cela ne lance pas Kindle Previewer. Les livres qu’elle ne sait pas encore convertir passent toujours par Kindle Previewer. Le convertisseur intégré est en bêta.",
   "converterOffer.use": "Utiliser le convertisseur intégré",
   "converterOffer.keep": "Garder Kindle Previewer",
-  "converterOffer.note": "Vous pourrez le changer plus tard dans Réglages → Envoi."
+  "converterOffer.note": "Vous pourrez le changer plus tard dans Settings → Sending."
 }

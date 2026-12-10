@@ -162,7 +162,8 @@ pub enum Command {
         creator: Option<String>,
         #[arg(long)]
         previewer: Option<PathBuf>,
-        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `auto`).
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, then the desktop app's
+        /// saved setting, else `auto`).
         #[arg(long, value_enum)]
         converter: Option<ConverterArg>,
     },
@@ -209,7 +210,8 @@ pub enum Command {
         pages: Option<String>,
         #[arg(long)]
         previewer: Option<PathBuf>,
-        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `auto`).
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, then the desktop app's
+        /// saved setting, else `auto`).
         #[arg(long, value_enum)]
         converter: Option<ConverterArg>,
         /// Look up an Amazon edition on Open Library when the Kindle needs a real ASIN (network).
@@ -728,7 +730,8 @@ pub enum KindleCommand {
         include_reading: bool,
         #[arg(long)]
         previewer: Option<PathBuf>,
-        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `auto`).
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, then the desktop app's
+        /// saved setting, else `auto`).
         #[arg(long, value_enum)]
         converter: Option<ConverterArg>,
     },
@@ -940,7 +943,8 @@ pub enum LibraryCommand {
         yes: bool,
         #[arg(long)]
         previewer: Option<PathBuf>,
-        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `auto`).
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, then the desktop app's
+        /// saved setting, else `auto`).
         #[arg(long, value_enum)]
         converter: Option<ConverterArg>,
     },
@@ -983,7 +987,8 @@ pub enum DigestCommand {
         date: Option<String>,
         #[arg(long)]
         previewer: Option<PathBuf>,
-        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, else `auto`).
+        /// What makes the Kindle book (default: `DECKLE_KINDLE_CONVERTER`, then the desktop app's
+        /// saved setting, else `auto`).
         #[arg(long, value_enum)]
         converter: Option<ConverterArg>,
         #[arg(long)]

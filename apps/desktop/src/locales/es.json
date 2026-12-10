@@ -35,7 +35,7 @@
   "welcome.extras.puzzleBooks": "<b>Libros de pasatiempos para escribir en ellos.</b> Crucigramas con tus propias palabras y pistas, sopas de letras, sudokus, escaleras de palabras, criptogramas, nonogramas y laberintos, en un libro que acepta el lápiz de un Kindle Scribe o de un reMarkable. La pestaña Puzzles hace uno en un minuto.",
   "welcome.extras.shelf": "<b>De tu biblioteca.</b> Los libros que estás leyendo, un subrayado de otro día y las palabras que buscaste esta semana, leídos de tu propio Kindle, solo en este equipo.",
   "welcome.extras.ai": "<b>Un modelo de IA, si lo quieres.</b> Desactivado de forma predeterminada. Al activarlo, une en uno solo el mismo artículo de varios feeds, escribe breves resúmenes por sección y da a tus libros descripciones de X-Ray y resúmenes de capítulos. Puede funcionar gratis en este {machine} mediante Ollama, sin que nada salga de él, o en un servicio de pago.",
-  "welcome.extras.aiLink": "Se configura en Ajustes → IA.",
+  "welcome.extras.aiLink": "Se configura en Settings → AI.",
   "welcome.where.title": "Dónde está cada cosa",
   "welcome.where.dailyTab": "Daily",
   "welcome.where.daily": "Tu ciudad, tus feeds e intereses; las secciones en orden de impresión; y Delivery: un Kindle por USB o correo electrónico, un Kobo, un PocketBook, un reMarkable o cualquier carpeta.",
@@ -47,7 +47,7 @@
   "welcome.where.puzzles": "Un libro de pasatiempos para escribir en él, de siete tipos, enviado al Scribe o guardado para un reMarkable.",
   "welcome.where.kindleTab": "Kindle",
   "welcome.where.kindle": "Qué tiene, por dónde vas y qué puede mejorar Deckle.",
-  "welcome.where.aiTab": "Ajustes → IA",
+  "welcome.where.aiTab": "Settings → AI",
   "welcome.where.ai": "Desactivada, en este {machine} o en un servicio en línea, para X-Ray, los resúmenes de capítulos y el editor del periódico.",
   "welcome.where.again": "Esta bienvenida está en Ajustes → Acerca de, por si quieres verla de nuevo.",
   "welcome.pages": "Páginas",
@@ -84,5 +84,5 @@
   "converterOffer.body": "Esta versión de Deckle puede crear libros para Kindle por sí misma. Es más rápido y no inicia Kindle Previewer. Los libros que aún no puede convertir siguen yendo a Kindle Previewer. El conversor integrado está en beta.",
   "converterOffer.use": "Usar el conversor integrado",
   "converterOffer.keep": "Mantener Kindle Previewer",
-  "converterOffer.note": "Puedes cambiarlo más tarde en Ajustes → Envío."
+  "converterOffer.note": "Puedes cambiarlo más tarde en Settings → Sending."
 }

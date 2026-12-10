@@ -119,8 +119,9 @@ calibre plugins and forum recipes fix each of these one at a time, and they conf
 it all as one pipeline and picks the right trade-off for the Kindle that's plugged in. Drop the
 books in, plug the Kindle in, press **Send**.
 
-- **Enhanced Typesetting (KFX)**, with approximate page numbers, made by Kindle Previewer or,
-  without it, by Deckle's [built-in converter (beta)](docs/books.md#the-built-in-converter-beta).
+- **Enhanced Typesetting (KFX)**, with approximate page numbers, made by Deckle's
+  [built-in converter (beta)](docs/books.md#the-built-in-converter-beta), or by Kindle
+  Previewer, when it's installed, for a book the built-in converter can't do.
 - **Covers that stick.** On Kindles where it can, Deckle writes its own cover thumbnail and puts
   it back on every send.
 - **X-Ray.** The people and terms in the book. A Kobo or PocketBook gets them as a Who's who page
@@ -273,11 +274,11 @@ Setup for each is in [docs/daily.md](docs/daily.md#koreader-over-wi-fi).
 
 A Kindle Scribe can take the paper as a PDF its pen writes on. Kindle books and the Kindle's
 paper are made by Deckle's built-in converter (beta), Linux included, with Kindle Previewer (Mac
-and Windows), when it's installed, for a book the built-in converter can't do; its copy of the paper shows the weather
-strip a line a day, and each book it makes says so on its row. A book with math is made with each
-formula written as its text. Comics and fixed-layout EPUBs for a
-Kindle need Previewer; without it, each one fails on its own and the rest of the send goes. A
-Kobo, PocketBook or reMarkable needs neither. The whole table, with the Scribe and email on
+and Windows), when it's installed, for a book the built-in converter can't do. A paper the
+built-in converter makes shows the weather strip a line a day. Without Previewer, a book with
+math is made with each formula written as its text. Comics and fixed-layout EPUBs for a Kindle
+need Previewer; without it, each one fails on its own and the rest of the send goes. A Kobo,
+PocketBook or reMarkable needs neither. The whole table, with the Scribe and email on
 their own, is in [docs/readers.md](docs/readers.md).
 
 ## Install
@@ -292,9 +293,10 @@ their own, is in [docs/readers.md](docs/readers.md).
 2. **Optionally, install [Kindle Previewer 4](https://kdp.amazon.com/en_US/help/topic/G202131170)**
    (free, from Amazon, Mac and Windows). Comics and fixed-layout EPUBs for a Kindle need it.
    Other Kindle books are made by Deckle's built-in converter (beta), and by Previewer, when
-   it's installed, for any book the built-in converter can't do; **Settings → Sending → What makes the Kindle book** changes
-   that. If you upgrade with Previewer installed and chosen, Deckle asks once whether to use the
-   built-in converter. Deckle drives Previewer and doesn't bundle it.
+   it's installed, for any book the built-in converter can't do; **Settings → Sending → What
+   makes the Kindle book** changes that. Upgrading from an earlier Deckle keeps Kindle Previewer
+   making your books, and with Previewer installed, Deckle asks once whether to use the built-in
+   converter instead. Deckle drives Previewer and doesn't bundle it.
 3. **Set up your paper** on the Daily tab and turn on the morning schedule. For books, plug in the
    Kindle, drop files on the window and press **Send**.
 
@@ -375,9 +377,11 @@ fixtures and simulated devices. On real hardware it's verified on a **Kindle Scr
 comics included, and a **Kindle Paperwhite**; KOReader and the calibre connection are partly
 checked on those two. Other Kindles are pending, and Kobo, PocketBook and reMarkable, their pages
 on the Devices tab included, are tested only against simulated devices so far. Newer pieces have no
-device check recorded yet: the paper and puzzle books as PDFs to write on a Scribe, editing a
-book's details on a reader, and Kindle books made by the built-in converter, which is a beta. Results per device are in [docs/devices.md](docs/devices.md), and bug
-reports with your model and firmware are very welcome.
+device check recorded yet: the paper and puzzle books as PDFs to write on a Scribe, and editing a
+book's details on a reader. Kindle books made by the built-in converter (beta) passed one round of
+checks on a Kindle: cover, contents, footnotes, page numbers, math as text, X-Ray and book
+details. Results per device are in [docs/devices.md](docs/devices.md), and bug reports with your
+model and firmware are very welcome.
 
 On Linux, the Daily runs headless in a [container](docs/docker.md) (Docker, or Unraid's Apps tab), and Kindle
 books are made there by the built-in converter (beta); comics for a Kindle can't be, because Kindle

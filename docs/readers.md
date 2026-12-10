@@ -14,7 +14,8 @@ The README has the short table. This is the whole one, and how the paper reaches
 | **Boox, iPad, anything** | An export folder (iCloud Drive, Dropbox, a USB stick) gets each edition as EPUB or PDF, photos in color if you like |
 
 Only comics and fixed-layout EPUBs for a Kindle need Kindle Previewer; Deckle's built-in
-converter (beta) makes other Kindle books without it ([books.md](books.md#the-built-in-converter-beta)).
+converter (beta) makes other Kindle books without it
+([books.md](books.md#the-built-in-converter-beta)).
 Every setting is in [daily.md](daily.md).
 
 ## Reader by reader
@@ -35,10 +36,11 @@ Every setting is in [daily.md](daily.md).
 | The Kitchen Book | yes | – | yes | – | – | – | – | EPUB |
 
 Every cell is a feature of the free app. Kindle books and the Kindle's paper are made by Deckle's
-built-in converter (beta), with Kindle Previewer (Mac and Windows), when it's installed, for books
-the built-in converter can't do; comics and fixed-layout EPUBs for a Kindle need Previewer. A Kobo, PocketBook or
-reMarkable needs neither. The Linux container prints the paper for email and export folders,
-serves KOReader, and makes Kindle books with the built-in converter.
+built-in converter (beta), with Kindle Previewer (Mac and Windows), when it's installed, for
+books the built-in converter can't do; comics and fixed-layout EPUBs for a Kindle need
+Previewer. A Kobo, PocketBook or reMarkable needs neither. The Linux container prints the
+paper for email and export folders, serves KOReader, and makes Kindle books with the built-in
+converter.
 
 What has been checked on real hardware is in [devices.md](devices.md).
 

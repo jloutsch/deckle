@@ -1,22 +1,24 @@
-# Native KFX, phase 5 (what phase 4 left open): outcome so far
+# Native KFX, phase 5 (what phase 4 left open): outcome
 
 Date: 2026-12-09. Branch `feat/native-kfx-phase5`, from `e5c0ef45` (local, not pushed). Plan:
 `docs/superpowers/plans/2026-12-09-native-kfx-phase5.md`. Design:
 `docs/superpowers/specs/2026-11-10-native-kfx-design.md`. Previous: `2026-11-18-native-kfx-phase4-outcome.md`.
 
-Tasks 1 to 8 are done. Task 7 is the owner's Kindle checks below (passed). Task 8 made `auto` the
-default. Task 9 (the one-time upgrade question) is next.
+Tasks 1 to 9 are done. Task 7 is the owner's Kindle checks below (passed). Task 8 made `auto` the
+default; Task 9 added the one-time upgrade question. The final review's fixes follow them.
 
 ## Done (Tasks 1 to 6)
 
 - **Math and `data:` pictures no longer refuse the book (Tasks 1 to 3).** The built-in converter
   writes a formula as its `alttext`, else its text, and a `data:` picture as its `alt`. It counts
   that text like any other text toward the limits. Each case adds a warning ("math written as its
-  text in N places", "pictures with data: addresses written as their alt text in N places"). Under
-  `auto`, a book that still refuses is retried with the text kept, then goes to Kindle Previewer
-  when it is installed; the retry keeps only the second run's warnings. A `previewer` run with no
-  Previewer installed behaves as `native`. `convert()` takes the `KindleConverter` setting in
-  place of `auto: bool`.
+  text in N places", "pictures with data: addresses written as their alt text in N places"). The
+  book is first converted with the switch off. When Kindle Previewer is not installed and the
+  setting is `auto` or `previewer`, a book refused for math or an `<img>` `data:` picture is
+  converted again with the text written; the retry keeps only the second run's warnings. When
+  Previewer is installed, there is no retry: under `auto` the book goes to Previewer. `native`
+  never retries, so it still refuses math. `convert()` takes the `KindleConverter` setting in
+  place of `auto: bool`, which is what tells `native` apart from `previewer` without Previewer.
 - **A stylesheet is parsed once per book (Task 4, p2-3 closed).** 2,000 files that each link one
   9 MB sheet: 21.70 s and 1,227 MB before, 1.13 s and 200 MB after. The cache holds at most 64
   MiB of parsed sheet (counted as heap bytes, not source bytes: the source-bytes cap measured
@@ -41,24 +43,54 @@ default. Task 9 (the one-time upgrade question) is next.
 
 After the Kindle checks passed (checks 1 to 9), an unset converter setting is `auto`: the
 built-in converter first, and Kindle Previewer, when installed, for a book it refuses. This holds
-for the command line, the app's new settings and an unknown saved word. A saved `previewer`,
-`native` or `auto` is kept as written, so an owner who saved `previewer` stays on it. With no
-Previewer and no Kindle known (a Kobo household), the default makes no Kindle copy, as `previewer`
-did; only `native` always makes one. The "made by the built-in converter" warning and the
-once-per-run note stay tied to `previewer`.
+for the command line with no app settings file, a new install of the app, and an unknown saved
+word. A saved `previewer`, `native` or `auto` is kept as written. With no Previewer and no Kindle
+known (a Kobo household), the default makes no Kindle copy, as `previewer` did; only `native`
+always makes one. The "made by the built-in converter" warning and the once-per-run note stay
+tied to `previewer`. Tests that relied on `previewer` being the default now name it.
+
+## Task 9: the one-time question
+
+On the first start after the update, the app asks once whether to make Kindle books with the
+built-in converter (`ConverterOffer.tsx`), when the settings say `previewer`, the new
+`converter_offer_seen` is false, the welcome has been seen, the settings file reads, and
+Previewer is found. Either answer sets `converter_offer_seen`; "use the built-in converter" also
+sets `auto`. `converter_offer_seen` reads `false` from a file without it and `true` for a new
+install, so a new install is never asked. The dialog's words are in `en.json` with AI drafts in
+the five other languages.
+
+## Final review fixes
+
+- **Upgraders were not asked (C1).** Task 8 and 9 assumed released Deckles had saved
+  `kindle_converter`; none had (it came in 6082c38a, in no release), so every upgrader read as
+  `auto`, was never asked, and lost Previewer silently. A settings file that exists without the
+  key now reads `previewer` in the app and in the command line's `app_converter`; no file stays
+  `auto`. Plan decision 5 records the correction.
+- **Math with a TeX annotation was written twice (I1).** pandoc's `<semantics>` +
+  `<annotation>` came out as `E=mc2E=mc^2`. The math text now leaves out `<annotation>` and
+  `<annotation-xml>`.
+- **Docs and help (I2 to I4).** README, CHANGELOG, `books.md`, `cli.md` and the `--converter`
+  help now say what the code does; `devices.md` and the README's Status record the Kindle check.
+- **Smaller ones.** "in 1 place"; a `data:` picture in an SVG or CSS background has its own
+  refusal name so it is not converted twice; a sheet over the cache cap is reindexed in place,
+  and the cache is dropped after the last file; the Settings page names in five languages are the
+  English ones the app shows.
 
 ## Still open
 
 1. Done: the owner's Kindle checks (below) passed, checks 1 to 9.
 2. Whether Calibre 9.18.0 drops the two-point colour. Not re-run: running a downloaded 9.18.0
    was blocked, and 9.20 agrees with the port.
-3. Task 8 is done (above). Task 9 is next.
-4. Minor items deferred by the reviews are in
-   `.superpowers/sdd/2026-12-09-native-kfx-phase5/progress.md` (stale "refuses math" line in the
-   Unreleased changelog, time limit per conversion, two cache doc comments, three small tests).
+3. Before release, the owner opens the app once with a settings file from a release before
+   the setting and Previewer installed, and sees the question.
+4. Items the final review left: `heap_bytes` undercounts map overhead and allocator rounding (a
+   soft cap, measured on macOS), the test helper `kept_as_anew` can underflow on inputs no test
+   gives it, the `press_worker` lock test that failed once under load (unrelated code), the
+   `MADE_BY_BUILT_IN` coverage that moved to `previewer` for `library reprocess`, `kindle
+   upgrade` and the digest run, and the converter offer's focus and ARIA test (needs a DOM test
+   library).
 
 ## The books to check
-
 
 Made with the release build from this branch, in `.claude/signoff/` (git-ignored, not committed).
 Each run used a scratch `HOME`, `--to <folder>`, `--llm off --word-wise off --xray off`, except
@@ -85,7 +117,8 @@ EPUBs they came from are in its `epubs/` folder, and the script that makes them 
   formula with `display="block"` and no `alttext`, and one `data:` PNG with `alt` "A red square".
   The run's warnings, as printed: "convert: math written as its text in 2 places: the built-in
   converter can't draw math yet; convert: pictures with data: addresses written as their alt text
-  in 1 places". Kindle Previewer counted as missing, so `auto` stayed on the built-in converter.
+  in 1 places" (now "in 1 place"). Kindle Previewer counted as missing, so `auto` stayed on the
+  built-in converter.
 - **The language books** each have one chapter and one `<dc:language>`: `en-GB` and `de-AT`.
 - **Tom Sawyer** is the one Gutenberg book of the nine with a footnote that links both ways: a
   `[*]` mark (`id="fna1"`) in the file `74-h-4` links to `fn1`, and the note links back. The
@@ -120,7 +153,7 @@ env -i HOME="$S" TMPDIR="$S/tmp" PATH=/usr/bin:/bin \
 
 What `--xray auto` may send over the network: nothing. It builds the list from the book's own
 text; a network call happens only with `--llm anthropic|openai` or `--wikipedia`, both off here
-(`docs/cli.md`, README "What goes online"). Whether X-Ray shows on a book copied by hand to a
+(README, "What goes online"). Whether X-Ray shows on a book copied by hand to a
 real Kindle is unknown: `docs/devices.md` records it working only on a simulated mass-storage
 Kindle and a Scribe (opening on the device still to confirm). Check 5 is that test.
 

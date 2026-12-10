@@ -164,7 +164,9 @@ Each phase gets its own plan in `docs/superpowers/plans/` when the previous one 
 - **Setting:** `kindle_converter = auto | native | previewer` in `RunOptions` and app settings.
   `auto`: native for reflowable books; Previewer for fixed layout when found; fixed layout
   without Previewer keeps today's error. Phase 4 ships with `previewer` as the default when
-  Previewer is found and `native` otherwise; phase 5 switched the default to `auto` (an unset setting; a saved word is kept).
+  Previewer is found and `native` otherwise; phase 5 switched the default to `auto` for a new
+  install (no settings file). A saved word is kept, and a settings file without the key (every
+  release before phase 5) reads as `previewer`.
 - **Queue:** new entries store an unstamped `book.kfx`. Existing `book.kpf` entries still
   finish through `kpf_to_kfx`. `is_mobi` sniffing for fixed layout stays.
 - **Finish:** a new `deckle_kfx::convert::kfx_to_kfx(bytes, &ConvertOptions)` built from the
@@ -205,10 +207,11 @@ Until math (and anything else found in phase 3) is ported, the converter returns
 natively with that element as its text/alt text and a run warning naming it. (Phase 4: refused
 instead; see the note above.)
 
-Note, 2026-12-09 (phase 5): without Previewer, under the default and `auto`, a book refused for
+Note, 2026-12-09 (phase 5): without Previewer, under `auto` and `previewer`, a book refused for
 math or for a `data:` picture is converted again with `unsupported_as_text` on: math as its
-`alttext` or text, the picture as its alt text, each with one warning for the book. `native`
-still refuses them. Still refused: SVG pictures, `data:` pictures in SVG or CSS backgrounds,
+`alttext` or text (its annotations, such as TeX, left out), the picture as its alt text, each
+with one warning for the book. `native` still refuses them. `auto` is now the default for a new
+install; a settings file from a release before the setting reads as `previewer`. Still refused: SVG pictures, `data:` pictures in SVG or CSS backgrounds,
 WOFF2 fonts, tables holding `epub:switch`, list numbers too large.
 
 ## Keeping up with kfxgen

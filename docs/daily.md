@@ -401,7 +401,8 @@ where frost is rare (under 15 years in 30) gets no frost line.
 
 **Your Day** adds today's events from your calendars, plus one line when rain or snow is likely
 during one of them ("Rain likely around 4 PM, during School pickup."). Private and confidential
-events print as "Busy". Add calendars in the Daily tab's **The paper → Your Day**, or in `digest.toml`:
+events print as "Busy". Add calendars in the Daily tab's **The paper → Your Day**, or in
+`digest.toml`:
 
 ```toml
 [day]
@@ -806,9 +807,11 @@ Mac.
 - **No Kindle Previewer needed.** Without Previewer and with no Kindle set up, `digest run`
   still builds the paper and puts it in the export folders, says "no Kindle copy" in its notes,
   and queues nothing for a Kindle. Long reads then print inside the paper, unless an export takes
-  them (`books = true`). With Previewer installed, the Kindle gets its copy as before (made by the built-in converter, with Previewer for what it can't do); without
-  it, the built-in converter (beta) makes the copy when a Kindle is set up (named, seen by the
-  app, or plugged in) or the setting is the built-in converter on its own ([cli.md](cli.md#kindle-conversion)).
+  them (`books = true`). With Previewer installed, the Kindle gets its copy (under the default,
+  made by the built-in converter, with Previewer for what it can't do); without it, the
+  built-in converter (beta) makes the copy when a Kindle is set up (named, seen by the app, or
+  plugged in) or the setting is the built-in converter on its own
+  ([cli.md](cli.md#kindle-conversion)).
   That copy shows the weather strip a line a day ([the weather page](#the-weather-page)); under
   the **Kindle Previewer when installed** setting its report says "convert: made by the built-in
   converter (beta); Kindle Previewer is not installed".

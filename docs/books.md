@@ -79,9 +79,10 @@ styles.
 Deckle can make a Kindle book from a reflowable EPUB itself, with no Kindle Previewer: its
 built-in converter is a Rust port of jloutsch's kfxgen. It runs on Mac, Windows and Linux, in
 the container too, and goes nowhere online. The KFX it makes is finished like one from
-Previewer: cover, page numbers, X-Ray and Word Wise. It is a beta: its books were checked on a
-real Kindle (they open, with cover, contents, page numbers, X-Ray and footnotes), but few books
-have been through it so far.
+Previewer: cover, page numbers, X-Ray and Word Wise. It is a beta: its books passed one round of
+checks on a real Kindle (cover, contents, footnotes, page numbers, math as text, two languages,
+book details and X-Ray; see [devices.md](devices.md#the-built-in-converter-beta)), but few
+books have been through it so far.
 
 **Settings → Sending → What makes the Kindle book** (or `--converter`, see
 [cli.md](cli.md#kindle-conversion)) chooses:
@@ -92,33 +93,39 @@ have been through it so far.
   it isn't.
 - **Built-in converter (beta)**: always the built-in converter, even with Previewer installed.
 
-A setting you already saved is kept; only a Deckle with nothing saved starts on the default.
-If you had chosen Kindle Previewer and it's installed, the first start after the update asks once
-whether to switch to the built-in converter; either answer can be changed here later.
+A new install starts on the default, and a setting you saved is kept. Earlier releases had no
+such setting and always used Previewer when it was installed, so a settings file from one reads
+as **Kindle Previewer when installed**: your books are made as before. If Previewer is installed,
+the first start after the update asks once whether to switch to the built-in converter; either
+answer can be changed here later.
 
 Comics and fixed-layout EPUBs always go to Previewer.
 
-**What it writes as text.** Without Previewer, under the default or **Kindle Previewer when installed**, math
-(MathML) is written as its `alttext`, or its text when it has none, and a picture with a `data:`
-address as its alt text (nothing, when it has none). The book's notes say how many places, for
-example "math written as its text in 3 places: the built-in converter can't draw math yet".
-Deckle first tries the book without this and converts it again only when it was refused for
-math or a `data:` picture. With Previewer installed, those books go to Previewer, and with the
-built-in converter chosen on its own they are refused (below).
+**What it writes as text.** When Previewer isn't installed, under the default or **Kindle
+Previewer when installed**, math (MathML) is written as its `alttext`, or as its text when it
+has none (leaving out a TeX or other annotation, so a formula is written once), and a picture
+with a `data:` address as its alt text (nothing, when it has none). The book's notes say how
+many places, for example "math written as its text in 3 places: the built-in converter can't
+draw math yet". Deckle first tries the book without this and converts it again only when it was
+refused for math or a `data:` picture. With Previewer installed, under the default, those books
+go to Previewer; with the built-in converter chosen on its own they are refused (below).
 
 **What it refuses.** These books are refused with a message naming what it can't do yet:
 
-- math (MathML), when the built-in converter is chosen on its own or Previewer is installed;
+- math (MathML) and pictures embedded in the page as `data:` addresses, when the built-in
+  converter is chosen on its own, or when Previewer is installed (under the default Previewer
+  then makes the book);
+- `data:` pictures in an SVG or a CSS background, always;
 - SVG pictures: an SVG file in the book, or a picture drawn with SVG shapes;
 - WOFF2 fonts;
 - preformatted text, such as code listings in `<pre>` (jloutsch/deckle#101);
 - pictures in table cells and list items (jloutsch/deckle#100), and CSS `clear` on a picture
   in vertical text;
 - some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
-- pictures embedded in the page as `data:` addresses, when the built-in converter is chosen on
-  its own or Previewer is installed, and always when they sit in an SVG or a CSS background;
+- list numbers too large to write (2^63 or more);
 - a book past one of the EPUB to KFX [size limits](#size-limits), or one that takes longer
-  than 300 seconds to convert. A book at any one limit is converted in under 1 GiB of working
+  than 300 seconds to convert (up to twice that when it converts the book again with math or
+  `data:` pictures as text). A book at any one limit is converted in under 1 GiB of working
   memory, or refused before it gets there.
 
 `crates/deckle-kfxgen/DIVERGENCES.md` lists every case, with the smallest input that meets it.
@@ -126,12 +133,14 @@ Deckle's own books convert: the paper's weather strip, five pictures in table ce
 a line a day for the built-in converter ([daily.md](daily.md#the-weather-page)).
 
 **What you see.** Under **Kindle Previewer when installed** with no Previewer, a book the
-built-in converter made says so on its row and in the command line's report: "convert: made by the built-in converter (beta);
-Kindle Previewer is not installed". Under any choice with no Previewer, a refused book fails with the reason. When the reason is content it can't do yet and Previewer
-isn't installed, the message adds "Kindle Previewer can convert this book if you install it."
-(not when the built-in converter is chosen, and in the app only on a Mac or PC). Under the
-default with Previewer installed, Previewer makes the book instead, and the run's notes say
-why, for example "convert: the built-in converter can't do math yet; trying Kindle Previewer".
+built-in converter made says so on its row and in the command line's report: "convert: made by
+the built-in converter (beta); Kindle Previewer is not installed". Under any choice with no
+Previewer, a refused book fails with the reason. When the reason is content it can't do yet and
+Previewer isn't installed, the message adds "Kindle Previewer can convert this book if you
+install it." (not when the built-in converter is chosen, and in the app only on a Mac or PC).
+Under the default with Previewer installed, Previewer makes the book instead, and the run's
+notes say why, for example "convert: the built-in converter can't do math yet; trying Kindle
+Previewer".
 
 ## Size limits
 
@@ -165,7 +174,7 @@ about 2.6 GB of working memory (about 3.8 GB of the app's).
 | EPUB to KFX: contents entries, and boxes (bordered or filled blocks), nested inside one another | 32 levels |
 | EPUB to KFX: a numbered list's numbers | below 2^63 (9,223,372,036,854,775,808) |
 | EPUB to KFX: warnings kept for one book (past this, the last line says how many more), and the characters of a title, file name or link copied into a warning (a longer one is cut, ending "…") | 1,000 per book, 200 characters |
-| EPUB to KFX: time for one book | 300 seconds |
+| EPUB to KFX: time for one book (a second conversion with math or `data:` pictures written as text has its own) | 300 seconds |
 | CSS rules in one book file (a rule for each selector of a list), and classes Calibre's flattening gives one book file | 50,000 |
 | CSS declarations in one book file (a shorthand counts once for each declaration it stands for; each 64 bytes of a declaration, selector or stylesheet counts once more) | 150,000 |
 | Matching one book file's CSS selectors to its elements: an element checked against part of a selector counts once (about 2 seconds of work) | 100 million |

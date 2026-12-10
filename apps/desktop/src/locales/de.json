@@ -35,7 +35,7 @@
   "welcome.extras.puzzleBooks": "<b>Rätselbücher zum Hineinschreiben.</b> Kreuzworträtsel mit Ihren eigenen Wörtern und Fragen, Suchrätsel, Sudoku, Wortleitern, Kryptogramme, Nonogramme und Labyrinthe, als Buch, in das Sie auf einem Kindle Scribe oder einem reMarkable mit dem Stift schreiben können. Der Tab Puzzles erstellt eins in einer Minute.",
   "welcome.extras.shelf": "<b>Aus Ihrem Regal.</b> Die Bücher, die Sie gerade lesen, eine frühere Markierung und die Wörter, die Sie diese Woche nachgeschlagen haben, gelesen von Ihrem eigenen Kindle, nur auf diesem Computer.",
   "welcome.extras.ai": "<b>Ein KI-Modell, wenn Sie eines möchten.</b> Standardmäßig aus. Eingeschaltet fasst es denselben Artikel aus mehreren Feeds zu einem zusammen, schreibt kurze Rubrikübersichten und gibt Ihren Büchern X-Ray-Beschreibungen und Kapitelzusammenfassungen. Es kann kostenlos über Ollama auf diesem {machine} laufen, ohne dass etwas das Gerät verlässt, oder bei einem kostenpflichtigen Dienst.",
-  "welcome.extras.aiLink": "Unter Einstellungen → KI richten Sie es ein.",
+  "welcome.extras.aiLink": "Unter Settings → AI richten Sie es ein.",
   "welcome.where.title": "Wo Sie was finden",
   "welcome.where.dailyTab": "Daily",
   "welcome.where.daily": "Ihre Stadt, Feeds und Interessen; die Rubriken in der Reihenfolge des Drucks; und Delivery: ein Kindle per USB oder E-Mail, ein Kobo, ein PocketBook, ein reMarkable oder ein beliebiger Ordner.",
@@ -47,7 +47,7 @@
   "welcome.where.puzzles": "Ein Rätselbuch zum Hineinschreiben, sieben Arten, an den Scribe geschickt oder für ein reMarkable gespeichert.",
   "welcome.where.kindleTab": "Kindle",
   "welcome.where.kindle": "Was darauf ist, wie weit Sie sind und was Deckle verbessern kann.",
-  "welcome.where.aiTab": "Einstellungen → KI",
+  "welcome.where.aiTab": "Settings → AI",
   "welcome.where.ai": "Aus, auf diesem {machine} oder bei einem Onlinedienst, für X-Ray, Kapitelzusammenfassungen und die Redaktion der Zeitung.",
   "welcome.where.again": "Diese Begrüßung finden Sie unter Einstellungen → Über, wenn Sie sie noch einmal sehen möchten.",
   "welcome.pages": "Seiten",
@@ -84,5 +84,5 @@
   "converterOffer.body": "Diese Version von Deckle kann Kindle-Bücher selbst erstellen. Das geht schneller und startet Kindle Previewer nicht. Bücher, die sie noch nicht umwandeln kann, gehen weiterhin an Kindle Previewer. Der eingebaute Konverter ist in der Beta.",
   "converterOffer.use": "Eingebauten Konverter verwenden",
   "converterOffer.keep": "Kindle Previewer behalten",
-  "converterOffer.note": "Das lässt sich später unter Einstellungen → Senden ändern."
+  "converterOffer.note": "Das lässt sich später unter Settings → Sending ändern."
 }
