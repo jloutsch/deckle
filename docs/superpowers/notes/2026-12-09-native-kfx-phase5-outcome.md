@@ -61,7 +61,8 @@ the X-Ray copy below.
 | Math check | `Signoff, Deckle - Math check.kfx` | 55 KB | `--converter auto --previewer /nonexistent` |
 | Language check en-GB | `Signoff, Deckle - Language check en-GB.kfx` | 66 KB | `--converter native` |
 | Sprachpruefung de-AT | `Signoff, Deckle - Sprachpruefung de-AT.kfx` | 97 KB | `--converter native` |
-| Footnote check with X-Ray | `xray/Signoff, Deckle - Footnote check.kfx` and its `.sdr` folder | 60 KB | `--converter native --cde ebok --xray auto` |
+| Footnote check with X-Ray and page numbers | `xray/Signoff, Deckle - Footnote check.kfx` and its `.sdr` folder | 61 KB | `--converter native --pages auto --cde ebok --xray auto` |
+| Footnote check with page numbers | `pages/Signoff, Deckle - Footnote check.kfx` | 61 KB | `--converter native --pages auto` |
 | Tom Sawyer (optional) | `Twain, Mark - The Adventures of Tom Sawyer, Complete.kfx` | 17.1 MB | `--converter native` |
 
 All are under `/Users/justin/GitHub/deckle/.claude/worktrees/phase5/.claude/signoff/`. The small
@@ -104,7 +105,7 @@ folder, and turns off the AI and Word Wise:
 S=$(mktemp -d); mkdir -p "$S/tmp" "xray"
 env -i HOME="$S" TMPDIR="$S/tmp" PATH=/usr/bin:/bin \
   /Users/justin/GitHub/deckle/.claude/worktrees/phase5/target/release/deckle run \
-  epubs/footnote-check.epub --to xray --converter native \
+  epubs/footnote-check.epub --to xray --converter native --pages auto \
   --cde ebok --xray auto --llm off --word-wise off
 ```
 
@@ -118,26 +119,33 @@ Kindle and a Scribe (opening on the device still to confirm). Check 5 is that te
 
 Write what you saw after each "Result". Name the Kindle model and firmware at the top.
 
-Kindle model and firmware: ___
+Kindle model and firmware: ___ (first pass 2026-12-09: checks 1-4, 6-8)
 
 1. **Cover.** Each book shows a cover on the Home screen (the small books have a generated one).
-   Result: ___
+   Result: pass.
 2. **Contents.** The Go To / contents menu lists the chapters and each entry opens the right
-   place (the Footnote check has two entries, the others one). Result: ___
+   place (the Footnote check has two entries, the others one). Result: pass.
 3. **A footnote opens and returns.** In the Footnote check, chapter 1, tap `[1]` after "first
    program": the note opens, and its `[1]` returns you to the text. Repeat for `[2]` and for `[3]`
-   in chapter 2. Result: ___
-4. **Page numbers.** The Footnote check shows page numbers (approximate pages). Result: ___
+   in chapter 2. Result: pass ([1], [2], [3] open and return).
+4. **Page numbers.** The Footnote check shows page numbers (approximate pages). Result, first
+   pass: "Page in book" said not available. Cause: the first books were made without
+   `--pages`, and Deckle adds a page list only with `--pages auto` (the app's "pages auto"
+   setting); the checklist was wrong to expect pages from them. Rebuilt with `--pages auto` (3
+   pages): `xray/` and `pages/`. Second pass, with the `xray/` copy: ___
 5. **X-Ray, if enabled.** With the `xray/` copy only. X-Ray opens and lists the 2 terms found
    (0 people); long-press a name in the text. Skip with a note if the Kindle will not take it.
    Result: ___
 6. **The math book shows each formula as text.** "E equals m c squared" in the sentence, the
-   block formula as its text, and "A red square" where the picture was. Result: ___
+   block formula as its text (`12`, the digits of 1/2, since it has no `alttext`), and "A red
+   square" where the picture was. Result: pass.
 7. **About this book, or the file's details.** They show kfxgen's `book_id`, publisher "kfxgen"
    when the EPUB has none (the small books have none), and the KPR 3.98.0 audit entry.
-   Result: ___
+   Result: the Kindle's details show the title and "Deckle Signoff"; it does not display the
+   `book_id`, publisher or audit entry, so those are checked in the files.
 8. **Language.** The `en-GB` book and the `de-AT` book both open, and the Kindle's language
-   settings (dictionary, hyphenation, quote style) are right for each. Result: ___
+   settings (dictionary, hyphenation, quote style) are right for each. Result: pass (both open
+   with a cover and one contents entry; the dictionary follows the language).
 9. **Optional: Tom Sawyer.** It opens, and the footnote mark `[*]` after "play hookey this
    evening" opens its note and returns. Result: ___
 
