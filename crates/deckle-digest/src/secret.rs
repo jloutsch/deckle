@@ -20,6 +20,14 @@ pub const SERVICE: &str = "com.casavargas.deckle.smtp";
 /// The headless fallback, read only when there is no keychain.
 pub const ENV: &str = "DECKLE_SMTP_PASSWORD";
 
+/// The app's AI and image API keys (#28), one entry each: [`LLM_KEY`] and
+/// [`ILLUSTRATIONS_KEY`]. Where there is no keychain (Docker) they stay in `settings.json`.
+pub const API_SERVICE: &str = "com.casavargas.deckle.api";
+/// The account of the AI (LLM) key under [`API_SERVICE`].
+pub const LLM_KEY: &str = "llm";
+/// The account of the cookbook's image key under [`API_SERVICE`].
+pub const ILLUSTRATIONS_KEY: &str = "illustrations";
+
 /// `<username>@<smtp_host>`: a new username or host is a new entry, so a stale password never
 /// goes to the wrong server.
 pub fn account(cfg: &EmailConfig) -> String {

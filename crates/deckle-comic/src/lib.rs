@@ -403,7 +403,14 @@ impl Page {
     /// Reads the image's header: its real format (not its file name's) and its size.
     fn probe(source: String, bytes: &[u8]) -> Result<Self, ComicError> {
         let bad = || ComicError::BadPage(source.clone());
-        let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        // The same guards as a page's decode (`pages::decode`): reading a PNG's size reads its
+        // palette, and a damaged one panics the decoder; a JPEG too costly to decode is refused
+        // here, at import, not when the book is made.
+        let bytes = deckle_limits::png::defused(bytes).map_err(|_| bad())?;
+        if !pages::jpeg_fits(&bytes) {
+            return Err(bad());
+        }
+        let reader = image::ImageReader::new(std::io::Cursor::new(&*bytes))
             .with_guessed_format()
             .map_err(|_| bad())?;
         let (ext, media_type) = match reader.format() {
@@ -418,7 +425,11 @@ impl Page {
             }
             None => return Err(bad()),
         };
-        let (width, height) = reader.into_dimensions().map_err(|_| bad())?;
+        let (width, height) =
+            deckle_limits::quietly("the page's decoder", || reader.into_dimensions())
+                .ok()
+                .and_then(Result::ok)
+                .ok_or_else(bad)?;
         if width == 0 || height == 0 {
             return Err(bad());
         }
@@ -744,6 +755,17 @@ mod tests {
         let out = tempfile::NamedTempFile::new().unwrap();
         let e = convert_with(src.path(), out.path(), None).unwrap_err();
         assert_eq!(e.to_string(), "page 1.png is more than 256 MB");
+    }
+
+    #[test]
+    fn a_page_with_a_damaged_png_palette_is_a_bad_page_not_a_crash() {
+        let Err(e) = Page::probe("p1.png".into(), &pages::damaged_palette_png()) else {
+            panic!("a damaged palette was read");
+        };
+        assert!(
+            matches!(e, ComicError::BadPage(ref p) if p == "p1.png"),
+            "{e}"
+        );
     }
 
     #[test]

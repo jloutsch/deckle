@@ -5,7 +5,7 @@
 import { patchExport } from "./pressView";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { deliveryGroups, exportFolderHint } from "./dailyRooms";
+import { deliveryGroups, exportFolderHint, householdNote } from "./dailyRooms";
 import { useCapabilities } from "./capabilities";
 import type { DeliveryRow } from "./dailyRooms";
 import { DEFAULT_EMAIL, DEFAULT_READER_SERVER, DEFAULT_WIRELESS } from "./types";
@@ -24,6 +24,7 @@ export default function DeliveryTab({
   emailBody,
   setupPress,
   pressBusy = false,
+  mainTitle = null,
 }: {
   draft: DailyConfig;
   setupPress: (index: number, folder: ExportConfig, enabled: boolean) => Promise<PressSetupStatus>;
@@ -31,6 +32,8 @@ export default function DeliveryTab({
   change: Change;
   /** The email settings, which keep their own password and test state. */
   emailBody: ReactNode;
+  /** The main paper's title when this is another paper, which can't change household settings. */
+  mainTitle?: string | null;
 }) {
   const caps = useCapabilities();
   const [open, setOpen] = useState<string | null>(null);
@@ -47,6 +50,8 @@ export default function DeliveryTab({
   };
 
   const body = (key: string): ReactNode => {
+    const household = householdNote(key, mainTitle);
+    if (household) return <p className="muted small">{household}</p>;
     if (key === "usb")
       return (
         <label className="inline">
@@ -110,7 +115,7 @@ export default function DeliveryTab({
             </span>
           )}
           <span className="dl-status muted small">{r.status}</span>
-          {r.on === null ? <span /> : <input className="switch" type="checkbox" aria-label={`${r.name}: on`} checked={r.on} onChange={() => toggle(r.key, !r.on)} />}
+          {r.on === null ? <span /> : <input className="switch" type="checkbox" aria-label={`${r.name}: on`} checked={r.on} disabled={householdNote(r.key, mainTitle) !== null} onChange={() => toggle(r.key, !r.on)} />}
           {r.opens ? (
             <button className="icon small" aria-label={isOpen ? `Close ${r.name}` : `Open ${r.name}`} onClick={() => setOpen(isOpen ? null : r.key)}>
               <Icon name={isOpen ? "chevron-down" : "chevron-right"} size={14} />

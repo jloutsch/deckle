@@ -279,7 +279,7 @@ function Deckle() {
   // Fixed details show in the queue at once: the row is read again from the library's copy.
   const refreshRow = async (book: BookState) => {
     const [row] = await api.inspectBooks([book.path]);
-    if (row) setBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, title: row.title, authors: row.authors, series: row.series, cover: row.cover ?? b.cover } : b)));
+    if (row) setBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, title: row.title, authors: row.authors, author_list: row.author_list, series: row.series, cover: row.cover ?? b.cover } : b)));
     await loadCatalog();
   };
 
@@ -751,7 +751,7 @@ function Deckle() {
             return (
               <EditDetails
                 heading="Change title & author for this send"
-                initial={b.edit ?? { title: b.title, authors: b.authors ? [b.authors] : [], series: null }}
+                initial={b.edit ?? { title: b.title, authors: b.author_list, series: null, keep_series: true }}
                 note={`Written into the copy that's sent${library?.root ? " and kept in your library" : ""}; the file you added isn't changed.${inLibrary ? " To change the library's copy for good, use Edit details… from the library." : ""}`}
                 action="Use these"
                 onCancel={() => setEditingId(null)}
@@ -825,9 +825,12 @@ function Deckle() {
             </div>
           )}
           {books.length === 0 && docked ? (
-            <div className="dock-empty muted">
-              <p>Nothing to send yet.</p>
-              <p className="small">Pick books from your library, or drop EPUBs, PDFs and Word documents here.</p>
+            <div className="dock-empty">
+              <div className="dock-empty-icon" aria-hidden="true">
+                <Icon name="download" size={18} />
+              </div>
+              <p className="dock-empty-title">Nothing to send yet</p>
+              <p className="muted small">Pick covers on the left, or drop EPUBs, PDFs and Word files here</p>
             </div>
           ) : books.length === 0 ? (
             <div className="dropzone-inner">

@@ -19,6 +19,7 @@ fn ctx_in(dir: &Path, web: bool) -> Ctx {
             preload: Mutex::new(vec!["/books/a.epub".into()]),
             preload_target: Mutex::new(None),
             start_tab: "books",
+            keys: Box::new(deckle_digest::secret::MemoryKeyring::unavailable()),
         },
         events: Arc::new(NoEvents),
         exe: PathBuf::from("/opt/deckle/deckle"),

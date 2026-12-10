@@ -8,6 +8,9 @@ on:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+# Read-only token for every job; a job that needs more says so itself.
+permissions:
+  contents: read
 jobs:
   # Which parts a pull request touches. A job it doesn't touch is skipped, and a skipped job
   # counts as passed for required checks. A push to main runs everything.
@@ -20,14 +23,17 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       docker: ${{ steps.filter.outputs.docker }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
             rust:
               - 'crates/**'
               - 'apps/desktop/src-tauri/**'
+              # read by Rust tests: dispatch.rs checks api.ts, src-tauri's config.rs package.json
+              - 'apps/desktop/src/api.ts'
+              - 'apps/desktop/package.json'
               - 'data/**'
               - 'fixtures/**'
               - 'docs/formats/**'
@@ -63,6 +69,18 @@ jobs:
               - 'Cargo.lock'
               - 'LICENSE'
               - '.github/workflows/ci.yml'
+  # Known advisories in Cargo.lock (RustSec database, #21). Fails on a vulnerability; crates
+  # only reported unmaintained or unsound are listed in the log but don't fail it.
+  audit:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-audit
+      - run: cargo audit
   rust:
     needs: changes
     if: github.event_name == 'push' || needs.changes.outputs.rust == 'true'
@@ -72,12 +90,15 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-04
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@ea36d934ebe0b418d6cef76380507ed1b1d2b72a # nextest branch, 2026-12-04
+        with:
+          tool: nextest
       # The workspace includes the Tauri app, which links WebKitGTK and friends on Linux.
       - if: runner.os == 'Linux'
         run: |
@@ -96,7 +117,7 @@ jobs:
       # nextest runs every test in its own process and the test binaries in parallel (cargo
       # test runs the binaries one after another). The workspace has no doctests to miss.
       - run: cargo nextest run --workspace --profile ci
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: python -m pip install -r tools/requirements-press.txt
@@ -108,7 +129,7 @@ jobs:
     if: github.event_name == 'push' || needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -f docker/Dockerfile -t deckle:ci .
       - name: Image size and linked libraries
         run: |
@@ -122,7 +143,7 @@ jobs:
     if: github.event_name == 'push' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y luajit
       - run: luajit crates/deckle-core/koplugin/tests/logic_test.lua
       - run: for f in crates/deckle-core/koplugin/deckle.koplugin/*.lua crates/deckle-core/koplugin/tests/*.lua; do luajit -b "$f" /dev/null || exit 1; done
@@ -132,16 +153,31 @@ jobs:
     if: github.event_name == 'push' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@nextest
-      # calibre's own Linux installer (the current release), as calibre's site gives it.
-      - run: |
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-04
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@ea36d934ebe0b418d6cef76380507ed1b1d2b72a # nextest branch, 2026-12-04
+        with:
+          tool: nextest
+      # calibre's own Linux build at a fixed version, checked against the SHA-512 calibre
+      # publishes, and unpacked without root (#21). To move to a newer calibre, change the
+      # version and the sum from https://calibre-ebook.com/signatures/calibre-<v>-x86_64.txz.sha512
+      - env:
+          CALIBRE_VERSION: "9.19.0"
+          CALIBRE_SHA512: 907e477a74f1292deaea822a1dc110fd420fcfc6d4e62746edbfd9749b15a87513fb4c8047f1e9dd39726a980fbe80de1cf74ce1868f7943268716840ab278e7
+        run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xdg-utils xz-utils libegl1 libopengl0 libxcb-cursor0 libxkbcommon0 libglx0 libnss3
-          wget -nv -O- https://download.calibre-ebook.com/linux-installer.sh | sudo sh /dev/stdin
-          calibredb --version
+          sudo apt-get install -y --no-install-recommends xz-utils libegl1 libopengl0 libxcb-cursor0 libxkbcommon0 libglx0 libnss3
+          txz="$RUNNER_TEMP/calibre.txz"
+          curl -fsSL -o "$txz" "https://download.calibre-ebook.com/$CALIBRE_VERSION/calibre-$CALIBRE_VERSION-x86_64.txz"
+          echo "$CALIBRE_SHA512  $txz" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/calibre"
+          tar xJf "$txz" -C "$RUNNER_TEMP/calibre"
+          echo "$RUNNER_TEMP/calibre" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/calibre/calibredb" --version
       - run: cargo nextest run -p deckle-library -E 'test(real_calibredb)'
         env:
           DECKLE_REQUIRE_CALIBRE: "1"
@@ -151,8 +187,8 @@ jobs:
     if: github.event_name == 'push' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: python -m venv .venv-press
@@ -168,11 +204,11 @@ jobs:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.5.1
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm

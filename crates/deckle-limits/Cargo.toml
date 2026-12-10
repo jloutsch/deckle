@@ -13,12 +13,17 @@ default = []
 xml = ["dep:roxmltree"]
 # `state_file`: load and save state files without silently replacing them.
 state = ["dep:tempfile", "dep:serde", "dep:serde_json"]
+# `picture::jpeg_fits`: a JPEG's decode estimated from its header, read by `image`'s decoder.
+jpeg = ["dep:zune-jpeg", "dep:zune-core"]
 
 [dependencies]
 roxmltree = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+zune-jpeg = { workspace = true, optional = true }
+zune-core = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+image.workspace = true

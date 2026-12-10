@@ -2,6 +2,7 @@
 // Sections (Daily tab redesign §4): the page plan and where each section comes from, as one
 // list. A row opens beneath itself to its sources; every change saves as it's made.
 import { useEffect, useState } from "react";
+import { householdNote } from "./dailyRooms";
 import type { ReactNode } from "react";
 import { platform } from "./platform";
 import { api } from "./api";
@@ -56,6 +57,7 @@ export default function SectionsTab({
   onReading,
   onNotice,
   footer,
+  mainTitle = null,
 }: {
   next: NextPaper | null;
   draft: DailyConfig;
@@ -74,6 +76,8 @@ export default function SectionsTab({
   onNotice: (m: string) => void;
   /** What's left of the paper's own settings, until they move to their sheet. */
   footer?: ReactNode;
+  /** The main paper's title when this is another paper, which can't change household settings. */
+  mainTitle?: string | null;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   // A row just added: its first field takes focus when it appears
@@ -84,6 +88,8 @@ export default function SectionsTab({
   const rows = next.plan;
 
   const body = (r: PagePlanRow): ReactNode => {
+    const household = householdNote(r.kind, mainTitle);
+    if (household) return <p className="muted small">{household}</p>;
     switch (r.kind) {
       case "reading":
         return <ReadingBody draft={draft} change={change} flush={flush} onReading={onReading} onNotice={onNotice} />;

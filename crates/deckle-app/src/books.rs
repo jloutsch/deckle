@@ -161,7 +161,7 @@ pub fn book_preflight(
     path: String,
     cover: Option<CoverChoice>,
 ) -> Result<PreflightView, String> {
-    let settings = load_settings_from(&state.settings_file)?;
+    let settings = crate::commands::get_settings(state)?;
     preflight_with(Path::new(&path), &settings, cover.as_ref())
 }
 

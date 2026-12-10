@@ -280,7 +280,7 @@ commands! { ctx;
     get_settings {} => Ok(if ctx.web {
         commands::get_settings_masked(&ctx.state)
     } else {
-        commands::get_settings(&ctx.state)
+        commands::get_settings_shown(&ctx.state)
     }),
     highlights_set { folder: Option<String>, clippings: bool } => {
         let old = kindle::highlights_status().folder;

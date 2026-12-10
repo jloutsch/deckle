@@ -118,7 +118,8 @@ run. The batch size and part sizes stay as they are: they're the floor that also
 server Deckle can't configure.
 
 Keys: `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, or the API key field in the desktop settings
-(stored in Deckle's settings file; the keychain is a follow-up); Ollama needs none
+(kept in the system keychain, or in `settings.json` where there is none, as in Docker);
+Ollama needs none
 (`OLLAMA_API_KEY` only serves a proxy put in front of it). Defaults: `claude-sonnet-5-5`,
 `gpt-5-mini`, `qwen3:4b`. `max_tokens` scales with the candidate count (1024 + 120 per entity, max 16384);
 a `max_tokens` / `length` stop is reported as "answer truncated" rather than "not JSON".

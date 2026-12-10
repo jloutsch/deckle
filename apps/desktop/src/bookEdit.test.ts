@@ -17,6 +17,16 @@ describe("editing a book's details", () => {
     expect(editProblem(editFrom("x", "", "S", "two"))).toMatch(/number/);
     expect(editLabel(e)).toBe("Dune by Frank Herbert");
   });
+  it("keeps a series the dialog didn't know when none is typed (#24)", () => {
+    expect(editFrom("New", "Ann Author & Bob Writer", "", "", true)).toEqual({
+      title: "New",
+      authors: ["Ann Author", "Bob Writer"],
+      series: null,
+      keep_series: true,
+    });
+    expect(editFrom("New", "", "Saga", "2", true)).toEqual({ title: "New", authors: [], series: { name: "Saga", index: 2 } });
+    expect(editFrom("New", "", "", "")).not.toHaveProperty("keep_series");
+  });
   it("warns that Amazon keeps what it delivered", () => {
     expect(amazonRemoveNote({ kind: "amazon-own", class: "amazon-own" })).toMatch(/Manage Your Content/);
     expect(amazonRemoveNote({ kind: "sideloaded", class: "locked" })).toMatch(/sent to Kindle by email/);

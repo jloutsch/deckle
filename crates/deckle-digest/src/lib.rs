@@ -434,8 +434,14 @@ pub fn gather_with(
     net: &dyn Net,
     opts: &GatherOptions,
 ) -> Gathered {
-    // The editor follows the app's AI setting unless the paper's [llm] is its own.
-    let (llm, key) = cfg.llm.resolved(editor::AppAi::read());
+    // The editor follows the app's AI setting unless the paper's [llm] is its own. Read only
+    // when it does: the key is in the keychain (#28), and an editor that's off needs none.
+    let app = if cfg.llm.enabled && !cfg.llm.is_own() {
+        editor::AppAi::read()
+    } else {
+        editor::AppAi::Unknown
+    };
+    let (llm, key) = cfg.llm.resolved(app);
     let key = zeroize::Zeroizing::new(key);
     let cfg = if llm == cfg.llm {
         std::borrow::Cow::Borrowed(cfg)

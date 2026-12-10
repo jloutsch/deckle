@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { expect, test } from "vitest";
-import { daysLine, deliveryGroups, destinations, exportFolderHint, goesLine, stopLine, toggleDay } from "./dailyRooms";
+import { daysLine, deliveryGroups, destinations, exportFolderHint, goesLine, householdNote, stopLine, toggleDay } from "./dailyRooms";
 import { newExport } from "./exportsView";
 import type { DailyConfig, ReadershipView } from "./types";
 
@@ -118,4 +118,13 @@ test("on the web, the export-folder hint speaks of the server's folders", () => 
   expect(exportFolderHint(true)).toBe("A folder under /data your reader syncs from");
   expect(destinations(cfg(), true).find((r) => r.key === "exports")?.how).toBe(exportFolderHint(true));
   expect(destinations(cfg()).find((r) => r.key === "exports")?.how).toBe(exportFolderHint(false));
+});
+
+test("a second paper shows the household settings as set on the main paper (#68)", () => {
+  for (const key of ["reader_server", "wireless", "reading", "subscribed"]) {
+    expect(householdNote(key, "The Morning Post")).toBe("Set on The Morning Post: every paper shares it.");
+    expect(householdNote(key, null)).toBeNull();
+  }
+  expect(householdNote("email", "The Morning Post")).toBeNull();
+  expect(householdNote("feeds", "The Morning Post")).toBeNull();
 });

@@ -22,14 +22,19 @@ export function editProblem(e: BookEdit): string | null {
   return null;
 }
 
-/** The edit from the form's fields: an empty series name drops the series. */
-export function editFrom(title: string, authors: string, series: string, index: string): BookEdit {
+/**
+ * The edit from the form's fields: an empty series name drops the series, unless `keepSeries`
+ * (the dialog didn't know the book's series), when the book keeps its own.
+ */
+export function editFrom(title: string, authors: string, series: string, index: string, keepSeries = false): BookEdit {
   const n = index.trim() === "" ? null : Number(index.trim());
-  return {
+  const edit: BookEdit = {
     title: title.trim(),
     authors: authorsFromText(authors),
     series: series.trim() ? { name: series.trim(), index: n } : null,
   };
+  if (keepSeries && !edit.series) edit.keep_series = true;
+  return edit;
 }
 
 /** "Dune by Frank Herbert": what the queue and notices call an edited book. */
