@@ -86,8 +86,11 @@ pub struct Settings {
     pub previewer_path: Option<String>,
     /// What makes a Kindle book: `previewer` (Kindle Previewer when found, else the built-in
     /// converter), `native` or `auto`, as the command line's `--converter`. A word this Deckle
-    /// doesn't know reads, and is saved, as `previewer`: read it through
-    /// [`Settings::kindle_converter`].
+    /// doesn't know reads, and is saved, as `auto`: read it through
+    /// [`Settings::kindle_converter`]. A new install has `auto`; a settings file without the
+    /// key is from a release before the setting, when Kindle Previewer made the books, so it
+    /// reads `previewer` and the one-time question asks the owner.
+    #[serde(default = "converter_before_the_setting")]
     pub kindle_converter: String,
     /// `auto` (cover rule) | `pdoc` | `ebok`
     pub cde: String,
@@ -163,6 +166,11 @@ impl Default for Settings {
 }
 
 const DEFAULT_CONVERTER: &str = "auto";
+
+/// The converter of a settings file from before `kindle_converter` existed: Kindle Previewer.
+fn converter_before_the_setting() -> String {
+    "previewer".into()
+}
 
 /// The converter a settings word names, in the words `KindleConverter` reads and writes.
 fn converter_named(word: &str) -> Option<KindleConverter> {
@@ -2385,16 +2393,11 @@ mod tests {
             assert_eq!(back.kindle_converter(), c);
         }
         assert_eq!(Settings::default().kindle_converter, "auto");
-        // A file from before the setting, and one with a word this Deckle doesn't know.
-        for old in [
-            &br#"{"cde":"ebok"}"#[..],
-            br#"{"kindle_converter":"bogus"}"#,
-        ] {
-            std::fs::write(&file, old).unwrap();
-            let s = load_settings_from(&file).unwrap();
-            assert_eq!(s.kindle_converter, "auto");
-            assert_eq!(s.kindle_converter(), KindleConverter::Auto);
-        }
+        // A word this Deckle doesn't know.
+        std::fs::write(&file, br#"{"kindle_converter":"bogus"}"#).unwrap();
+        let s = load_settings_from(&file).unwrap();
+        assert_eq!(s.kindle_converter, "auto");
+        assert_eq!(s.kindle_converter(), KindleConverter::Auto);
         // Saving an unknown word writes the default.
         let odd = Settings {
             kindle_converter: "bogus".into(),
@@ -2404,6 +2407,40 @@ mod tests {
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(raw["kindle_converter"], "auto");
+    }
+
+    /// No released Deckle saved `kindle_converter`, so a settings file without it is an
+    /// upgrade from one whose books Kindle Previewer made: it reads `previewer`, and the
+    /// one-time question asks the owner. No file at all is a new install: `auto`.
+    #[test]
+    fn a_settings_file_without_the_converter_reads_previewer_and_no_file_reads_auto() {
+        use deckle_core::pipeline::KindleConverter;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let s = load_settings_from(&file).unwrap();
+        assert_eq!(s.kindle_converter, "auto");
+        assert!(s.converter_offer_seen, "a new install is not asked");
+        for old in [
+            "{}",
+            r#"{"welcome_seen":true}"#,
+            r#"{"cde":"ebok","llm_provider":"off","welcome_seen":true}"#,
+        ] {
+            std::fs::write(&file, old).unwrap();
+            let s = load_settings_from(&file).unwrap();
+            assert_eq!(s.kindle_converter, "previewer", "{old}");
+            assert_eq!(s.kindle_converter(), KindleConverter::Previewer, "{old}");
+            assert!(!s.converter_offer_seen, "{old}");
+            // Saved once, it is a choice like any other.
+            save_settings_to(&file, &s).unwrap();
+            let raw: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            assert_eq!(raw["kindle_converter"], "previewer", "{old}");
+        }
+        // A saved word is kept.
+        for word in ["auto", "native"] {
+            std::fs::write(&file, format!(r#"{{"kindle_converter":"{word}"}}"#)).unwrap();
+            assert_eq!(load_settings_from(&file).unwrap().kindle_converter, word);
+        }
     }
 
     /// Only an unset setting changes to `auto`: an owner who saved `previewer` keeps it.

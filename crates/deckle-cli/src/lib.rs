@@ -1168,8 +1168,9 @@ fn converter_from(
 }
 
 /// The desktop app's saved `kindle_converter` in its `settings.json` (read as `AppAi::read`
-/// reads the AI keys). A missing or unreadable file, a missing key or an unknown word is `None`:
-/// this source is never an error.
+/// reads the AI keys). A file without the key is from a release before the setting, when
+/// Kindle Previewer made the books: `previewer`, as the app reads it. A missing or unreadable
+/// file or an unknown word is `None`: this source is never an error.
 fn app_converter(path: &Path) -> Option<deckle_core::pipeline::KindleConverter> {
     use clap::ValueEnum;
     #[derive(serde::Deserialize)]
@@ -1178,7 +1179,9 @@ fn app_converter(path: &Path) -> Option<deckle_core::pipeline::KindleConverter> 
         kindle_converter: Option<serde_json::Value>,
     }
     let keys: Keys = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    let word = keys.kindle_converter?;
+    let Some(word) = keys.kindle_converter else {
+        return Some(deckle_core::pipeline::KindleConverter::Previewer);
+    };
     cli::ConverterArg::from_str(word.as_str()?, false)
         .ok()
         .map(Into::into)
@@ -7339,8 +7342,8 @@ mod tests {
         }
     }
 
-    /// The app's `settings.json` (a scratch one): its `kindle_converter`, and the default for
-    /// anything else, never an error.
+    /// The app's `settings.json` (a scratch one): its `kindle_converter`, `previewer` for a
+    /// file from before the setting, and `None` (the default) for anything else, never an error.
     #[test]
     fn the_apps_saved_converter_is_read_and_anything_else_is_none() {
         use deckle_core::pipeline::KindleConverter;
@@ -7362,11 +7365,15 @@ mod tests {
             read(r#"{"kindle_converter":"previewer"}"#),
             Some(KindleConverter::Previewer)
         );
+        // A file from before the setting (no release saved it): Previewer made that owner's
+        // books, as the app reads it too.
+        for old in ["{}", r#"{"llm_provider":"ollama"}"#] {
+            assert_eq!(read(old), Some(KindleConverter::Previewer), "{old}");
+        }
         for other in [
             r#"{"kindle_converter":"bogus"}"#,
             r#"{"kindle_converter":"Native"}"#,
             r#"{"kindle_converter":3}"#,
-            r#"{"llm_provider":"ollama"}"#,
             "not json",
         ] {
             assert_eq!(read(other), None, "{other}");

@@ -70,6 +70,20 @@ describe("The one-time converter offer", () => {
     expect(offerConverter(upgrader, missing)).toBe(false);
   });
 
+  it("is made to an owner whose settings file is from a release before the setting", () => {
+    // What the app reads from such a file, `{"welcome_seen":true}` say: no release saved
+    // `kindle_converter`, so it reads `previewer` (commands.rs, `converter_before_the_setting`).
+    const fromAnOldFile = { kindle_converter: "previewer", converter_offer_seen: false, welcome_seen: true, damaged: null } as Settings;
+    expect(offerConverter(fromAnOldFile, found)).toBe(true);
+    // A new install has no file: `auto`, and nothing to answer.
+    expect(offerConverter({ ...fromAnOldFile, kindle_converter: "auto", converter_offer_seen: true }, found)).toBe(false);
+  });
+
+  it("is shown by the app once the welcome is closed", () => {
+    expect(app).toContain('import ConverterOffer from "./ConverterOffer"');
+    expect(app).toMatch(/\{!welcomeOpen && offerConverter\(settings, previewer\) && <ConverterOffer settings=\{settings\} onSave=\{saveSettings\} \/>\}/);
+  });
+
   it("waits while Previewer has not been looked for", () => {
     expect(offerConverter(upgrader, null)).toBe(false);
   });
