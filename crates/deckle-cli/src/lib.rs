@@ -38,6 +38,17 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // Windows gives the main thread 1 MiB, which a debug build of the commands overflows.
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || main_on(args))
+        .map_or(ExitCode::FAILURE, |h| {
+            h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))
+        })
+}
+
+fn main_on(args: Vec<std::ffi::OsString>) -> ExitCode {
     let cli = match cli::Cli::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => {
