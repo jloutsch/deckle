@@ -2865,7 +2865,7 @@ fn svg_blocks_are_written_as_kfxgen_writes_them() {
         ),
         (
             format!("<svg {SVG}><image href=\"data:image/png;base64,AA\"/></svg>"),
-            "pictures embedded as data: URIs",
+            "pictures embedded as data: URIs in SVG or CSS",
         ),
     ] {
         match walk_error(&page(&body, "")) {

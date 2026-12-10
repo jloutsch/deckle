@@ -780,7 +780,8 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   definitions or a nested `<svg>`) is left out here too.
 - A picture source that is a `data:` URI (an `<img>`'s `src`, an SVG `<image>`'s href, a
   background picture's `url()`; `data:` in any case, nothing before it) is refused
-  (`Error::Unsupported`, "pictures embedded as data: URIs") before it is copied, until
+  (`Error::Unsupported`, "pictures embedded as data: URIs" for an `<img>`, "pictures embedded
+  as data: URIs in SVG or CSS" for the others) before it is copied, until
   calibre's `DataURL` step is ported. calibre's conversion runs that step before kfxgen
   (`ebooks/oeb/transforms/data_url.py`, from `plumber.py`): an `<img src="data:image/…">` it can
   decode becomes a file of the manifest, so kfxgen writes a token naming that file.
@@ -1310,12 +1311,12 @@ app turns it on when Kindle Previewer is missing) the book converts and each `<m
 written as its text: its `alttext` attribute, trimmed, or without one its own text with
 whitespace collapsed to single spaces. That own text leaves out each `<annotation>` and
 `<annotation-xml>` (in MathML's namespace or none), another form of the formula such as the TeX
-source pandoc writes, so a formula is written once. The text is an ordinary run of the paragraph around it,
-charged to the file's text budget like any text, and a `<math>` drawn as a block is a line of
-its paragraph as other inline blocks are. A `<math>` that is not shown writes nothing, and a
-block holding one is no longer refused. One warning per book says how many were written so:
-"math written as its text in N places: the built-in converter can't draw math yet". With the
-switch off nothing changes.
+source pandoc writes, so a formula is written once. The text is an ordinary run of the
+paragraph around it, charged to the file's text budget like any text, and a `<math>` drawn as
+a block is a line of its paragraph as other inline blocks are. A `<math>` that is not shown
+writes nothing, and a block holding one is no longer refused. One warning per book says how
+many were written so: "math written as its text in N places: the built-in converter can't
+draw math yet" ("1 place" for one). With the switch off nothing changes.
 
 ## `data:` pictures written as their alt text
 
@@ -1325,7 +1326,9 @@ kfxgen embeds a picture whose source is a `data:` address. The port refuses a bo
 `alt` text instead (nothing when it has none; one standing alone as a block becomes its own
 paragraph of that text, or no block), charged to the file's text budget like any text;
 the source is not copied. An SVG `<image>` or a CSS background picture with a `data:` address
-is refused still, with the switch on or off. One warning per book says how many `<img>`s were
-written so: "pictures with data: addresses written as their alt text in N places". A file left
-out of the book (kfxgen raises on it) counts nothing in this warning or the math one. With the
-switch off nothing changes.
+is refused still, with the switch on or off, under its own name ("pictures embedded as data:
+URIs in SVG or CSS"), so a book refused for one is not converted a second time with the switch
+on. One warning per book says how many `<img>`s were written so: "pictures with data:
+addresses written as their alt text in N places" ("1 place" for one). A file left out of the
+book (kfxgen raises on it) counts nothing in this warning or the math one. With the switch off
+nothing changes.

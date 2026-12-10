@@ -421,10 +421,10 @@ fn svg_and_css_data_pictures_are_still_refused_when_asked() {
         .descendants()
         .filter(|&n| file.dom.tag(n) == "p")
         .collect();
-    for (p, want) in ps
-        .iter()
-        .zip(["pictures embedded as data: URIs", "SVG pictures"])
-    {
+    for (p, want) in ps.iter().zip([
+        "pictures embedded as data: URIs in SVG or CSS",
+        "SVG pictures",
+    ]) {
         match walk.inline(*p) {
             Err(ItemError::Error(Error::Unsupported { feature, .. })) => assert_eq!(feature, want),
             other => panic!("{other:?}"),
@@ -1131,10 +1131,12 @@ fn a_data_uri_of_several_mb_is_refused_before_it_is_copied() {
 }
 
 /// Every place a picture source becomes a token or a reference refuses a `data:` one, in any
-/// case: an `<img>`, an SVG `<image>` (by `href` or `xlink:href`), a background picture.
+/// case: an `<img>`, an SVG `<image>` (by `href` or `xlink:href`), a background picture. The
+/// last three have a name of their own, as math written as text doesn't cover them.
 #[test]
 fn data_uri_pictures_are_refused_by_name() {
     let data = "pictures embedded as data: URIs";
+    let drawn = "pictures embedded as data: URIs in SVG or CSS";
     let got = walk_page(
         "<p><img src=\"DATA:image/png,x\"/></p>\
          <p>a<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"j.png\"/>\
@@ -1143,10 +1145,11 @@ fn data_uri_pictures_are_refused_by_name() {
          <g><image xlink:href=\"Data:image/gif,x\"/></g></svg></p>",
         "",
     );
-    let refused = format!("Error(Unsupported {{ feature: {data:?}, file: \"OEBPS/a.xhtml\" }})");
+    let refused =
+        |f: &str| format!("Error(Unsupported {{ feature: {f:?}, file: \"OEBPS/a.xhtml\" }})");
     assert_eq!(
         got,
-        vec![Err(refused.clone()), Err(refused.clone()), Err(refused)]
+        vec![Err(refused(data)), Err(refused(drawn)), Err(refused(drawn))]
     );
 
     let file = page(
@@ -1159,7 +1162,7 @@ fn data_uri_pictures_are_refused_by_name() {
     let css = resolver.resolve(div).unwrap();
     match css_background_image(&file.dom, div, css.as_ref(), &file.href) {
         Err(ItemError::Error(Error::Unsupported { feature, file })) => {
-            assert_eq!(feature, data);
+            assert_eq!(feature, drawn);
             assert_eq!(file, "OEBPS/a.xhtml");
         }
         other => panic!("{other:?}"),

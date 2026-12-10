@@ -40,8 +40,8 @@ use crate::convert::inline_style::{
     span_margin_as_indent, without_negative_opening_margin,
 };
 use crate::convert::pictures::{
-    DATA_URI, SVG_IMAGE_SIZE, css_background_image, displays_as_block, img_size_hint, img_token,
-    is_data_uri, svg_draws_shapes_only, svg_image_refs, svg_text_paragraphs,
+    DATA_URI_DRAWN, SVG_IMAGE_SIZE, css_background_image, displays_as_block, img_size_hint,
+    img_token, is_data_uri, svg_draws_shapes_only, svg_image_refs, svg_text_paragraphs,
 };
 use crate::convert::resolver::{Resolved, Resolver};
 use crate::convert::{Error, ItemError, Raised};
@@ -1432,7 +1432,7 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
         }
         let refs = svg_image_refs(dom, svg);
         if refs.iter().any(|href| is_data_uri(href)) {
-            return Err(self.unsupported(DATA_URI));
+            return Err(self.unsupported(DATA_URI_DRAWN));
         }
         // Each picture block holds the `<svg>`'s own ids twice (`anchor_ids`, `anchor_offsets`).
         let own: usize = own_anchor_ids(dom, svg).map(str::len).sum();

@@ -41,8 +41,9 @@ use super::inline_style::{
     normalize_runs_with_anchors, parse_vertical_align, with_run_margin,
 };
 use super::pictures::{
-    DATA_URI, SVG_IMAGE_SIZE, img_float, img_inline_extras, img_size_hint, img_token, is_data_uri,
-    resolve_img_src, svg_draws_shapes_only, svg_image_refs, svg_text_paragraphs,
+    DATA_URI, DATA_URI_DRAWN, SVG_IMAGE_SIZE, img_float, img_inline_extras, img_size_hint,
+    img_token, is_data_uri, resolve_img_src, svg_draws_shapes_only, svg_image_refs,
+    svg_text_paragraphs,
 };
 use super::quotes::{QCss, QMarks, document_q_marks, plain_attr};
 use super::resolver::{Resolved, Resolver};
@@ -1570,7 +1571,7 @@ impl<'a, 's> Walk<'a, 's> {
         }
         let refs = svg_image_refs(dom, svg);
         if refs.iter().any(|href| is_data_uri(href)) {
-            return Err(self.unsupported(DATA_URI));
+            return Err(self.unsupported(DATA_URI_DRAWN));
         }
         for href in refs {
             self.resolver.charge(href.len())?;

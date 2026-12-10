@@ -262,6 +262,8 @@ pub fn read_book(path: &Path) -> Result<Book, Error> {
             first_pass_rules,
         });
     }
+    // The kept sheets (up to `MAX_LINKED_SHEET_BYTES`) are not needed past the last file.
+    drop(linked);
     let mut docs: Vec<(&Dom, &mut Flat)> =
         files.iter_mut().map(|f| (&f.dom, &mut f.flat)).collect();
     remove_fake_margins(&mut namer, &mut docs);
@@ -425,7 +427,6 @@ pub fn file_sheets(
                         parse_sheet_in(&budget, &text, Origin::Book, &path, 0, &mut import);
                     parsed.map(|mut sheet| {
                         sheet.page.clear();
-                        let sheet_at = reindexed(&sheet, next);
                         // A sheet whose import could not be read is not kept: the book stops.
                         let held = linked.held.saturating_add(heap_bytes(&sheet));
                         if failed.borrow().is_none() && held <= MAX_LINKED_SHEET_BYTES {
@@ -434,10 +435,16 @@ pub fn file_sheets(
                                 after.0.saturating_sub(before.0),
                                 after.1.saturating_sub(before.1),
                             );
+                            let sheet_at = reindexed(&sheet, next);
                             linked.held = held;
                             linked.sheets.insert(path, (sheet, charged));
+                            sheet_at
+                        } else {
+                            // Not kept: its own rules are moved, not copied, so a large sheet
+                            // is not held twice.
+                            reindex(&mut sheet, next);
+                            sheet
                         }
-                        sheet_at
                     })
                 }
             }
@@ -481,6 +488,14 @@ fn heap_bytes(sheet: &Sheet) -> usize {
         + rules
         + round(sheet.font_face.capacity() * size_of::<Decls>())
         + font_face
+}
+
+/// [`reindexed`] in place, for a sheet that is not kept: its `@page` rules already dropped.
+fn reindex(sheet: &mut Sheet, first: u32) {
+    for r in &mut sheet.rules {
+        r.index = first.saturating_add(r.index);
+    }
+    sheet.next_index = first.saturating_add(sheet.next_index);
 }
 
 /// `sheet`, read with its first rule index 0, as read with `first`: each index counted on from

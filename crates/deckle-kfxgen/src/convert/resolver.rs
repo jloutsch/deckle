@@ -10,9 +10,10 @@
 //! element already answered and gives each element on the way the answer, so each element is
 //! walked through once per kind of walk, however many descendants ask: a file costs one pass.
 //! The memos hold a few words per element; the values `resolve` keeps, those of [`KEPT`]
-//! elements, about 4 MB at most. Every copy, parse or case-fold of a value from the
-//! book is charged first ([`Resolver::charge`]), so a long value read for many elements ends in
-//! [`css::Error::Cascade`] after bounded work; kfxgen does that work for every element.
+//! elements, typically about 4 MB. That is not a hard bound: long values make them larger, and
+//! those are bounded by the file's text budget. Every copy, parse or case-fold of a value from
+//! the book is charged first ([`Resolver::charge`]), so a long value read for many elements
+//! ends in [`css::Error::Cascade`] after bounded work; kfxgen does that work for every element.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -1288,6 +1289,29 @@ mod tests {
         );
         assert!(file.dom.node_count() > KEPT + 32);
         kept_as_anew(&file, None);
+    }
+
+    /// A second call for an element gives the values the first call kept, not a copy worked
+    /// out again.
+    #[test]
+    fn a_second_call_gives_the_values_kept() {
+        let file = busy_page();
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+        let mut asked = 0;
+        for n in file.dom.descendants() {
+            let Some(first) = resolver.resolve(n).unwrap() else {
+                continue;
+            };
+            let again = resolver.resolve(n).unwrap().unwrap();
+            assert!(
+                Rc::ptr_eq(&first.values, &again.values),
+                "{}",
+                file.dom.tag(n)
+            );
+            asked += 1;
+        }
+        assert!(asked > 5, "{asked}");
     }
 
     /// An element named `span` for one extraction resolves as a `<span>` (a `<p>` has no

@@ -6,7 +6,8 @@ use assert_cmd::Command;
 use std::path::{Path, PathBuf};
 
 const NOTE: &str = "Kindle Previewer is not installed; using the built-in converter.";
-/// A book's warning when the default setting stood in for a missing Previewer.
+/// A book's warning when the built-in converter stood in for a missing Previewer under
+/// `previewer`.
 const MADE: &str =
     "convert: made by the built-in converter (beta); Kindle Previewer is not installed";
 const HINT: &str = "Kindle Previewer can convert this book if you install it.";
@@ -621,16 +622,19 @@ fn the_apps_saved_converter_applies_without_flag_or_variable() {
     said_nothing_about_previewer(&o);
 }
 
-/// A book dropped in the Inbox of a Kobo household with no Previewer: under the default its
-/// Kobo copy is the only one, as before the built-in converter; under `native` the Kindle copy
-/// is queued too.
+/// A book dropped in the Inbox of a Kobo household with no Previewer: under the default
+/// (`auto`) or `previewer` its Kobo copy is the only one, as before the built-in converter;
+/// under `native` the Kindle copy is queued too.
 #[test]
 fn the_inbox_makes_a_kindle_copy_for_a_kobo_household_only_when_asked() {
     if usb_kindle_connected() {
         return;
     }
-    // The variable, the default, and `digest run`'s own flag, which reaches the Inbox scan.
+    // The variable, the default (an empty variable is unset), and `digest run`'s own flag,
+    // which reaches the Inbox scan.
     for (converter, flag, kindle_copy) in [
+        ("", None, false),
+        ("auto", None, false),
         ("previewer", None, false),
         ("native", None, true),
         ("previewer", Some("native"), true),

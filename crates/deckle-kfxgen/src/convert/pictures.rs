@@ -40,6 +40,11 @@ const SPACE: char = '\u{2}';
 /// so every `data:` picture source is refused until it does (Task 18).
 pub(crate) const DATA_URI: &str = "pictures embedded as data: URIs";
 
+/// The feature an SVG `<image>` or a CSS background picture with a `data:` URI is refused as.
+/// Apart from [`DATA_URI`] because [`super::ConvertOptions::unsupported_as_text`] writes only
+/// an `<img>` as text: a book refused for one of these is refused again with it on.
+pub(crate) const DATA_URI_DRAWN: &str = "pictures embedded as data: URIs in SVG or CSS";
+
 /// Whether a picture source is a `data:` URI: it starts with `data:` in any case, with
 /// nothing before it. That is `_is_unsafe_href`'s test on the value as written
 /// (`lower().startswith("data:")`; no character outside ASCII lowers to one of those letters),
@@ -314,7 +319,7 @@ static CSS_URL: LazyLock<Regex> = LazyLock::new(|| {
 
 /// `_css_background_image(elem, css)`: the href of a picture an element with nothing else in
 /// it draws as a `no-repeat` background (#168), or None. A `data:` href is refused
-/// ([`DATA_URI`]) before it is copied; `file` names the book file for the refusal.
+/// ([`DATA_URI_DRAWN`]) before it is copied; `file` names the book file for the refusal.
 pub fn css_background_image(
     dom: &Dom,
     elem: NodeId,
@@ -334,7 +339,7 @@ pub fn css_background_image(
     let image = text_of(css.get("background-image")?);
     match css_url(&image) {
         Some(href) if is_data_uri(href) => Err(Error::Unsupported {
-            feature: DATA_URI,
+            feature: DATA_URI_DRAWN,
             file: file.to_owned(),
         }
         .into()),

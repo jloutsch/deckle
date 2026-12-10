@@ -643,7 +643,7 @@ mod tests {
     use deckle_digest::cookbook::Recipe;
     use std::time::Duration;
 
-    /// A rebuild under the default setting, so no test reads the app's saved setting.
+    /// A rebuild under `previewer`, so no test reads the app's saved setting.
     fn build(store: &Store, previewer: Option<&Path>) -> Result<Option<Built>, String> {
         rebuild_if_dirty(store, previewer, Ok(KindleConverter::Previewer))
     }
@@ -1080,8 +1080,8 @@ mod tests {
         assert_eq!(current_build(&store).as_deref(), Some("b1"));
     }
 
-    /// A Previewer that is there but won't start (a file that isn't a program): the default
-    /// setting still uses it, so the build fails. A missing one goes to the built-in converter.
+    /// A Previewer that is there but won't start (a file that isn't a program): `previewer`
+    /// still uses it, so the build fails. A missing one goes to the built-in converter.
     fn unlaunchable(dir: &Path) -> PathBuf {
         let p = dir.join("not-a-previewer");
         std::fs::write(&p, b"not a program").unwrap();

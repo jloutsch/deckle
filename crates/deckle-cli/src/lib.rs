@@ -1225,10 +1225,11 @@ struct Held {
     missing: bool,
 }
 
-/// When a reflowable book gets no Kindle copy: under `previewer` or `auto` (the default), a
-/// Previewer that is there but won't start; or none installed in a household with no Kindle
-/// known, as before the built-in converter (the caller makes the copy anyway when nothing else
-/// takes the book). `native` always makes it, and never looks for Previewer.
+/// When a reflowable book gets no Kindle copy: under `previewer`, a Previewer that is there but
+/// won't start (`auto` makes it with the built-in converter then); under `previewer` or `auto`
+/// (the default), none installed in a household with no Kindle known, as before the built-in
+/// converter (the caller makes the copy anyway when nothing else takes the book). `native`
+/// always makes it, and never looks for Previewer.
 fn kindle_copy_held(
     c: deckle_core::pipeline::KindleConverter,
     pv: Option<&Path>,
@@ -1283,7 +1284,7 @@ fn located_unless_native(
 
 /// What the command line adds to a book's report when Kindle Previewer isn't installed and the
 /// book reached the convert stage (so the built-in converter took it): once per process, that
-/// the default stood in for Previewer, unless the book's own warning
+/// the built-in converter stood in for Previewer under `previewer`, unless the book's own warning
 /// ([`deckle_core::pipeline::MADE_BY_BUILT_IN`]) says so already; and, under a book it refused,
 /// that Previewer can convert it (not under `native`, which never uses Previewer).
 pub(crate) fn converter_notes(r: &mut RunReport, opts: &RunOptions) {
@@ -3592,8 +3593,9 @@ fn digest(
             // Two papers due at the same minute convert one after the other (many papers §5).
             let _lock = run_lock()?;
             let mut no_kindle = None;
-            // The paper is reflowable. Under the default setting with no Previewer, a household
-            // with no Kindle known gets what it got before the built-in converter.
+            // The paper is reflowable. Under `auto` (the default) or `previewer` with no
+            // Previewer, a household with no Kindle known gets what it got before the built-in
+            // converter.
             let (held, built_in) =
                 kindle_copy(kindle_converter, pv.as_deref(), || kindle_known(&cfg))?;
             // Export folders need no Kindle copy (other readers design §6), nor does email,
@@ -7491,13 +7493,13 @@ mod tests {
         assert!(held(Auto, &missing, true).is_none());
         // An explicit choice of the built-in converter: made, Kindle or not.
         assert!(held(Native, &missing, false).is_none());
-        // A Previewer that won't start: held under the default, Kindle or not; not otherwise.
+        // A Previewer that won't start: held under `previewer`, Kindle or not; not otherwise.
         let h = held(Previewer, &wont_start, true).expect("held");
         assert!(!h.missing);
         assert!(h.why.contains("could not be started"), "{}", h.why);
         assert!(held(Native, &wont_start, false).is_none());
         assert!(held(Auto, &wont_start, false).is_none());
-        // Who makes the copy: the built-in converter, except under the default with a
+        // Who makes the copy: the built-in converter, except under `previewer` with a
         // Previewer that is there (here, one that won't start, which holds it).
         let built_in = |c, pv: &Path| kindle_copy(c, Some(pv), || true).unwrap().1;
         assert!(built_in(Previewer, &missing));

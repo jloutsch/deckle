@@ -46,7 +46,7 @@ mod words;
 mod press_worker;
 
 /// A Kindle Previewer that is there but won't start (a file that isn't a program), in `dir`.
-/// The default setting still picks it, so nothing is converted for a Kindle; a missing
+/// `previewer` still picks it, so nothing is converted for a Kindle; a missing
 /// Previewer would leave a reflowable book to the built-in converter instead.
 pub(crate) fn previewer_that_wont_start(dir: &std::path::Path) -> std::path::PathBuf {
     std::fs::create_dir_all(dir).unwrap();

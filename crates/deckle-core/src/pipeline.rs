@@ -493,7 +493,8 @@ pub fn prepare_with(
         ),
         Err(Box::new(report))
     );
-    // The default setting stood in for a missing Previewer: the book's row says so.
+    // The built-in converter stood in for a missing Previewer under `previewer`: the book's
+    // row says so.
     if missing && kind == BookKind::Kfx && opts.kindle_converter == KindleConverter::Previewer {
         report.warnings.push(MADE_BY_BUILT_IN.to_owned());
     }
@@ -1566,13 +1567,33 @@ mod tests {
         assert_eq!(TURNS_TAKEN.with(std::cell::Cell::get), before + 1);
     }
 
-    /// A book refused for SVG is not written as text, so a second conversion would only refuse
-    /// it again: it takes one turn, and the first refusal is what comes back.
+    /// A book refused for SVG, or for a `data:` picture in an SVG, is not written as text, so a
+    /// second conversion would only refuse it again: it takes one turn, and the first refusal is
+    /// what comes back.
     #[test]
     fn a_book_refused_for_svg_is_not_converted_twice() {
+        let shapes = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>"#;
+        let data = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image href="data:image/png;base64,AAAA"/></svg>"#;
+        for (svg, refusal) in [
+            (shapes, "SVG pictures cannot be converted"),
+            (
+                data,
+                "pictures embedded as data: URIs in SVG or CSS cannot be converted",
+            ),
+        ] {
+            refused_once(svg, refusal);
+        }
+    }
+
+    /// Converts a one-chapter book holding `svg` under `auto` and `previewer` with no Previewer:
+    /// refused with `refusal`, in one turn.
+    fn refused_once(svg: &str, refusal: &str) {
         use std::io::Write;
         let dir = tempfile::tempdir().unwrap();
         let epub = dir.path().join("shapes.epub");
+        let page = format!(
+            r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>One</h1><p>Shapes.</p>{svg}</body></html>"#
+        );
         let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let stored = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
@@ -1590,10 +1611,7 @@ mod tests {
                 "OEBPS/nav.xhtml",
                 r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol><li><a href="c0.xhtml">One</a></li></ol></nav></body></html>"#,
             ),
-            (
-                "OEBPS/c0.xhtml",
-                r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>One</h1><p>Shapes.</p><svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg></body></html>"#,
-            ),
+            ("OEBPS/c0.xhtml", page.as_str()),
         ] {
             z.start_file(name, stored).unwrap();
             z.write_all(text.as_bytes()).unwrap();
@@ -1615,10 +1633,7 @@ mod tests {
                 &mut warnings,
             )
             .unwrap_err();
-            assert!(
-                refused.ends_with("SVG pictures cannot be converted"),
-                "{refused}"
-            );
+            assert!(refused.ends_with(refusal), "{refused}");
             assert_eq!(
                 TURNS_TAKEN.with(std::cell::Cell::get),
                 before + 1,

@@ -541,8 +541,9 @@ fn items_within(
         warn(
             warnings,
             format!(
-                "math written as its text in {math_texts} places: the built-in converter can't \
-                 draw math yet"
+                "math written as its text in {math_texts} place{}: the built-in converter \
+                 can't draw math yet",
+                if math_texts == 1 { "" } else { "s" }
             ),
         );
     }
@@ -551,7 +552,8 @@ fn items_within(
             warnings,
             format!(
                 "pictures with data: addresses written as their alt text in {picture_texts} \
-                 places"
+                 place{}",
+                if picture_texts == 1 { "" } else { "s" }
             ),
         );
     }

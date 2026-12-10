@@ -802,9 +802,9 @@ fn a_sheet_over_one_files_budget_is_still_refused_in_that_file() {
     }
 }
 
-/// The peak memory and time of reading a book of 2,000 files each linking one 9 MB
-/// stylesheet that is a single comment (phase 2 outcome, open item 3: 22.5 s when each link
-/// read the sheet again). Release build: `cargo test --release -p deckle-kfxgen --test it --
+/// The time of reading a book of 2,000 files each linking one 9 MB stylesheet that is a single
+/// comment (phase 2 outcome, open item 3: 22.5 s when each link read the sheet again). Only the
+/// time is asserted; its peak memory is checked by hand (`/usr/bin/time -l`). Release build: `cargo test --release -p deckle-kfxgen --test it --
 /// --ignored --test-threads=1 --exact book::two_thousand_files_linking_a_9_mb_sheet_cost
 /// --nocapture`.
 #[test]

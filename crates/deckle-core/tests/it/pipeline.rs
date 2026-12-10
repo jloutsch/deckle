@@ -2084,7 +2084,7 @@ fn svg_book(dir: &std::path::Path) -> PathBuf {
 fn the_built_in_converter_prepares_a_kfx_without_previewer() {
     let out = tempfile::tempdir().unwrap();
     let epub = deckle_kfx::fixtures::kfxgen("sources/links.epub");
-    // The default setting goes to the built-in converter too when Previewer isn't found.
+    // `previewer` goes to the built-in converter too when Previewer isn't found.
     for c in [KindleConverter::Native, KindleConverter::Previewer] {
         let mut stages = Vec::new();
         let opts = converter_opts(out.path(), c, no_previewer());
@@ -2099,11 +2099,11 @@ fn the_built_in_converter_prepares_a_kfx_without_previewer() {
     }
 }
 
-/// A book the built-in converter made because Previewer isn't installed, under the default
-/// setting: one warning on its report says so (the phase 4 review's I-2). Not under `native`
-/// or `auto`, which the owner chose, and not on a book it refused.
+/// A book the built-in converter made because Previewer isn't installed, under `previewer`:
+/// one warning on its report says so (the phase 4 review's I-2). Not under `native` or `auto`,
+/// which make it with the built-in converter anyway, and not on a book it refused.
 #[test]
-fn a_book_made_without_previewer_under_the_default_says_so_once() {
+fn a_book_made_without_previewer_under_previewer_says_so_once() {
     use deckle_core::pipeline::MADE_BY_BUILT_IN;
     assert_eq!(
         MADE_BY_BUILT_IN,
@@ -2233,7 +2233,7 @@ fn without_previewer_a_refused_book_fails_under_every_setting() {
     }
 }
 
-/// Without Previewer, under `auto` and the default `previewer`, math is written as its text (the
+/// Without Previewer, under `auto` (the default) and `previewer`, math is written as its text (the
 /// `alttext`) and one warning says so.
 #[test]
 fn a_math_book_without_previewer_is_made_with_its_math_as_text() {

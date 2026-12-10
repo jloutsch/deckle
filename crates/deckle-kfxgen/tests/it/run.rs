@@ -130,6 +130,30 @@ fn math_as_text_says_so_once() {
     );
 }
 
+/// One place is "1 place", for math and for `data:` pictures.
+#[test]
+fn one_place_written_as_text_is_singular() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let a = r#"<p>a <math xmlns="http://www.w3.org/1998/Math/MathML" alttext="x"><mi>x</mi></math> <img src="data:image/png;base64,AAAA" alt="a map"/></p>"#;
+    book_of_pages(&path, &[("a.xhtml", a)], &[]);
+    let opts = ConvertOptions {
+        unsupported_as_text: true,
+        ..ConvertOptions::default()
+    };
+    let got = convert(&path, &opts).unwrap();
+    let said: Vec<&String> = (got.warnings.iter())
+        .filter(|w| w.contains("written as"))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "math written as its text in 1 place: the built-in converter can't draw math yet",
+            "pictures with data: addresses written as their alt text in 1 place",
+        ]
+    );
+}
+
 /// `data:` pictures written as their alt text say so once for the book, counting every place,
 /// whether inline or a block of their own.
 #[test]
