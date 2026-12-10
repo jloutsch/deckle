@@ -161,7 +161,7 @@ Kindle and a Scribe (opening on the device still to confirm). Check 5 is that te
 
 Write what you saw after each "Result". Name the Kindle model and firmware at the top.
 
-Kindle model and firmware: ___ (passes on 2026-12-09: checks 1-9 done)
+Kindle model and firmware: Kindle Paperwhite (11th generation); firmware not recorded (passes on 2026-12-09: checks 1-9 done)
 
 1. **Cover.** Each book shows a cover on the Home screen (the small books have a generated one).
    Result: pass.
