@@ -24,3 +24,26 @@ export function sizeLine(editions: number, bytes: number): string {
   const mb = Math.round(bytes / (1024 * 1024));
   return `Morgue: ${editions} edition${editions === 1 ? "" : "s"}, ${mb} MB`;
 }
+
+/**
+ * Answers for the latest request only (#89): an older answer that arrives after a newer request
+ * resolves to null, and so does one cancelled. Only the latest request's error is thrown.
+ */
+export function latestOnly<A, T>(fetch: (a: A) => Promise<T>) {
+  let latest = 0;
+  return {
+    get(a: A): Promise<T | null> {
+      const mine = ++latest;
+      return fetch(a).then(
+        (v) => (mine === latest ? v : null),
+        (e) => {
+          if (mine === latest) throw e;
+          return null;
+        },
+      );
+    },
+    cancel() {
+      latest++;
+    },
+  };
+}

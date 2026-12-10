@@ -118,6 +118,38 @@ fn the_text_report_names_the_folder() {
     assert!(!text.contains("outbox"), "{text}");
 }
 
+/// #34: with no Previewer the export folder is the only place the paper goes. When it can't be
+/// written, the run must fail, or the daemon takes it as printed and doesn't try again today.
+#[test]
+fn without_previewer_a_failed_export_fails_the_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = setup_in(tmp.path());
+    // a file where the folder should be: the export can't make it
+    std::fs::write(ipad(&home), b"not a folder").unwrap();
+    let o = deckle(&home)
+        .args([
+            "--json",
+            "digest",
+            "run",
+            "--date",
+            "2026-10-23",
+            "--previewer",
+        ])
+        .arg(home.join("no-previewer"))
+        .output()
+        .unwrap();
+    assert!(
+        !o.status.success(),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["exports"][0].get("error").is_some(), "{v}");
+    let notes = v["build"]["notes"].to_string();
+    assert!(!notes.contains("went to the export folders"), "{notes}");
+    assert!(notes.contains("nothing took the paper"), "{notes}");
+}
+
 #[test]
 fn without_a_kindle_copy_or_an_export_the_run_still_fails() {
     let home = setup("");
@@ -131,10 +163,18 @@ fn without_a_kindle_copy_or_an_export_the_run_still_fails() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("Previewer"));
 }
 
+/// When another folder took the paper; with nowhere else, the run fails (#34, see
+/// `without_previewer_a_failed_export_fails_the_run`).
 #[test]
 fn an_export_folder_that_cannot_be_reached_is_a_line_not_a_failure() {
-    let home =
-        setup("\n[[export]]\nname = \"iPad\"\ndir = \"/nonexistent-deckle/iCloud/Deckle Daily\"\n");
+    let tmp = tempfile::tempdir().unwrap();
+    let boox = tmp.path().join("Boox");
+    std::fs::create_dir_all(&boox).unwrap();
+    let home = setup(&format!(
+        "\n[[export]]\nname = \"iPad\"\ndir = \"/nonexistent-deckle/iCloud/Deckle Daily\"\n\
+         \n[[export]]\nname = \"Boox\"\ndir = {:?}\n",
+        boox.display().to_string()
+    ));
     let o = deckle(home.path())
         .args([
             "--json",
@@ -155,6 +195,8 @@ fn an_export_folder_that_cannot_be_reached_is_a_line_not_a_failure() {
             .unwrap()
             .contains("no such folder")
     );
+    assert!(v["exports"][1].get("error").is_none(), "{v}");
+    assert!(boox.join("deckle-daily-2026-10-23.epub").is_file());
 }
 
 #[test]

@@ -814,7 +814,9 @@ Mac.
   ([cli.md](cli.md#kindle-conversion)).
   That copy shows the weather strip a line a day ([the weather page](#the-weather-page)); under
   the **Kindle Previewer when installed** setting its report says "convert: made by the built-in
-  converter (beta); Kindle Previewer is not installed".
+  converter (beta); Kindle Previewer is not installed". A folder that can't be written is a line
+  in the report, unless nothing took the paper (no folder, outbox or email): then the run fails,
+  and the Docker daemon tries again in 15 minutes.
 - **Only the morning run exports.** `digest run` does, like email; `digest build` and
   `--to <folder>` don't.
 - **Pruning** only removes `deckle-daily-YYYY-MM-DD.epub` files beyond `keep` (`.kepub.epub` in a

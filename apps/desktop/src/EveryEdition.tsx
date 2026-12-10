@@ -5,7 +5,7 @@ import { REVEAL_REASON } from "./web/gates";
 import { platform } from "./platform";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { monthGrid, sizeLine } from "./morgueView";
+import { latestOnly, monthGrid, sizeLine } from "./morgueView";
 import type { MorgueDay, MorgueDetail, MorgueHit, MorgueMonth } from "./types";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -21,8 +21,10 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<MorgueHit[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [detail, setDetail] = useState<MorgueDetail | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  // The shown edition, with its date: every action takes the date from here (#89)
+  const [detail, setDetail] = useState<(MorgueDetail & { date: string }) | null>(null);
+  const show = useMemo(() => latestOnly((date: string) => api.morgueShow(date).then((d) => (d ? { ...d, date } : null))), []);
+  const [note, setNote] = useState<{ date: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState<string | null>(null);
@@ -67,13 +69,18 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
     return () => clearTimeout(t);
   }, [query]);
 
+  // The panel empties at once and shows only the latest date's answer
   useEffect(() => {
     setNote(null);
+    setDetail(null);
     if (!selected) {
-      setDetail(null);
+      show.cancel();
       return;
     }
-    api.morgueShow(selected).then(setDetail).catch((e) => setError(String(e)));
+    show
+      .get(selected)
+      .then((d) => d && setDetail(d))
+      .catch((e) => setError(String(e)));
   }, [selected]);
 
   const hitDates = useMemo(() => new Set(hits.map((h) => h.date)), [hits]);
@@ -93,15 +100,19 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
       setMonth(m);
     }
   };
-  const sendAgain = async () => {
-    if (!selected) return;
+  const sendAgain = async (date: string) => {
     setBusy(true);
     setError(null);
     try {
-      const name = await api.morgueSend(selected);
-      setNote(`Queued ${name}. It goes over the next time a Kindle connects and stays a week.`);
+      const name = await api.morgueSend(date);
+      setNote({ date, text: `Queued ${name}. It goes over the next time a Kindle connects and stays a week.` });
       load();
-      api.morgueShow(selected).then(setDetail).catch(() => {});
+      // the size line changed; refreshed only while that edition is still the one shown (not
+      // through `show`, which would drop a newer date's answer still on its way)
+      api
+        .morgueShow(date)
+        .then((d) => d && setDetail((cur) => (cur?.date === date ? { ...d, date } : cur)))
+        .catch(() => {});
     } catch (e) {
       setError(String(e));
     } finally {
@@ -189,7 +200,7 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
           )}
         </div>
       )}
-      {detail && selected && (
+      {detail && detail.date === selected && (
         <div className="morgue-detail">
           <h4>{detail.heading}</h4>
           {detail.weather && <p className="muted small">{detail.weather}</p>}
@@ -203,12 +214,12 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
           {detail.highlights && <p className="small">{detail.highlights}</p>}
           {detail.onKindle && <p className="small">{detail.onKindle}</p>}
           <div className="morgue-actions">
-            <button className="primary" disabled={busy} onClick={sendAgain}>
+            <button className="primary" disabled={busy} onClick={() => sendAgain(detail.date)}>
               Send again
             </button>
             {caps.reveal && (
               <>
-                <button className="ghost" onClick={() => api.morgueOpen(selected).catch((e) => setError(String(e)))}>
+                <button className="ghost" onClick={() => api.morgueOpen(detail.date).catch((e) => setError(String(e)))}>
                   Open
                 </button>
                 <button className="ghost" onClick={() => api.reveal(detail.epub).catch((e) => setError(String(e)))}>
@@ -223,7 +234,7 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
             )}
           </div>
           {!caps.reveal && <Unavailable reason={REVEAL_REASON} />}
-          {note && <p className="muted small">{note}</p>}
+          {note?.date === detail.date && <p className="muted small">{note.text}</p>}
         </div>
       )}
       {error && <p className="warn small">{error}</p>}

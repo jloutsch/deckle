@@ -105,6 +105,10 @@ minutes, at any hour.
 If the container was down at press time, it catches up a missed edition after a restart, but only
 before 12:00 local time, and never sends a second copy of a paper it already printed.
 
+A paper that fails is tried again every 15 minutes, until noon or for six hours after its press
+time, whichever is later. A paper whose press time comes while another paper is still building
+prints when that build finishes, within the same six hours.
+
 Change the time without editing the file by hand:
 
 ```sh

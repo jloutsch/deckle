@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use deckle_digest::Config;
 use deckle_digest::chrono::{DateTime, NaiveDate, Utc};
 use deckle_digest::chrono_tz::Tz;
-use deckle_digest::daemon::{CATCH_UP_UNTIL, DaemonState, Decision, RETRY_EVERY_MIN, SkipWhy};
+use deckle_digest::daemon::{DaemonState, Decision, RETRY_EVERY_MIN, SkipWhy};
 use deckle_digest::schedule::{self, Schedule};
 
 /// A watcher that exits is started again after this long.
@@ -65,7 +65,11 @@ pub fn run(
         jobs: Vec::new(),
         papers,
         papers_error: None,
-        state: load_state(&state_path),
+        // Up from now: a press time after this, missed while a build ran, is still printed (#39)
+        state: DaemonState {
+            up_since: Some(now(zone).with_timezone(&Utc)),
+            ..load_state(&state_path)
+        },
         state_path,
         said: BTreeSet::new(),
         stop: Arc::clone(&stop),
@@ -169,13 +173,17 @@ impl Daemon {
                 Decision::Done => self.once(&job.slug, today, "done", || {
                     format!("{}: printed {today}", job.slug)
                 }),
-                Decision::Skip(SkipWhy::PastNoon) => self.once(&job.slug, today, "noon", || {
-                    format!(
-                        "{}: today's paper skipped — missed {} and it's past {CATCH_UP_UNTIL}:00",
-                        job.slug,
-                        at(&job)
-                    )
-                }),
+                Decision::Skip(SkipWhy::Missed { until }) => {
+                    self.once(&job.slug, today, "missed", || {
+                        format!(
+                            "{}: today's paper skipped — missed {} and it's past {:02}:{:02}",
+                            job.slug,
+                            at(&job),
+                            until / 60,
+                            until % 60
+                        )
+                    })
+                }
                 Decision::Skip(SkipWhy::NotToday) => self.once(&job.slug, today, "day", || {
                     format!("{}: no paper today ({})", job.slug, days(&job))
                 }),
