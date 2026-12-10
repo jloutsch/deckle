@@ -341,7 +341,7 @@ fn an_azw3_upgrades_without_previewer() {
     });
     std::fs::write(out.join("The Long Voyage.azw3"), &azw3).unwrap();
     let done = deckle_at(&home)
-        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .args(["kindle", "upgrade", "--yes", "--previewer"])
         .arg(tmp.path().join("no-previewer"))
         .args(["--to"])
@@ -355,7 +355,7 @@ fn an_azw3_upgrades_without_previewer() {
     );
     assert!(done.status.success(), "{text}");
     assert!(text.contains("replaced The Long Voyage.azw3"), "{text}");
-    // The book's own warning says the default stood in for Previewer; no note besides.
+    // The book's own warning says `previewer` stood in for Previewer; no note besides.
     assert!(
         text.contains(
             "convert: made by the built-in converter (beta); Kindle Previewer is not installed"

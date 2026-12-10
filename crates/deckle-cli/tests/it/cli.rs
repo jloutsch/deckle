@@ -925,7 +925,7 @@ fn library_reprocess_works_without_previewer() {
     std::fs::write(&sidecar, serde_json::to_vec(&v).unwrap()).unwrap();
 
     let done = deckle_at(&home)
-        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .args(["library", "reprocess", "--yes", "--previewer"])
         .arg(&missing)
         .args(["--to"])
@@ -939,7 +939,7 @@ fn library_reprocess_works_without_previewer() {
     );
     assert!(done.status.success(), "{text}");
     assert!(text.contains("OK    "), "{text}");
-    // The book's own warning says the default stood in for Previewer; no note besides.
+    // The book's own warning says `previewer` stood in for Previewer; no note besides.
     assert!(
         text.contains(
             "convert: made by the built-in converter (beta); Kindle Previewer is not installed"

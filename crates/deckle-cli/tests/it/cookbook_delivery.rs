@@ -737,6 +737,7 @@ fn list_shows_changes_not_built_after_a_failed_build() {
             "DECKLE_PREVIEWER",
             crate::previewer_that_wont_start(h.tmp.path()),
         )
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .args(["cookbook", "send"])
         .output()
         .unwrap();

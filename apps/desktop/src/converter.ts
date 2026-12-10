@@ -5,9 +5,9 @@
 import type { BookRow, PreviewerStatus, Settings } from "./types";
 
 export const CONVERTERS: { value: Settings["kindle_converter"]; label: string }[] = [
+  { value: "auto", label: "Built-in converter, then Kindle Previewer for books it can't do" },
   { value: "previewer", label: "Kindle Previewer when installed" },
   { value: "native", label: "Built-in converter (beta)" },
-  { value: "auto", label: "Built-in converter, then Kindle Previewer for books it can't do" },
 ];
 
 /** The Sending card's words when Previewer isn't there, after "Kindle Previewer wasn't found". */

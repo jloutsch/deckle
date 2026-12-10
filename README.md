@@ -272,8 +272,8 @@ Setup for each is in [docs/daily.md](docs/daily.md#koreader-over-wi-fi).
 | On the Devices tab | yes | yes | yes | yes | – | – |
 
 A Kindle Scribe can take the paper as a PDF its pen writes on. Kindle books and the Kindle's
-paper are made by Kindle Previewer (Mac and Windows) when it's installed, and by Deckle's
-built-in converter (beta) when it isn't, Linux included; its copy of the paper shows the weather
+paper are made by Deckle's built-in converter (beta), Linux included, with Kindle Previewer (Mac
+and Windows), when it's installed, for a book the built-in converter can't do; its copy of the paper shows the weather
 strip a line a day, and each book it makes says so on its row. A book with math is made with each
 formula written as its text. Comics and fixed-layout EPUBs for a
 Kindle need Previewer; without it, each one fails on its own and the rest of the send goes. A
@@ -291,8 +291,8 @@ their own, is in [docs/readers.md](docs/readers.md).
      app to your browser on port 8080. On Unraid, search for **Deckle** in the Apps tab.
 2. **Optionally, install [Kindle Previewer 4](https://kdp.amazon.com/en_US/help/topic/G202131170)**
    (free, from Amazon, Mac and Windows). Comics and fixed-layout EPUBs for a Kindle need it.
-   Other Kindle books are made by Previewer when it's installed, and by Deckle's built-in
-   converter (beta) when it isn't; **Settings → Sending → What makes the Kindle book** changes
+   Other Kindle books are made by Deckle's built-in converter (beta), and by Previewer, when
+   it's installed, for any book the built-in converter can't do; **Settings → Sending → What makes the Kindle book** changes
    that. Deckle drives Previewer and doesn't bundle it.
 3. **Set up your paper** on the Daily tab and turn on the morning schedule. For books, plug in the
    Kindle, drop files on the window and press **Send**.

@@ -1222,10 +1222,10 @@ struct Held {
     missing: bool,
 }
 
-/// When a reflowable book gets no Kindle copy: under the default setting, a Previewer that is
-/// there but won't start; or none installed in a household with no Kindle known, as before the
-/// built-in converter (the caller makes the copy anyway when nothing else takes the book).
-/// `native` and `auto` always make it, and `native` never looks for Previewer.
+/// When a reflowable book gets no Kindle copy: under `previewer` or `auto` (the default), a
+/// Previewer that is there but won't start; or none installed in a household with no Kindle
+/// known, as before the built-in converter (the caller makes the copy anyway when nothing else
+/// takes the book). `native` always makes it, and never looks for Previewer.
 fn kindle_copy_held(
     c: deckle_core::pipeline::KindleConverter,
     pv: Option<&Path>,
@@ -1256,9 +1256,7 @@ fn kindle_copy(
             why: e.to_string(),
             missing: false,
         }),
-        (Route::Native, Err(e))
-            if missing && c == KindleConverter::Previewer && !kindle_known() =>
-        {
+        (Route::Native, Err(e)) if missing && c != KindleConverter::Native && !kindle_known() => {
             Some(Held {
                 why: e.to_string(),
                 missing: true,
@@ -7320,12 +7318,9 @@ mod tests {
         );
         assert_eq!(
             converter_from(None, env(""), none),
-            Ok(KindleConverter::Previewer)
+            Ok(KindleConverter::Auto)
         );
-        assert_eq!(
-            converter_from(None, None, none),
-            Ok(KindleConverter::Previewer)
-        );
+        assert_eq!(converter_from(None, None, none), Ok(KindleConverter::Auto));
         for bad in ["bogus", "Native", " auto"] {
             let e = converter_from(None, env(bad), app_auto).unwrap_err();
             assert!(e.contains("previewer, native or auto"), "{e}");
@@ -7461,9 +7456,9 @@ mod tests {
         (script, ran)
     }
 
-    /// The default setting holds the copy back only for a Previewer that won't start, or none
-    /// with no Kindle known; `auto` and `native` always make it, `native` without starting
-    /// Previewer.
+    /// `previewer` and `auto` (the default) hold the copy back when no Previewer is installed
+    /// and no Kindle is known; `previewer` also for a Previewer that won't start. `native`
+    /// always makes it, without starting Previewer.
     #[test]
     fn who_gets_no_kindle_copy() {
         use deckle_core::pipeline::KindleConverter::{Auto, Native, Previewer};
@@ -7481,11 +7476,14 @@ mod tests {
             "{}",
             h.why
         );
+        // The default (`auto`) holds it in the same case.
+        let h = held(Auto, &missing, false).expect("held");
+        assert!(h.missing);
         // A Kindle known: the built-in converter makes it.
         assert!(held(Previewer, &missing, true).is_none());
+        assert!(held(Auto, &missing, true).is_none());
         // An explicit choice of the built-in converter: made, Kindle or not.
         assert!(held(Native, &missing, false).is_none());
-        assert!(held(Auto, &missing, false).is_none());
         // A Previewer that won't start: held under the default, Kindle or not; not otherwise.
         let h = held(Previewer, &wont_start, true).expect("held");
         assert!(!h.missing);

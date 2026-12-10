@@ -101,17 +101,17 @@ pub enum XRayMode {
 #[serde(rename_all = "lowercase")]
 pub enum KindleConverter {
     /// Kindle Previewer when it is found, else the built-in converter.
-    #[default]
     Previewer,
     /// The built-in converter, never Previewer, for a reflowable book.
     Native,
-    /// The built-in converter, and Previewer, when found, for a book it can't convert.
+    /// The built-in converter, and Previewer, when found, for a book it can't convert. The
+    /// default when nothing is set.
+    #[default]
     Auto,
 }
 
 /// The warning on a book the built-in converter made because Kindle Previewer isn't installed,
-/// under the default setting (once per book; not under `native` or `auto`, which the owner
-/// chose).
+/// under the `previewer` setting (once per book; not under `native` or `auto`).
 pub const MADE_BY_BUILT_IN: &str =
     "convert: made by the built-in converter (beta); Kindle Previewer is not installed";
 

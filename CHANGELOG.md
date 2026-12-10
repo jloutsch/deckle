@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The built-in converter is the default.** New installs make Kindle books with the built-in
+  converter and use Kindle Previewer only for books it can't convert. A saved setting is kept.
+
 - **Math without Previewer.** Without Kindle Previewer, a book with math is made by the built-in
   converter, with each formula written as its text.
 

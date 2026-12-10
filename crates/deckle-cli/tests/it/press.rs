@@ -86,6 +86,7 @@ fn force_runs_anyway() {
         .assert()
         .success();
     let o = deckle(home.path())
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .args([
             "digest",
             "run",

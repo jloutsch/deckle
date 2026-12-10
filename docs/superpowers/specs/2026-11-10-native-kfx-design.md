@@ -155,7 +155,7 @@ Estimates are my judgement from the code size, not measured.
 | 2. EPUB + cascade | spine/manifest/TOC reader; declared and computed styles equal to kfxgen's own Stylizer on fixtures, up to Calibre's `Style` | 1–2 weeks; the phase 2 plan puts it at about 4,000 to 5,000 lines of Rust plus tests (phase 1 was about 12,000) |
 | 3. Converter | DOM + styles → chapter model, in feature slices (text, headings/TOC, links/notes, lists, images, tables, boxes, fonts, vertical/RTL) | 3–5 weeks |
 | 4. Integration | converter setting, queue, finish path, CLI/app/Docker/docs changes; native opt-in ("built-in converter, beta") | about 1 week |
-| 5. Default | native becomes the default after device sign-off; Previewer optional, for fixed layout | days |
+| 5. Default | `auto` becomes the default after device sign-off (done, 2026-12-09); Previewer optional, for fixed layout and the books the built-in converter refuses | days |
 
 Each phase gets its own plan in `docs/superpowers/plans/` when the previous one lands.
 
@@ -164,7 +164,7 @@ Each phase gets its own plan in `docs/superpowers/plans/` when the previous one 
 - **Setting:** `kindle_converter = auto | native | previewer` in `RunOptions` and app settings.
   `auto`: native for reflowable books; Previewer for fixed layout when found; fixed layout
   without Previewer keeps today's error. Phase 4 ships with `previewer` as the default when
-  Previewer is found and `native` otherwise; phase 5 switches the default to `auto`.
+  Previewer is found and `native` otherwise; phase 5 switched the default to `auto` (an unset setting; a saved word is kept).
 - **Queue:** new entries store an unstamped `book.kfx`. Existing `book.kpf` entries still
   finish through `kpf_to_kfx`. `is_mobi` sniffing for fixed layout stays.
 - **Finish:** a new `deckle_kfx::convert::kfx_to_kfx(bytes, &ConvertOptions)` built from the
@@ -184,7 +184,7 @@ Each phase gets its own plan in `docs/superpowers/plans/` when the previous one 
 **Note, 2026-11-18 (phase 4 plan, `docs/superpowers/plans/2026-11-18-native-kfx-phase4-integration.md`,
 decisions 3 to 5).** Where phase 4 differs from the text above:
 
-- **The setting's values.** `previewer` is the default and means "Kindle Previewer when it is
+- **The setting's values.** (Phase 5 made `auto` the default.) `previewer` means "Kindle Previewer when it is
   found, the built-in converter otherwise"; `native` always uses the built-in converter for a
   reflowable book; `auto` uses the built-in converter and falls back to Previewer, when found,
   for a book it refuses. During phase 4 `auto` came to fall back on every refusal (unsupported

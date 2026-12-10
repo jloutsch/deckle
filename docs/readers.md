@@ -34,9 +34,9 @@ Every setting is in [daily.md](daily.md).
 | calibre connection, reading data back, shelves | with KOReader | – | with KOReader | yes | with KOReader | – | yes | – |
 | The Kitchen Book | yes | – | yes | – | – | – | – | EPUB |
 
-Every cell is a feature of the free app. Kindle books and the Kindle's paper are made by Kindle
-Previewer (Mac and Windows) when it's installed, and by Deckle's built-in converter (beta) when it
-isn't; comics and fixed-layout EPUBs for a Kindle need Previewer. A Kobo, PocketBook or
+Every cell is a feature of the free app. Kindle books and the Kindle's paper are made by Deckle's
+built-in converter (beta), with Kindle Previewer (Mac and Windows), when it's installed, for books
+the built-in converter can't do; comics and fixed-layout EPUBs for a Kindle need Previewer. A Kobo, PocketBook or
 reMarkable needs neither. The Linux container prints the paper for email and export folders,
 serves KOReader, and makes Kindle books with the built-in converter.
 

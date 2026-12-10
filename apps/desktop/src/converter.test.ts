@@ -15,9 +15,9 @@ const app = import.meta.glob<string>("./App.tsx", { query: "?raw", import: "defa
 describe("The Kindle converter", () => {
   it("offers three choices on the Sending card", () => {
     expect(CONVERTERS.map((c) => [c.value, c.label])).toEqual([
+      ["auto", "Built-in converter, then Kindle Previewer for books it can't do"],
       ["previewer", "Kindle Previewer when installed"],
       ["native", "Built-in converter (beta)"],
-      ["auto", "Built-in converter, then Kindle Previewer for books it can't do"],
     ]);
     expect(PREVIEWER_MISSING).toBe("Books are converted by the built-in converter (beta). Kindle Previewer is only needed for comics and other fixed-layout books.");
   });

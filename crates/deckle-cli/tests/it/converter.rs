@@ -94,16 +94,23 @@ fn stderr(o: &std::process::Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-/// The default stood in for a missing Previewer on each of `books` made: each book's warning
-/// says so, and the once-per-process note doesn't say it again.
+/// The `previewer` setting stood in for a missing Previewer on each of `books` made: each book's
+/// warning says so, and the once-per-process note doesn't say it again.
 fn said_made_by_built_in(o: &std::process::Output, books: usize) {
     let out = String::from_utf8_lossy(&o.stdout);
     assert_eq!(out.matches(MADE).count(), books, "{out}");
     assert!(!stderr(o).contains(NOTE), "{}", stderr(o));
 }
 
+/// The default (`auto`) chose the built-in converter, so nothing says Previewer stood in.
+fn said_nothing_about_previewer(o: &std::process::Output) {
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(!out.contains(MADE), "{out}");
+    assert!(!stderr(o).contains("Previewer"), "{}", stderr(o));
+}
+
 #[test]
-fn run_without_previewer_writes_a_kfx_and_says_so_once() {
+fn run_under_previewer_without_previewer_writes_a_kfx_and_says_so_once() {
     let tmp = tempfile::tempdir().unwrap();
     let out = tmp.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -111,6 +118,7 @@ fn run_without_previewer_writes_a_kfx_and_says_so_once() {
     let second = tmp.path().join("second.epub");
     std::fs::copy(links(), &second).unwrap();
     let o = deckle(tmp.path())
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .args(["--json", "run"])
         .arg(links())
         .arg(&second)
@@ -148,7 +156,8 @@ fn converter_previewer_without_previewer_still_uses_the_built_in_converter() {
 
 #[test]
 fn native_and_auto_say_nothing_about_previewer() {
-    for (flag, env) in [(Some("native"), None), (None, Some("auto"))] {
+    // `(None, None)` is the default, `auto`.
+    for (flag, env) in [(Some("native"), None), (None, Some("auto")), (None, None)] {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
@@ -172,6 +181,7 @@ fn convert_without_previewer_writes_a_kfx() {
     let tmp = tempfile::tempdir().unwrap();
     let out = tmp.path().join("book.kfx");
     let o = deckle(tmp.path())
+        .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .arg("convert")
         .arg(links())
         .arg("-o")
@@ -281,7 +291,7 @@ fn an_unknown_converter_in_the_environment_is_an_error_naming_the_three() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
-    said_made_by_built_in(&o, 1);
+    said_nothing_about_previewer(&o);
 }
 
 #[test]
@@ -407,7 +417,7 @@ fn digest_run_without_previewer_makes_a_kindle_copy() {
     let kfx = kfx_files(&out);
     assert_eq!(kfx.len(), 1, "{kfx:?}");
     assert!(std::fs::read(&kfx[0]).unwrap().starts_with(b"CONT"));
-    said_made_by_built_in(&o, 1);
+    said_nothing_about_previewer(&o);
 }
 
 /// No Previewer, default setting, export folders, and a Kindle this household has: named in
@@ -515,7 +525,7 @@ fn digest_run_with_nothing_set_up_and_no_previewer_makes_a_kindle_copy() {
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert!(v["run"]["error"].is_null(), "{}", v["run"]);
     assert_eq!(outbox_papers(&home).len(), 1);
-    said_made_by_built_in(&o, 1);
+    said_nothing_about_previewer(&o);
 }
 
 /// A Kobo household with no Previewer that chose the built-in converter: the Kobo gets its
@@ -577,7 +587,7 @@ fn the_apps_saved_converter_applies_without_flag_or_variable() {
     .unwrap();
     let out = tmp.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
-    // `native`: no notice that the default stood in for Previewer.
+    // `native`: no notice that `previewer` stood in for Previewer.
     let o = deckle(&home)
         .arg("run")
         .arg(links())
@@ -587,7 +597,7 @@ fn the_apps_saved_converter_applies_without_flag_or_variable() {
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(!stderr(&o).contains(NOTE), "{}", stderr(&o));
-    // The variable wins: the default again, which says so.
+    // The variable wins: `previewer`, which says so.
     let o = deckle(&home)
         .env("DECKLE_KINDLE_CONVERTER", "previewer")
         .arg("run")
@@ -608,7 +618,7 @@ fn the_apps_saved_converter_applies_without_flag_or_variable() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
-    said_made_by_built_in(&o, 1);
+    said_nothing_about_previewer(&o);
 }
 
 /// A book dropped in the Inbox of a Kobo household with no Previewer: under the default its
@@ -700,4 +710,32 @@ fn a_kobo_entry_in_sync_devices_is_not_a_kindle() {
     assert!(notes.contains("no Kindle copy"), "{notes}");
     assert!(outbox_papers(&home).is_empty());
     assert!(!stderr(&o).contains(NOTE), "{}", stderr(&o));
+}
+
+/// A Kobo household with no Previewer, nothing set: the default (`auto`) makes no Kindle copy,
+/// as before the built-in converter; the Kobo still gets its copy.
+#[test]
+fn with_only_a_kobo_and_no_previewer_the_default_makes_no_kindle_copy() {
+    if usb_kindle_connected() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let kobo = tmp.path().join("KOBOeReader");
+    fake_kobo(&kobo);
+    paper_config(&home);
+    let o = deckle(&home)
+        .env("DECKLE_MOUNTS", &kobo)
+        .args(["--json", "digest", "run", "--date", "2026-10-23"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let notes = v["build"]["notes"].to_string();
+    assert!(notes.contains("no Kindle copy"), "{notes}");
+    assert!(outbox_papers(&home).is_empty());
+    assert!(
+        kobo.join("Deckle/deckle-daily-2026-10-23.kepub.epub")
+            .is_file()
+    );
 }

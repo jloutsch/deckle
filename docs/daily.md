@@ -806,11 +806,12 @@ Mac.
 - **No Kindle Previewer needed.** Without Previewer and with no Kindle set up, `digest run`
   still builds the paper and puts it in the export folders, says "no Kindle copy" in its notes,
   and queues nothing for a Kindle. Long reads then print inside the paper, unless an export takes
-  them (`books = true`). With Previewer installed, the Kindle gets its copy as before; without
+  them (`books = true`). With Previewer installed, the Kindle gets its copy as before (made by the built-in converter, with Previewer for what it can't do); without
   it, the built-in converter (beta) makes the copy when a Kindle is set up (named, seen by the
-  app, or plugged in) or the setting asks for it ([cli.md](cli.md#kindle-conversion)). That copy
-  shows the weather strip a line a day ([the weather page](#the-weather-page)), and its report
-  says "convert: made by the built-in converter (beta); Kindle Previewer is not installed".
+  app, or plugged in) or the setting is the built-in converter on its own ([cli.md](cli.md#kindle-conversion)).
+  That copy shows the weather strip a line a day ([the weather page](#the-weather-page)); under
+  the **Kindle Previewer when installed** setting its report says "convert: made by the built-in
+  converter (beta); Kindle Previewer is not installed".
 - **Only the morning run exports.** `digest run` does, like email; `digest build` and
   `--to <folder>` don't.
 - **Pruning** only removes `deckle-daily-YYYY-MM-DD.epub` files beyond `keep` (`.kepub.epub` in a

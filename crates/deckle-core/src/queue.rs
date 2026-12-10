@@ -1391,7 +1391,7 @@ mod tests {
         /// `digest run` asks for long reads.
         fn prepared_mini() -> Prepared {
             let opts = RunOptions {
-                kindle_converter: Default::default(),
+                kindle_converter: crate::pipeline::KindleConverter::Previewer,
                 recaps: None,
                 preset: None,
                 cover: Default::default(),

@@ -79,21 +79,24 @@ styles.
 Deckle can make a Kindle book from a reflowable EPUB itself, with no Kindle Previewer: its
 built-in converter is a Rust port of jloutsch's kfxgen. It runs on Mac, Windows and Linux, in
 the container too, and goes nowhere online. The KFX it makes is finished like one from
-Previewer: cover, page numbers, X-Ray and Word Wise. It is a beta: its books have not been
-checked on a real Kindle yet.
+Previewer: cover, page numbers, X-Ray and Word Wise. It is a beta: its books were checked on a
+real Kindle (they open, with cover, contents, page numbers, X-Ray and footnotes), but few books
+have been through it so far.
 
 **Settings → Sending → What makes the Kindle book** (or `--converter`, see
 [cli.md](cli.md#kindle-conversion)) chooses:
 
-- **Kindle Previewer when installed** (the default): Previewer when it's installed, the built-in
-  converter when it isn't.
+- **Built-in converter, then Kindle Previewer for books it can't do** (the default): the
+  built-in converter first, and Previewer, when installed, for any book it refuses.
+- **Kindle Previewer when installed**: Previewer when it's installed, the built-in converter when
+  it isn't.
 - **Built-in converter (beta)**: always the built-in converter, even with Previewer installed.
-- **Built-in converter, then Kindle Previewer for books it can't do**: the built-in converter
-  first, and Previewer, when installed, for any book it refuses.
+
+A setting you already saved is kept; only a Deckle with nothing saved starts on the default.
 
 Comics and fixed-layout EPUBs always go to Previewer.
 
-**What it writes as text.** Without Previewer, under the default or the third choice, math
+**What it writes as text.** Without Previewer, under the default or **Kindle Previewer when installed**, math
 (MathML) is written as its `alttext`, or its text when it has none, and a picture with a `data:`
 address as its alt text (nothing, when it has none). The book's notes say how many places, for
 example "math written as its text in 3 places: the built-in converter can't draw math yet".
@@ -120,13 +123,12 @@ built-in converter chosen on its own they are refused (below).
 Deckle's own books convert: the paper's weather strip, five pictures in table cells, is written
 a line a day for the built-in converter ([daily.md](daily.md#the-weather-page)).
 
-**What you see.** Under the default with no Previewer, a book the built-in converter made says
-so on its row and in the command line's report: "convert: made by the built-in converter (beta);
-Kindle Previewer is not installed". Under the default with no Previewer, or with the built-in
-converter chosen, a refused book fails with the reason. When the reason is content it can't do yet and Previewer
+**What you see.** Under **Kindle Previewer when installed** with no Previewer, a book the
+built-in converter made says so on its row and in the command line's report: "convert: made by the built-in converter (beta);
+Kindle Previewer is not installed". Under any choice with no Previewer, a refused book fails with the reason. When the reason is content it can't do yet and Previewer
 isn't installed, the message adds "Kindle Previewer can convert this book if you install it."
 (not when the built-in converter is chosen, and in the app only on a Mac or PC). Under the
-third choice with Previewer installed, Previewer makes the book instead, and the run's notes say
+default with Previewer installed, Previewer makes the book instead, and the run's notes say
 why, for example "convert: the built-in converter can't do math yet; trying Kindle Previewer".
 
 ## Size limits

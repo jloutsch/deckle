@@ -157,7 +157,7 @@ impl Default for Settings {
     }
 }
 
-const DEFAULT_CONVERTER: &str = "previewer";
+const DEFAULT_CONVERTER: &str = "auto";
 
 /// The converter a settings word names, in the words `KindleConverter` reads and writes.
 fn converter_named(word: &str) -> Option<KindleConverter> {
@@ -2347,7 +2347,7 @@ mod tests {
     }
 
     #[test]
-    fn the_kindle_converter_setting_round_trips_and_an_unknown_word_reads_as_previewer() {
+    fn the_kindle_converter_setting_round_trips_and_an_unknown_word_reads_as_auto() {
         use deckle_core::pipeline::KindleConverter;
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("settings.json");
@@ -2367,7 +2367,7 @@ mod tests {
             assert_eq!(back.kindle_converter, word);
             assert_eq!(back.kindle_converter(), c);
         }
-        assert_eq!(Settings::default().kindle_converter, "previewer");
+        assert_eq!(Settings::default().kindle_converter, "auto");
         // A file from before the setting, and one with a word this Deckle doesn't know.
         for old in [
             &br#"{"cde":"ebok"}"#[..],
@@ -2375,8 +2375,8 @@ mod tests {
         ] {
             std::fs::write(&file, old).unwrap();
             let s = load_settings_from(&file).unwrap();
-            assert_eq!(s.kindle_converter, "previewer");
-            assert_eq!(s.kindle_converter(), KindleConverter::Previewer);
+            assert_eq!(s.kindle_converter, "auto");
+            assert_eq!(s.kindle_converter(), KindleConverter::Auto);
         }
         // Saving an unknown word writes the default.
         let odd = Settings {
@@ -2384,6 +2384,22 @@ mod tests {
             ..Settings::default()
         };
         save_settings_to(&file, &odd).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(raw["kindle_converter"], "auto");
+    }
+
+    /// Only an unset setting changes to `auto`: an owner who saved `previewer` keeps it.
+    #[test]
+    fn a_saved_previewer_word_is_kept() {
+        use deckle_core::pipeline::KindleConverter;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, br#"{"kindle_converter":"previewer"}"#).unwrap();
+        let s = load_settings_from(&file).unwrap();
+        assert_eq!(s.kindle_converter, "previewer");
+        assert_eq!(s.kindle_converter(), KindleConverter::Previewer);
+        save_settings_to(&file, &s).unwrap();
         let raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(raw["kindle_converter"], "previewer");
@@ -2521,11 +2537,14 @@ mod tests {
 
     /// As the command line says it: a book the built-in converter refused because Previewer
     /// wasn't there says Previewer could convert it, except under `native`, and only where
-    /// Previewer runs.
+    /// Previewer runs. (Preformatted text: math is written as text without Previewer now.)
     #[test]
     fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
         let tmp = tempfile::tempdir().unwrap();
-        let book = math_book(tmp.path());
+        let book = book_with_body(
+            &tmp.path().join("code.epub"),
+            "<h1>One</h1><p>Code.</p><pre>let x = 1;\n  let y = 2;</pre>",
+        );
         let missing = tmp.path().join("no-previewer");
         for (word, hint) in [("previewer", true), ("auto", true), ("native", false)] {
             let hint = hint && PREVIEWER_RUNS_HERE;
@@ -2539,7 +2558,7 @@ mod tests {
             assert_eq!(last.status, "failed", "{word}");
             let e = last.error.unwrap();
             assert!(
-                e.starts_with("convert: ") && e.contains("math"),
+                e.starts_with("convert: ") && e.contains("preformatted"),
                 "{word}: {e}"
             );
             assert_eq!(

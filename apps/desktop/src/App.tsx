@@ -41,7 +41,7 @@ const DEFAULT_SETTINGS: Settings = {
   book_presets: {},
   book_directions: {},
   previewer_path: null,
-  kindle_converter: "previewer",
+  kindle_converter: "auto",
   cde: "auto",
   pages_auto: true,
   llm_provider: "off",

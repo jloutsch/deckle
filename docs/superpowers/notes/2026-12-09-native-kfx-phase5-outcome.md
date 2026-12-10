@@ -4,8 +4,8 @@ Date: 2026-12-09. Branch `feat/native-kfx-phase5`, from `e5c0ef45` (local, not p
 `docs/superpowers/plans/2026-12-09-native-kfx-phase5.md`. Design:
 `docs/superpowers/specs/2026-11-10-native-kfx-design.md`. Previous: `2026-11-18-native-kfx-phase4-outcome.md`.
 
-Tasks 1 to 6 are done, and Task 7 is this kit. Tasks 8 and 9 (the `auto` default and its setting) wait for the owner's
-Kindle checks below.
+Tasks 1 to 8 are done. Task 7 is the owner's Kindle checks below (passed). Task 8 made `auto` the
+default. Task 9 (the one-time upgrade question) is next.
 
 ## Done (Tasks 1 to 6)
 
@@ -37,13 +37,22 @@ Kindle checks below.
   `2abc818f`); `fit_image` is closed.
 - 709 tests pass after Task 5 (Task 6 changed documents and one note, not code paths).
 
+## Task 8: `auto` is the default
+
+After the Kindle checks passed (checks 1 to 9), an unset converter setting is `auto`: the
+built-in converter first, and Kindle Previewer, when installed, for a book it refuses. This holds
+for the command line, the app's new settings and an unknown saved word. A saved `previewer`,
+`native` or `auto` is kept as written, so an owner who saved `previewer` stays on it. With no
+Previewer and no Kindle known (a Kobo household), the default makes no Kindle copy, as `previewer`
+did; only `native` always makes one. The "made by the built-in converter" warning and the
+once-per-run note stay tied to `previewer`.
+
 ## Still open
 
-1. The owner's Kindle checks (below). No book from the built-in converter has been opened on a
-   Kindle yet.
+1. Done: the owner's Kindle checks (below) passed, checks 1 to 9.
 2. Whether Calibre 9.18.0 drops the two-point colour. Not re-run: running a downloaded 9.18.0
    was blocked, and 9.20 agrees with the port.
-3. Tasks 8 and 9 wait for the results.
+3. Task 8 is done (above). Task 9 is next.
 4. Minor items deferred by the reviews are in
    `.superpowers/sdd/2026-12-09-native-kfx-phase5/progress.md` (stale "refuses math" line in the
    Unreleased changelog, time limit per conversion, two cache doc comments, three small tests).

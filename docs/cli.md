@@ -85,11 +85,12 @@ the converter; without it, the `DECKLE_KINDLE_CONVERTER` environment variable, t
 saved setting (**Settings → Sending → What makes the Kindle book**), then the default. Scheduled
 papers and `digest watch` start with no variable of their own, so they follow the saved setting.
 
-- `previewer` (the default): Kindle Previewer when it is installed, the built-in converter when
-  it is not.
+- `auto` (the default): the built-in converter, and Kindle Previewer, when installed, for any
+  book it refuses (content it can't do yet, a size limit, the time limit).
+- `previewer`: Kindle Previewer when it is installed, the built-in converter when it is not.
 - `native`: the built-in converter, even when Kindle Previewer is installed.
-- `auto`: the built-in converter, and Kindle Previewer, when installed, for any book it
-  refuses (content it can't do yet, a size limit, the time limit).
+
+A `previewer` saved in the app's settings stays `previewer`.
 
 The Inbox, the Kitchen Book and `digest morgue send` follow the variable or the app's setting;
 the Inbox scan inside `digest run --converter` follows the flag.

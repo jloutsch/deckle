@@ -17,7 +17,7 @@ fn fake(name: &str) -> PathBuf {
 fn run_with_fake_previewer_delivers_a_kfx_to_a_folder() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -86,7 +86,7 @@ fn run_with_fake_previewer_delivers_a_kfx_to_a_folder() {
 fn enhanced_typesetting_refusal_is_reported_not_downgraded() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -130,7 +130,7 @@ fn docx_fixture() -> PathBuf {
 fn a_word_document_runs_through_the_whole_pipeline() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -187,7 +187,7 @@ fn a_broken_word_document_fails_at_import() {
     let bad = dir.path().join("notes.docx");
     std::fs::write(&bad, b"not really a document").unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -227,7 +227,7 @@ fn a_plain_text_file_runs_through_the_whole_pipeline() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/txt/gutenberg-mini.txt");
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -272,7 +272,7 @@ fn a_text_pdf_runs_through_the_whole_pipeline_with_a_quality_note() {
     let pdf = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf/book.pdf");
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -323,7 +323,7 @@ fn an_empty_text_file_fails_at_import() {
     let empty = dir.path().join("empty.txt");
     std::fs::write(&empty, b"\n\n").unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -376,7 +376,7 @@ fn real_previewer_end_to_end() {
     }
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -410,7 +410,7 @@ fn real_previewer_end_to_end() {
 fn missing_media_notice_from_previewer_reaches_the_report() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -449,7 +449,7 @@ fn run_with_progress_reports_each_stage_in_order() {
     use deckle_core::pipeline::run_with_progress;
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -493,7 +493,7 @@ fn ebok_runs_enrich_and_ships_the_xray_sidecar() {
     use deckle_core::pipeline::run_with_progress;
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -568,7 +568,7 @@ fn run_with_progress_stops_at_the_failing_stage() {
     use deckle_core::pipeline::run_with_progress;
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -616,7 +616,7 @@ fn mass_storage_target_gets_ebok_and_a_thumbnail_by_the_cover_rule() {
     .unwrap();
     let device = deckle_core::deliver::detect_in(&[root.path().to_path_buf()]).remove(0);
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -667,7 +667,7 @@ fn mass_storage_target_gets_ebok_and_a_thumbnail_by_the_cover_rule() {
 fn folder_target_is_pdoc_and_an_override_wins() {
     let out = tempfile::tempdir().unwrap();
     let mut opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -707,7 +707,7 @@ fn folder_target_is_pdoc_and_an_override_wins() {
 fn a_folder_build_asking_for_xray_and_word_wise_ships_no_sidecars() {
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -774,7 +774,7 @@ fn an_ebok_book_ships_a_word_wise_sidecar_and_deckles_dictionary() {
     drop(conn);
     let out = tmp.path().join("out");
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -844,7 +844,7 @@ fn a_word_document_built_as_ebok_ships_xray_and_word_wise_sidecars() {
     drop(conn);
     let out = tmp.path().join("out");
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -932,7 +932,7 @@ fn prepare_then_finish_to_a_folder_is_byte_identical_to_run() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b) = (tmp.path().join("run"), tmp.path().join("split"));
     let opts = |dir: &std::path::Path| RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1018,7 +1018,7 @@ fn a_send_replaces_deckles_older_copy_under_another_name() {
     // The library's record names one more (an MTP-style hint); one that's gone is ignored.
     std::fs::write(out.path().join("Renamed by hand.kfx"), &store).unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1136,7 +1136,7 @@ fn a_send_keeps_another_book_that_shares_its_generated_asin() {
 #[cfg(unix)]
 fn fill_opts(out: &std::path::Path, metadata_fill: bool) -> RunOptions {
     RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1382,7 +1382,7 @@ fn a_bound_book_runs_through_the_whole_pipeline() {
     .unwrap();
     let out = tempfile::tempdir().unwrap();
     let opts = RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1459,7 +1459,7 @@ fn built_in_presets_reach_normalization_and_select_stage_defaults() {
     let out = tempfile::tempdir().unwrap();
     for preset in [Preset::Academic, Preset::Novel, Preset::Manual] {
         let mut opts = RunOptions {
-            kindle_converter: Default::default(),
+            kindle_converter: KindleConverter::Previewer,
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -1792,7 +1792,7 @@ fn fake_llm() -> u16 {
 #[cfg(unix)]
 fn recap_options(out: &std::path::Path, llm: Option<deckle_core::xray::LlmConfig>) -> RunOptions {
     RunOptions {
-        kindle_converter: Default::default(),
+        kindle_converter: KindleConverter::Previewer,
         preset: None,
         cover: Default::default(),
         cde_type: CdeType::Pdoc,
@@ -1926,8 +1926,8 @@ fn route_picks_previewer_for_fixed_layout_and_the_setting_for_the_rest() {
 }
 
 #[test]
-fn the_setting_reads_and_writes_in_lowercase_and_defaults_to_previewer() {
-    assert_eq!(KindleConverter::default(), KindleConverter::Previewer);
+fn the_setting_reads_and_writes_in_lowercase_and_defaults_to_auto() {
+    assert_eq!(KindleConverter::default(), KindleConverter::Auto);
     for (c, json) in [
         (KindleConverter::Previewer, "\"previewer\""),
         (KindleConverter::Native, "\"native\""),
