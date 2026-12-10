@@ -293,7 +293,8 @@ their own, is in [docs/readers.md](docs/readers.md).
    (free, from Amazon, Mac and Windows). Comics and fixed-layout EPUBs for a Kindle need it.
    Other Kindle books are made by Deckle's built-in converter (beta), and by Previewer, when
    it's installed, for any book the built-in converter can't do; **Settings → Sending → What makes the Kindle book** changes
-   that. Deckle drives Previewer and doesn't bundle it.
+   that. If you upgrade with Previewer installed and chosen, Deckle asks once whether to use the
+   built-in converter. Deckle drives Previewer and doesn't bundle it.
 3. **Set up your paper** on the Daily tab and turn on the morning schedule. For books, plug in the
    Kindle, drop files on the window and press **Send**.
 

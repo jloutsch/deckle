@@ -79,5 +79,10 @@
   "daily.run.notSent": "Non envoyé : {name} ({why})",
   "daily.run.notSentNote": "Ils attendent dans la boîte d’envoi et partiront au prochain envoi.",
   "daily.run.missedKindle": "Ce journal n’est pas arrivé sur votre Kindle. Il attend dans la boîte d’envoi et partira au prochain envoi.",
-  "daily.run.missedReader": "Ce journal n’est pas arrivé sur votre Kobo ou PocketBook. Il attend dans la boîte d’envoi et partira au prochain envoi."
+  "daily.run.missedReader": "Ce journal n’est pas arrivé sur votre Kobo ou PocketBook. Il attend dans la boîte d’envoi et partira au prochain envoi.",
+  "converterOffer.title": "Créer des livres Kindle sans Kindle Previewer ?",
+  "converterOffer.body": "Cette version de Deckle peut créer elle-même des livres Kindle. C'est plus rapide et cela ne lance pas Kindle Previewer. Les livres qu'elle ne sait pas encore convertir passent toujours par Kindle Previewer. Le convertisseur intégré est en bêta.",
+  "converterOffer.use": "Utiliser le convertisseur intégré",
+  "converterOffer.keep": "Garder Kindle Previewer",
+  "converterOffer.note": "Vous pourrez le changer plus tard dans Réglages → Envoi."
 }

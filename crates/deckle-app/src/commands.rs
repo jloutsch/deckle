@@ -124,6 +124,10 @@ pub struct Settings {
     pub popup_notes: bool,
     /// The welcome has been seen (or skipped) once; Settings → About shows it again.
     pub welcome_seen: bool,
+    /// Whether the one-time question about the built-in converter has been answered. A new
+    /// install has nothing to answer; a settings file from before the question reads `false`.
+    #[serde(default)]
+    pub converter_offer_seen: bool,
 }
 
 impl Default for Settings {
@@ -153,6 +157,7 @@ impl Default for Settings {
             typography: false,
             popup_notes: false,
             welcome_seen: false,
+            converter_offer_seen: true,
         }
     }
 }
@@ -2295,6 +2300,18 @@ mod tests {
         changed.previewer_path = Some("/x/KindlePreviewer4CLI".into());
         save_settings_to(&file, &changed).unwrap();
         assert_eq!(load_settings_from(&file), Ok(changed));
+    }
+
+    #[test]
+    fn an_existing_settings_file_without_the_offer_key_has_not_seen_it() {
+        let s: Settings = serde_json::from_str(r#"{"kindle_converter":"previewer"}"#).unwrap();
+        assert_eq!(s.kindle_converter, "previewer");
+        assert!(!s.converter_offer_seen);
+    }
+
+    #[test]
+    fn a_new_install_has_seen_the_offer() {
+        assert!(Settings::default().converter_offer_seen);
     }
 
     #[test]

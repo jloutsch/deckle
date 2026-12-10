@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { CONVERTERS, PREVIEWER_MISSING, previewerMissingFor, previewerPill } from "./converter";
+import { CONVERTERS, PREVIEWER_MISSING, offerConverter, previewerMissingFor, previewerPill } from "./converter";
 import { STAGE_LABEL } from "./types";
-import type { PreviewerStatus } from "./types";
+import type { PreviewerStatus, Settings } from "./types";
 
 const missing: PreviewerStatus = { found: false, path: null, version: null, download_url: "" };
 const found: PreviewerStatus = { found: true, path: "/p", version: "3.88", download_url: "" };
@@ -51,5 +51,26 @@ describe("The Kindle converter", () => {
 
   it("names the convert stage for either converter", () => {
     expect(STAGE_LABEL.convert).toBe("Converting");
+  });
+});
+
+describe("The one-time converter offer", () => {
+  const upgrader = { kindle_converter: "previewer", converter_offer_seen: false, welcome_seen: true, damaged: null } as Settings;
+
+  it("is made to an upgrader with Previewer who has seen the welcome", () => {
+    expect(offerConverter(upgrader, found)).toBe(true);
+  });
+
+  it("is not made when any one condition fails", () => {
+    expect(offerConverter({ ...upgrader, kindle_converter: "auto" }, found)).toBe(false);
+    expect(offerConverter({ ...upgrader, kindle_converter: "native" }, found)).toBe(false);
+    expect(offerConverter({ ...upgrader, converter_offer_seen: true }, found)).toBe(false);
+    expect(offerConverter({ ...upgrader, welcome_seen: false }, found)).toBe(false);
+    expect(offerConverter({ ...upgrader, damaged: "settings.json is damaged" }, found)).toBe(false);
+    expect(offerConverter(upgrader, missing)).toBe(false);
+  });
+
+  it("waits while Previewer has not been looked for", () => {
+    expect(offerConverter(upgrader, null)).toBe(false);
   });
 });

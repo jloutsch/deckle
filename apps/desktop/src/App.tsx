@@ -21,6 +21,7 @@ import type { Incoming } from "./CookbookAdd";
 import DailyView from "./DailyView";
 import PuzzlesView from "./PuzzlesView";
 import Welcome from "./Welcome";
+import ConverterOffer from "./ConverterOffer";
 import type { Room } from "./dailyRooms";
 import Icon from "./Icon";
 import KindleView from "./KindleView";
@@ -34,7 +35,7 @@ import { readsRtl, withDirection } from "./comicDirection";
 import Login from "./web/Login";
 import Unavailable from "./web/Unavailable";
 import { NO_DEVICE_REASON, PREVIEWER_REASON } from "./web/gates";
-import { previewerMissingFor, previewerPill } from "./converter";
+import { offerConverter, previewerMissingFor, previewerPill } from "./converter";
 import type { BookRow, BookState, CatalogView, CoverChoice, BookEdit, DeviceRow, LibraryStatus, ReaderRow, PlanRow, PreviewerStatus, RunTarget, Settings, UpgradeOf } from "./types";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -63,6 +64,7 @@ const DEFAULT_SETTINGS: Settings = {
   popup_notes: false,
   // True until the file is read, so the welcome never flashes on a settled install.
   welcome_seen: true,
+  converter_offer_seen: true,
 };
 
 /** Link files and saved pages become articles (web-article design); everything else is a book. */
@@ -929,6 +931,7 @@ function Deckle() {
         {!settingsPage && noticeBar}
 
       </div>
+      {!welcomeOpen && offerConverter(settings, previewer) && <ConverterOffer settings={settings} onSave={saveSettings} />}
       {welcomeOpen && <Welcome onDone={finishWelcome} onNotice={setNotice} onSettings={openSettings} />}
     </div>
   );

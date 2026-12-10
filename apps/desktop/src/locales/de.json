@@ -79,5 +79,10 @@
   "daily.run.notSent": "Nicht gesendet: {name} ({why})",
   "daily.run.notSentNote": "Diese warten im Ausgang und gehen beim nächsten Push mit.",
   "daily.run.missedKindle": "Diese Zeitung hat Ihren Kindle nicht erreicht. Sie wartet im Ausgang und geht beim nächsten Push mit.",
-  "daily.run.missedReader": "Diese Zeitung hat Ihren Kobo oder PocketBook nicht erreicht. Sie wartet im Ausgang und geht beim nächsten Push mit."
+  "daily.run.missedReader": "Diese Zeitung hat Ihren Kobo oder PocketBook nicht erreicht. Sie wartet im Ausgang und geht beim nächsten Push mit.",
+  "converterOffer.title": "Kindle-Bücher ohne Kindle Previewer erstellen?",
+  "converterOffer.body": "Diese Version von Deckle kann Kindle-Bücher selbst erstellen. Das geht schneller und startet Kindle Previewer nicht. Bücher, die sie noch nicht umwandeln kann, gehen weiterhin an Kindle Previewer. Der eingebaute Konverter ist in der Beta.",
+  "converterOffer.use": "Eingebauten Konverter verwenden",
+  "converterOffer.keep": "Kindle Previewer behalten",
+  "converterOffer.note": "Das lässt sich später unter Einstellungen → Senden ändern."
 }

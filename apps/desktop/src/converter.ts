@@ -29,3 +29,10 @@ export const previewerMissingFor = (previewer: PreviewerStatus | null, books: Ro
 export function previewerPill(previewer: PreviewerStatus | null, books: Row[], web: boolean): boolean {
   return !web && previewerMissingFor(previewer, books);
 }
+
+/** The one-time question after the update: the owner chose Kindle Previewer before the built-in
+ * converter was the default, Previewer is installed, the welcome is out of the way, and the
+ * settings file reads (a save is refused while it is damaged). */
+export function offerConverter(s: Settings, previewer: PreviewerStatus | null): boolean {
+  return s.kindle_converter === "previewer" && !s.converter_offer_seen && s.welcome_seen && !s.damaged && !!previewer?.found;
+}

@@ -93,6 +93,8 @@ have been through it so far.
 - **Built-in converter (beta)**: always the built-in converter, even with Previewer installed.
 
 A setting you already saved is kept; only a Deckle with nothing saved starts on the default.
+If you had chosen Kindle Previewer and it's installed, the first start after the update asks once
+whether to switch to the built-in converter; either answer can be changed here later.
 
 Comics and fixed-layout EPUBs always go to Previewer.
 
