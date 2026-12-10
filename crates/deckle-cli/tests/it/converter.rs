@@ -384,13 +384,19 @@ fn export_to(dir: &Path) -> String {
     )
 }
 
-fn outbox_papers(home: &Path) -> Vec<PathBuf> {
-    let cache = if cfg!(target_os = "macos") {
+/// Deckle's cache under `home`, as `default_cache_dir` finds it with [`deckle`]'s variables.
+fn cache_dir(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
         home.join("Library/Caches/deckle")
+    } else if cfg!(windows) {
+        home.join("AppData/deckle")
     } else {
         home.join(".cache/deckle")
-    };
-    let mut found = kfx_files(&cache.join("outbox"));
+    }
+}
+
+fn outbox_papers(home: &Path) -> Vec<PathBuf> {
+    let mut found = kfx_files(&cache_dir(home).join("outbox"));
     found.retain(|p| {
         p.file_name()
             .is_some_and(|n| n.to_string_lossy().starts_with("deckle-daily-"))
@@ -673,12 +679,7 @@ fn the_inbox_makes_a_kindle_copy_for_a_kobo_household_only_when_asked() {
             "{converter}: still in the Inbox"
         );
         assert!(!inbox.join("Unreadable").exists(), "{converter}");
-        let cache = if cfg!(target_os = "macos") {
-            home.join("Library/Caches/deckle")
-        } else {
-            home.join(".cache/deckle")
-        };
-        let queued: Vec<String> = std::fs::read_dir(cache.join("outbox"))
+        let queued: Vec<String> = std::fs::read_dir(cache_dir(&home).join("outbox"))
             .map(|d| {
                 d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
                     .filter(|n| !n.starts_with("deckle-daily-"))
