@@ -119,7 +119,7 @@ Kindle and a Scribe (opening on the device still to confirm). Check 5 is that te
 
 Write what you saw after each "Result". Name the Kindle model and firmware at the top.
 
-Kindle model and firmware: ___ (first pass 2026-12-09: checks 1-4, 6-8)
+Kindle model and firmware: ___ (passes on 2026-12-09: checks 1-9 done)
 
 1. **Cover.** Each book shows a cover on the Home screen (the small books have a generated one).
    Result: pass.
@@ -132,10 +132,13 @@ Kindle model and firmware: ___ (first pass 2026-12-09: checks 1-4, 6-8)
    pass: "Page in book" said not available. Cause: the first books were made without
    `--pages`, and Deckle adds a page list only with `--pages auto` (the app's "pages auto"
    setting); the checklist was wrong to expect pages from them. Rebuilt with `--pages auto` (3
-   pages): `xray/` and `pages/`. Second pass, with the `xray/` copy: ___
+   pages): `xray/` and `pages/`. Second pass, with the `xray/` copy: pass (page numbers show).
 5. **X-Ray, if enabled.** With the `xray/` copy only. X-Ray opens and lists the 2 terms found
    (0 people); long-press a name in the text. Skip with a note if the Kindle will not take it.
-   Result: ___
+   Result: pass, X-Ray opens on a book copied by hand. The owner expected Ada Lovelace and
+   Babbage as people: without an AI model, X-Ray marks a name as a person only when it has a
+   title (Mr, Mrs, ...) or speaks in dialogue (`deckle-xray` `extract.rs`, around line 590),
+   and this book has neither. Not a converter fault; `docs/books.md` does not say this.
 6. **The math book shows each formula as text.** "E equals m c squared" in the sentence, the
    block formula as its text (`12`, the digits of 1/2, since it has no `alttext`), and "A red
    square" where the picture was. Result: pass.
@@ -149,7 +152,7 @@ Kindle model and firmware: ___ (first pass 2026-12-09: checks 1-4, 6-8)
    settings (dictionary, hyphenation, quote style) are right for each. Result: pass (both open
    with a cover and one contents entry; the dictionary follows the language).
 9. **Optional: Tom Sawyer.** It opens, and the footnote mark `[*]` after "play hookey this
-   evening" opens its note and returns. Result: ___
+   evening" opens its note and returns. Result: pass.
 
 ### Test #88, the desktop app with a reader attached
 
