@@ -89,6 +89,14 @@ the five other languages.
    `MADE_BY_BUILT_IN` coverage that moved to `previewer` for `library reprocess`, `kindle
    upgrade` and the digest run, and the converter offer's focus and ARIA test (needs a DOM test
    library).
+5. Left after the fix pass's re-review: `welcome.where.again` still translates "Settings →
+   About" in de, es, fr, it and pt-BR (the app shows those names in English); the CLI reads a
+   settings file the app refuses as damaged, when it lacks `kindle_converter`, as `previewer`
+   while the app uses `auto` (a scheduled run on such a file uses Previewer); a settings file
+   written by hand for Docker (`docs/docker.md`, `previewer_path`) without the key reads as
+   `previewer`, which on Linux only adds the "not installed" note; two long lines
+   (`deckle-kfxgen/tests/it/book.rs:807`, the spec at line 214).
+6. Firmware of the Kindle Paperwhite (11th generation) used for the checks.
 
 ## The books to check
 
