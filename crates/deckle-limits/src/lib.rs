@@ -7,6 +7,9 @@
 //!   [`MAX_ION_DEPTH`], and with the `xml` feature `parse_xml`.
 //! - State files (`2026-11-12-state-file-safety-design.md`): with the `state` feature, the
 //!   `state_file` module.
+//! - Pictures: the [`png`] module, what a PNG must not hand its decoder; the [`picture`] module,
+//!   what a JPEG or GIF header says its decode will cost; and [`quietly`], a decoder or parser
+//!   panic caught as an error and not printed.
 //!
 //! With default features this crate depends on nothing.
 
@@ -23,6 +26,11 @@ pub use xml::{XmlError, parse_xml, parse_xml_limiting_attributes};
 
 #[cfg(feature = "state")]
 pub mod state_file;
+
+pub mod picture;
+pub mod png;
+mod quiet;
+pub use quiet::quietly;
 
 const MB: u64 = 1024 * 1024;
 const GB: u64 = 1024 * MB;

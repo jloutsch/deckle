@@ -236,7 +236,7 @@ export default function ReaderView({ reader, onNotice }: Props) {
         <EditDetails
           heading={reader.kind === "remarkable" ? "Rename on the reMarkable" : "Edit details"}
           titleOnly={reader.kind === "remarkable"}
-          initial={{ title: editing.title, authors: editing.authors, series: null }}
+          initial={{ title: editing.title, authors: editing.authors, series: null, keep_series: true }}
           note={
             reader.kind === "remarkable"
               ? "The tablet restarts its reader for a few seconds to show the new name."

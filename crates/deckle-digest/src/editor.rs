@@ -39,8 +39,33 @@ impl AppAi {
         deckle_core::devices::default_registry_file().with_file_name("settings.json")
     }
 
+    /// The app's setting, its key from the keychain where the app keeps it (#28).
     pub fn read() -> AppAi {
-        Self::from_file(&Self::path())
+        Self::from_file(&Self::path()).with_saved_key(&crate::secret::SystemKeyring)
+    }
+
+    /// With the key from `keys` when the file has none: the app keeps it in the keychain, and
+    /// in the file only where there is no keychain (Docker).
+    pub fn with_saved_key(self, keys: &dyn crate::secret::Keyring) -> AppAi {
+        match self {
+            AppAi::On {
+                provider,
+                model,
+                endpoint,
+                api_key,
+            } if api_key.is_empty() => AppAi::On {
+                provider,
+                model,
+                endpoint,
+                api_key: keys
+                    .get(crate::secret::API_SERVICE, crate::secret::LLM_KEY)
+                    .ok()
+                    .flatten()
+                    .map(|k| k.trim().to_owned())
+                    .unwrap_or_default(),
+            },
+            other => other,
+        }
     }
 
     pub fn from_file(path: &std::path::Path) -> AppAi {

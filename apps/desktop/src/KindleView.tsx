@@ -146,7 +146,7 @@ export default function KindleView({ target, targetKey, device, busy, onResend, 
       if (src.library_dir) {
         // a library book: its copy is fixed for good, then sent in place of the Kindle's
         const d = await api.libraryReadDetails(src.library_dir);
-        await api.libraryFixDetails(src.library_dir, { ...d, title: edit.title, authors: edit.authors, series: edit.series });
+        await api.libraryFixDetails(src.library_dir, { ...d, title: edit.title, authors: edit.authors, series: edit.keep_series ? d.series : edit.series });
         onResend([{ source: src.source, cde: null, upgradeOf }], `${editLabel(edit)} is saved in your library and ready to replace the Kindle's copy.`);
       } else {
         onResend([{ source: src.source, cde: null, upgradeOf, details: edit }], `${editLabel(edit)} is ready to replace the Kindle's copy.`);
@@ -325,7 +325,7 @@ export default function KindleView({ target, targetKey, device, busy, onResend, 
       {editing && (
         <EditDetails
           heading="Edit details"
-          initial={{ title: editing.title, authors: editing.authors, series: null }}
+          initial={{ title: editing.title, authors: editing.authors, series: null, keep_series: true }}
           note={`Deckle rebuilds it from ${editing.library_dir ? "your library's copy (saved with these details too)" : editing.origin === "kindle-copy" ? "the Kindle's own copy" : editing.origin === "calibre" ? "its original in calibre (calibre isn't changed)" : "its original on this computer (the file isn't changed)"} and replaces the copy on the Kindle when you send it. The old copy, with its highlights and reading position, is kept on this computer, and Put back (Upgrades) brings it back. The new copy starts without a reading position or highlights on the Kindle; with a highlights folder set, they're written out first.`}
           action="Rebuild with these"
           onCancel={() => setEditing(null)}

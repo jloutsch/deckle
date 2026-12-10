@@ -871,6 +871,30 @@ fn the_apps_setting_is_read_from_its_settings_file() {
 }
 
 #[test]
+fn the_apps_ai_key_comes_from_the_keychain_when_the_file_has_none() {
+    // #28: the app keeps the key in the keychain; the build reads it there
+    use deckle_digest::editor::AppAi;
+    use deckle_digest::secret::{API_SERVICE, Keyring, LLM_KEY, MemoryKeyring};
+    let keys = MemoryKeyring::default();
+    keys.set(API_SERVICE, LLM_KEY, "sk-kept").unwrap();
+    let key_of = |a: AppAi| match a {
+        AppAi::On { api_key, .. } => api_key,
+        other => panic!("{other:?}"),
+    };
+    let blank = AppAi::parse(r#"{"llm_provider":"anthropic","llm_api_key":""}"#);
+    assert_eq!(key_of(blank.with_saved_key(&keys)), "sk-kept");
+    // a key still in the file (Docker, no keychain) is the one used
+    let in_file = AppAi::parse(r#"{"llm_provider":"anthropic","llm_api_key":"sk-file"}"#);
+    assert_eq!(key_of(in_file.with_saved_key(&keys)), "sk-file");
+    let none = AppAi::parse(r#"{"llm_provider":"ollama"}"#);
+    assert_eq!(
+        key_of(none.with_saved_key(&MemoryKeyring::unavailable())),
+        ""
+    );
+    assert_eq!(AppAi::Off.with_saved_key(&keys), AppAi::Off);
+}
+
+#[test]
 fn a_bare_table_saves_without_a_provider_and_loads_the_same() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("digest.toml");

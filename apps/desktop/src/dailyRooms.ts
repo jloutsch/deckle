@@ -70,6 +70,17 @@ export interface DeliveryRow {
 
 const FORMAT_LABEL = { epub: "EPUB", kepub: "KEPUB", pdf: "PDF", bundle: "Bundle" } as const;
 
+/** Rows whose settings every paper shares (many papers §3): a second paper's save leaves them out. */
+const HOUSEHOLD = new Set(["reader_server", "wireless", "reading", "subscribed"]);
+
+/**
+ * What a second paper shows in place of a household row's settings, which only the main paper
+ * (`mainTitle`) can change; null on the main paper (`mainTitle` null) and for the paper's own rows.
+ */
+export function householdNote(key: string, mainTitle: string | null): string | null {
+  return mainTitle !== null && HOUSEHOLD.has(key) ? `Set on ${mainTitle}: every paper shares it.` : null;
+}
+
 /** Delivery's two groups: the Kindle (over USB, by email), then other readers. */
 export function deliveryGroups(cfg: DailyConfig): { kindle: DeliveryRow[]; others: DeliveryRow[] } {
   const email = cfg.email;

@@ -288,6 +288,8 @@ their own, is in [docs/readers.md](docs/readers.md).
    - **Linux**: the command line only, as `deckle-<version>-<target>.tar.gz` for x86_64 or aarch64
      (needs glibc 2.35+ and `libdbus-1-3`), or the [container](docs/docker.md), which serves the
      app to your browser on port 8080. On Unraid, search for **Deckle** in the Apps tab.
+
+   Each release has a `SHA256SUMS` to check a download against ([how](docs/release.md#every-release)).
 2. **Optionally, install [Kindle Previewer 4](https://kdp.amazon.com/en_US/help/topic/G202131170)**
    (free, from Amazon, Mac and Windows). Comics and fixed-layout EPUBs for a Kindle need it.
    Other Kindle books are made by Previewer when it's installed, and by Deckle's built-in

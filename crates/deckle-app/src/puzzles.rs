@@ -262,7 +262,8 @@ pub fn puzzles_sources() -> SourcesDto {
 
 /// "Ollama on this computer", "Anthropic": the AI setting in a word, or `None` when off.
 fn ai_where() -> Option<String> {
-    match AppAi::read() {
+    // Only who answers, not the key: no keychain read (#28).
+    match AppAi::from_file(&AppAi::path()) {
         AppAi::On {
             provider, endpoint, ..
         } => Some(match provider {

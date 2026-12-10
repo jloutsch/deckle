@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-deckle-limits = { workspace = true, features = ["xml", "state"] }
+deckle-limits = { workspace = true, features = ["xml", "state", "jpeg"] }
 language-tags = "0.3"
 fs4 = "0.13"
 deckle-kfx.workspace = true

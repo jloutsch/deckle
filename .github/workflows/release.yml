@@ -28,6 +28,9 @@ permissions:
 
 jobs:
   bundle:
+    # The signing secrets can be kept in this environment, behind required reviewers and a
+    # v* tag rule (docs/release.md, #19). Until they are, it changes nothing.
+    environment: release
     strategy:
       fail-fast: false
       matrix:
@@ -46,19 +49,20 @@ jobs:
       # the pushed tag, or the one given to a manual run
       TAG: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.inputs.tag || '' }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-04
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.5.1
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -75,26 +79,19 @@ jobs:
             echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set: updater bundles can't be signed (docs/release.md)."
             exit 1
           fi
-      # Only export the Apple variables when the secrets are set: an empty APPLE_CERTIFICATE
-      # would make the bundler try (and fail) to import a certificate.
+      # The Apple secrets go to the build step alone (#19): no other step, and no action but the
+      # build, sees them. This step only says which build it will be; tools/tauri-apple-env.sh
+      # drops the empty variables when there is no certificate.
       - name: Apple signing and notarization (when configured)
         if: runner.os == 'macOS'
         shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          HAS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
         run: |
-          if [ -n "$APPLE_CERTIFICATE" ]; then
-            for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-              { echo "$v<<__EOF__"; printenv "$v"; echo "__EOF__"; } >> "$GITHUB_ENV"
-            done
+          echo "APPLE_SIGNED=$HAS_CERTIFICATE" >> "$GITHUB_ENV"
+          if [ "$HAS_CERTIFICATE" = true ]; then
             echo "Signing with the Developer ID certificate and notarizing."
           else
-            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
             echo "::warning::No Apple secrets: the macOS build is ad-hoc signed and not notarized."
           fi
       # Windows: Azure Artifact Signing (account casavargas, profile casavargas-public-trust, the
@@ -248,7 +245,7 @@ jobs:
           { echo 'body<<RELEASE_NOTES_EOF'; cat "$RUNNER_TEMP/release-notes.md"; echo 'RELEASE_NOTES_EOF'; } >> "$GITHUB_OUTPUT"
       # v0, not v1: v1 writes latest.json with API asset links (api.github.com/…/assets/<id>)
       # instead of /releases/download/<tag>/ ones, which check-updater-json refuses (0.15.0).
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         if: github.event.inputs.dry_run != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -258,9 +255,16 @@ jobs:
           AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
           AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         with:
           projectPath: apps/desktop
-          tauriScript: pnpm tauri
+          # On macOS through the script that drops empty Apple variables (see the step above)
+          tauriScript: ${{ runner.os == 'macOS' && 'bash ../../tools/tauri-apple-env.sh' || 'pnpm tauri' }}
           args: --target ${{ matrix.target }}${{ env.WINDOWS_SIGN_ARGS }}${{ env.PDFIUM_ARGS }}${{ env.ICON_ARGS }}
           tagName: ${{ env.TAG }}
           releaseName: ${{ env.TAG && format('Deckle {0}', env.TAG) || '' }}
@@ -277,7 +281,13 @@ jobs:
           AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
           AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
-        run: pnpm tauri build --target ${{ matrix.target }}${{ env.WINDOWS_SIGN_ARGS }}${{ env.PDFIUM_ARGS }}${{ env.ICON_ARGS }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: bash ../../tools/tauri-apple-env.sh build --target ${{ matrix.target }}${{ env.WINDOWS_SIGN_ARGS }}${{ env.PDFIUM_ARGS }}${{ env.ICON_ARGS }}
       # The built app reads a PDF through its own PDFium: no DECKLE_PDFIUM, no copy elsewhere.
       - name: Check PDFium in the macOS app
         if: runner.os == 'macOS'
@@ -290,7 +300,7 @@ jobs:
           test -f "$app/Contents/Frameworks/libpdfium.dylib" || { echo "::error::libpdfium.dylib is not in $app/Contents/Frameworks"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app/Contents/Frameworks/libpdfium.dylib" 2>&1 | grep -E "Authority|TeamIdentifier|flags" || true
-          if [ "${APPLE_SIGNING_IDENTITY:-}" != "-" ]; then
+          if [ "${APPLE_SIGNED:-}" = true ]; then
             spctl -a -vv "$app"
           fi
           bin="$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)"
@@ -340,7 +350,7 @@ jobs:
           }
       - name: Keep the dry run's bundles
         if: github.event.inputs.dry_run == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deckle-${{ matrix.target }}
           path: |
@@ -407,6 +417,8 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/release-linux.yml
     with:
       tag: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
@@ -437,3 +449,37 @@ jobs:
             fi
           done
           exit $bad
+
+  # A SHA256SUMS for every file in the draft, with signed build provenance (#19), once the Linux
+  # tarballs are in. Check a download with `sha256sum -c SHA256SUMS --ignore-missing`, or its
+  # origin with `gh attestation verify <file> -R CasaVargas/deckle`.
+  checksums:
+    needs: linux
+    if: ${{ !cancelled() && needs.linux.result == 'success' && github.event.inputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Sum the draft's files
+        run: |
+          set -euo pipefail
+          if [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" != true ]; then
+            echo "::error::$TAG is published: its SHA256SUMS is not replaced."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/assets"
+          cd "$RUNNER_TEMP/assets"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY"
+          rm -f SHA256SUMS
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          cat "$RUNNER_TEMP/SHA256SUMS"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/SHA256SUMS
+      - name: Attach SHA256SUMS
+        run: gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber -R "$GITHUB_REPOSITORY"

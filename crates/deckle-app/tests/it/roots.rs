@@ -32,6 +32,7 @@ fn fixture() -> Fixture {
             preload: Mutex::new(Vec::new()),
             preload_target: Mutex::new(None),
             start_tab: "books",
+            keys: Box::new(deckle_digest::secret::MemoryKeyring::unavailable()),
         },
         events: Arc::new(NoEvents),
         exe: PathBuf::from("/opt/deckle/deckle"),

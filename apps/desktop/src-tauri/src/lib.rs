@@ -34,6 +34,7 @@ pub fn run() {
                 preload: Mutex::new(preload.clone()),
                 preload_target: Mutex::new(preload_target.clone()),
                 start_tab,
+                keys: deckle_app::state::system_keys(),
             });
             // A watcher still on the build this app replaced lacks its new routes (#234).
             std::thread::spawn(|| {

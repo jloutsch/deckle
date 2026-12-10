@@ -38,6 +38,9 @@ on:
 permissions:
   contents: write
   packages: write
+  # the image's build provenance (#19)
+  id-token: write
+  attestations: write
 
 env:
   TAG: ${{ inputs.tag }}
@@ -59,7 +62,7 @@ jobs:
             pdfium: linux-arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || '' }}
       - name: Dry run or tag
@@ -68,8 +71,10 @@ jobs:
             echo "::error::Run by hand with no tag: set dry_run to build without a release."
             exit 1
           fi
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-04
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.os }}-${{ matrix.target }}
       # keyring's Secret Service backend links libdbus; the CLI needs nothing else.
@@ -116,16 +121,23 @@ jobs:
           out=$("$bin" --json inspect fixtures/pdf/book.pdf)
           echo "$out"
           echo "$out" | grep -q '"title": *"A Small Book"' || { echo "::error::the tarball's deckle couldn't read a PDF through its libpdfium.so"; exit 1; }
-      # The draft release is made by release.yml's bundle jobs, which this runs after.
+      # The draft release is made by release.yml's bundle jobs, which this runs after. A run
+      # again replaces the draft's tarball; a published release's is never replaced (#19).
       - name: Attach to the release
         if: inputs.dry_run != true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARBALL: ${{ steps.pkg.outputs.tarball }}
-        run: gh release upload "$TAG" "$TARBALL" --clobber -R "$GITHUB_REPOSITORY"
+        run: |
+          set -euo pipefail
+          if [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" != true ]; then
+            echo "::error::$TAG is published: its tarballs are not replaced."
+            exit 1
+          fi
+          gh release upload "$TAG" "$TARBALL" --clobber -R "$GITHUB_REPOSITORY"
       - name: Keep the dry run's tarball
         if: inputs.dry_run == true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deckle-${{ matrix.target }}
           path: ${{ steps.pkg.outputs.tarball }}
@@ -148,7 +160,7 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || '' }}
       - name: Dry run or tag
@@ -157,9 +169,9 @@ jobs:
             echo "::error::Run by hand with no tag: set dry_run to build without a release."
             exit 1
           fi
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Loaded locally, so the smoke test runs before anything is pushed.
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/Dockerfile
@@ -171,7 +183,7 @@ jobs:
       - run: tools/docker-smoke.sh deckle:smoke
       - name: Log in to GHCR
         if: inputs.dry_run != true
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -180,7 +192,7 @@ jobs:
       - name: Push by digest
         if: inputs.dry_run != true
         id: push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/Dockerfile
@@ -196,7 +208,7 @@ jobs:
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
       - name: Keep the digest
         if: inputs.dry_run != true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
@@ -208,19 +220,20 @@ jobs:
     if: github.event_name != 'release' && inputs.dry_run != true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
           merge-multiple: true
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # The version is the tag without its leading v (0.9.0 style); `:latest` waits for publish.
       - name: Join the architectures into one tag
+        id: joined
         working-directory: ${{ runner.temp }}/digests
         run: |
           set -euo pipefail
@@ -231,6 +244,15 @@ jobs:
             -t "ghcr.io/casavargas/deckle:$version" \
             "${refs[@]}"
           docker buildx imagetools inspect "ghcr.io/casavargas/deckle:$version"
+          digest=$(docker buildx imagetools inspect "ghcr.io/casavargas/deckle:$version" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # Signed build provenance for the image, kept in the registry beside it (#19):
+      # `gh attestation verify oci://ghcr.io/casavargas/deckle:<version> -R CasaVargas/deckle`
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/casavargas/deckle
+          subject-digest: ${{ steps.joined.outputs.digest }}
+          push-to-registry: true
 
   # The owner published the draft: `:latest` now follows that version (no rebuild). Prereleases
   # never take it, nor do data releases (wordwise-vN). Runs only for the `release` event, never for workflow_call or dispatch.
@@ -238,8 +260,8 @@ jobs:
     if: github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

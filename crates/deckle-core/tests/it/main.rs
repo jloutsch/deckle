@@ -19,6 +19,7 @@ mod metadata_fill;
 mod normalize;
 mod notes;
 mod pipeline;
+mod png_fuzz;
 mod preflight;
 mod previewer;
 mod recaps;

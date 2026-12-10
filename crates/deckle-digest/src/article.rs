@@ -567,15 +567,10 @@ pub fn photo(bytes: &[u8], photos: Photos) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `bytes` decoded through [`deckle_core::image_cap::load`] (the pixel limit, and `image`'s own
-/// allocation limit), then turned upright by its EXIF orientation.
+/// `bytes` decoded through [`deckle_core::image_cap::load`] (the pixel limit, `image`'s own
+/// allocation limit and the PNG guards), then turned upright by its EXIF orientation.
 fn decode_upright(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
-    use image::ImageDecoder;
-    let orientation = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()?
-        .into_decoder()?
-        .orientation()
-        .ok();
+    let orientation = deckle_core::image_cap::orientation(bytes);
     let mut img = deckle_core::image_cap::load(bytes)?;
     if let Some(o) = orientation {
         img.apply_orientation(o);

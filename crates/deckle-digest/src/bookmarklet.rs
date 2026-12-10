@@ -501,12 +501,17 @@ fn decode(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() => match u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                Ok(v) => {
+            // On bytes: `%` before a multi-byte character isn't a str boundary (#63).
+            b'%' => match b
+                .get(i + 1..i + 3)
+                .and_then(|h| std::str::from_utf8(h).ok())
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
+                Some(v) => {
                     out.push(v);
                     i += 2;
                 }
-                Err(_) => out.push(b'%'),
+                None => out.push(b'%'),
             },
             c => out.push(c),
         }
@@ -696,8 +701,33 @@ struct Request {
     body: Vec<u8>,
 }
 
-fn read_request(stream: &std::net::TcpStream) -> Option<Request> {
-    let mut reader = BufReader::new(stream.take(MAX_CARRIED as u64 + 64 * 1024));
+/// Reads from `stream` until `until`, however the bytes arrive: a read timeout alone restarts
+/// with every byte, so a client sending one at a time held up every other (#63).
+struct Deadline<'a> {
+    stream: &'a std::net::TcpStream,
+    until: std::time::Instant,
+}
+
+impl Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self
+            .until
+            .saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        (&*self.stream).read(buf)
+    }
+}
+
+/// The request on `stream`, or None when it isn't whole within `within`.
+fn read_request(stream: &std::net::TcpStream, within: Duration) -> Option<Request> {
+    let deadline = Deadline {
+        stream,
+        until: std::time::Instant::now() + within,
+    };
+    let mut reader = BufReader::new(deadline.take(MAX_CARRIED as u64 + 64 * 1024));
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
     let mut origin = None;
@@ -733,8 +763,7 @@ pub fn serve(queue: ReadingQueue, token: String, recipes_inbox: PathBuf) -> std:
     let accepted = accepted_origins(&origin());
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-        let Some(req) = read_request(&stream) else {
+        let Some(req) = read_request(&stream, Duration::from_secs(5)) else {
             continue;
         };
         let mut parts = req.line.split_whitespace();
@@ -1315,5 +1344,44 @@ mod tests {
             413
         );
         assert!(recipe_files(&inbox).is_empty(), "nothing written");
+    }
+
+    #[test]
+    fn a_percent_before_a_multibyte_character_is_kept_not_a_panic() {
+        // #63: this panicked the listener's thread before the token was even checked
+        assert_eq!(decode("a%é"), "a%é");
+        assert_eq!(decode("%€x"), "%€x");
+        assert_eq!(decode("%41%2"), "A%2");
+        assert_eq!(decode("a+b%20c"), "a b c");
+    }
+
+    #[test]
+    fn a_client_sending_a_byte_at_a_time_is_cut_off_at_the_deadline() {
+        // #63: the read timeout restarted on every byte, so one slow client held up the next
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let slow = std::thread::spawn(move || {
+            let mut c = std::net::TcpStream::connect(addr).unwrap();
+            for b in b"GET /save?url=x HTTP/1.1\r\n" {
+                if c.write_all(&[*b]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let started = std::time::Instant::now();
+        let req = read_request(&stream, Duration::from_millis(300));
+        assert!(
+            req.is_none(),
+            "a request not whole by the deadline is dropped"
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(900),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(stream);
+        slow.join().unwrap();
     }
 }
