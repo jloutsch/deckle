@@ -1095,6 +1095,8 @@ fn email_only_paper_builds_without_previewer() {
         // Never a real Previewer.
         .env("DECKLE_PREVIEWER", home.join("no-previewer"))
         .env("PATH", "/nonexistent")
+        // No real drive: with a Kindle plugged in, the run sends the paper to it.
+        .env("DECKLE_MOUNTS", home.join("no-drives"))
         // Today: the Morgue keeps only a build for the day it is made.
         .args(["--json", "digest", "run"])
         .output()

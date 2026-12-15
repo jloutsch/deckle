@@ -11,7 +11,9 @@ fn deckle(home: &Path) -> Command {
     c.env("HOME", home)
         .env("XDG_CONFIG_HOME", home)
         .env("APPDATA", home)
-        .env("LOCALAPPDATA", home);
+        .env("LOCALAPPDATA", home)
+        // No real drive: with one plugged in, a run sends the paper to it.
+        .env("DECKLE_MOUNTS", home.join("no-drives"));
     c
 }
 
