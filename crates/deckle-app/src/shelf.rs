@@ -23,8 +23,8 @@ pub struct ShelfStatus {
     pub email_on: bool,
     /// `[sync] shelf`: the page reads the Kindle at all.
     pub enabled: bool,
-    /// `shelf.json` is there but could not be read: why, and where its copy is (#93). Nothing
-    /// is recorded until the owner fixes or removes it.
+    /// `shelf.json` is there but could not be read: why, and where its copy is
+    /// (jloutsch/deckle#93). Nothing is recorded until the owner fixes or removes it.
     pub damaged: Option<String>,
 }
 

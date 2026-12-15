@@ -22,7 +22,7 @@ COPY crates/deckle-digest/fonts /src/crates/deckle-digest/fonts
 RUN pnpm build:web
 
 # rust-toolchain.toml says stable; rust:1 tracks it.
-FROM rust:1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS build
+FROM rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS build
 ARG TARGETARCH
 # keyring's Secret Service backend links libdbus (unused in the container, still linked).
 RUN apt-get update \
