@@ -204,6 +204,22 @@ Kindle model and firmware: Kindle Paperwhite (11th generation); firmware not rec
 9. **Optional: Tom Sawyer.** It opens, and the footnote mark `[*]` after "play hookey this
    evening" opens its note and returns. Result: pass.
 
+### Third Kindle pass, after the final review's fixes (2026-12-14)
+
+The books above were made before the math fix (7b8f659d) and the review's minor fixes
+(6df843a9), so three were made again from the branch's head and checked on the same Paperwhite
+(11th generation), in `.claude/signoff/rebuild-4f862d1e/`:
+
+1. **Math check 2** (new: pandoc's MathML, `<semantics>` with a TeX `<annotation>`, no
+   `alttext`). Made from 4f862d1e it read "E=mc2" and, for ½, "12": the TeX was no longer written
+   twice, but a flat text lost the formula's shape. Fixed in 8b888fa3 (fractions `1/2`, powers
+   `c^2`, indexes `x_1`, roots `√(x)`). Made again from 8b888fa3: "E=mc^2" and "1/2". Pass.
+2. **Math check** (from 8b888fa3): the block fraction reads "1/2". Pass.
+3. **Footnote check with X-Ray and page numbers** (from 4f862d1e): footnotes, page numbers and
+   X-Ray as before. Pass.
+
+The app's one-time question after an update is checked with `launch-app.sh` in the same folder.
+
 ### Test #88, the desktop app with a reader attached
 
 Copied from `2026-11-12-native-kfx-phase1-outcome.md`, lines 26 to 31:
