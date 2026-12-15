@@ -348,8 +348,8 @@ fn sent_again(home: &Path, date: &str) {
         .success();
 }
 
-/// #82 item 3: a morgue.json that does not parse is not replaced, by `morgue send` or by a
-/// Kindle connection; the push itself still goes.
+/// jloutsch/deckle#82 item 3: a morgue.json that does not parse is not replaced, by `morgue send`
+/// or by a Kindle connection; the push itself still goes.
 #[test]
 fn a_damaged_morgue_file_is_never_saved_over() {
     let home = setup("");

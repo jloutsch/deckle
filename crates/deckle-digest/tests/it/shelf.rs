@@ -83,7 +83,7 @@ fn round_trip_and_corrupt_file() {
     shelf.shown.insert("h1".into(), today());
     shelf.save(&path).unwrap();
     assert_eq!(Shelf::load(&path), Ok(shelf));
-    // A file that does not parse is an error naming it, not an empty shelf (#93).
+    // A file that does not parse is an error naming it, not an empty shelf (jloutsch/deckle#93).
     std::fs::write(&path, b"\x00not json").unwrap();
     let e = Shelf::load(&path).unwrap_err();
     assert!(e.contains("shelf.json.damaged-"), "{e}");
@@ -724,8 +724,8 @@ mod page {
         );
     }
 
-    /// #93: a damaged shelf.json drops From Your Shelf with a note; the edition still builds
-    /// and the file is not saved over.
+    /// jloutsch/deckle#93: a damaged shelf.json drops From Your Shelf with a note; the edition
+    /// still builds and the file is not saved over.
     #[test]
     fn a_damaged_shelf_file_drops_the_section_and_is_kept() {
         let dir = tempfile::tempdir().unwrap();

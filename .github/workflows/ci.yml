@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-audit
       - run: cargo audit
@@ -96,7 +96,7 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@ea36d934ebe0b418d6cef76380507ed1b1d2b72a # nextest branch, 2026-12-04
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # nextest branch, 2026-12-04
         with:
           tool: nextest
       # The workspace includes the Tauri app, which links WebKitGTK and friends on Linux.
@@ -158,7 +158,7 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@ea36d934ebe0b418d6cef76380507ed1b1d2b72a # nextest branch, 2026-12-04
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # nextest branch, 2026-12-04
         with:
           tool: nextest
       # calibre's own Linux build at a fixed version, checked against the SHA-512 calibre

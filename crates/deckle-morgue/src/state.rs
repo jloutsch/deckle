@@ -34,8 +34,8 @@ pub fn state_path() -> PathBuf {
 }
 
 impl MorgueState {
-    /// The state at `path`; a missing file is an empty state. A file that does not parse or
-    /// cannot be read is an error naming it (#82): it holds the editions sent again and the
+    /// The state at `path`; a missing file is an empty state. A file that does not parse or cannot
+    /// be read is an error naming it (jloutsch/deckle#82): it holds the editions sent again and the
     /// import flag, so nothing may be saved over it.
     pub fn load(path: &Path) -> Result<MorgueState, String> {
         Ok(deckle_core::state_file::read(path)?.unwrap_or_default())

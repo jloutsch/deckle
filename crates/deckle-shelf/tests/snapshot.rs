@@ -543,7 +543,8 @@ fn no_shelf_save_when_no_copy_could_be_kept() {
     assert_eq!(std::fs::read_dir(&ro).unwrap().count(), 1);
 }
 
-/// #93: a shelf.json that does not parse is not replaced by this connection's snapshot.
+/// jloutsch/deckle#93: a shelf.json that does not parse is not replaced by this connection's
+/// snapshot.
 #[test]
 fn a_damaged_shelf_file_is_never_saved_over() {
     let dir = tempfile::tempdir().unwrap();

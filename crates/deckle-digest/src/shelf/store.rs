@@ -87,8 +87,8 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    /// The store at `path`; a missing file is an empty store. A file that does not parse or
-    /// cannot be read is an error naming it (#93): it holds every Kindle's snapshot and the
+    /// The store at `path`; a missing file is an empty store. A file that does not parse or cannot
+    /// be read is an error naming it (jloutsch/deckle#93): it holds every Kindle's snapshot and the
     /// shown-highlights history, so nothing may be saved over it.
     pub fn load(path: &Path) -> Result<Shelf, String> {
         Ok(deckle_core::state_file::read(path)?.unwrap_or_default())

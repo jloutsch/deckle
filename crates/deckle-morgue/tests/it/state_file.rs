@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `morgue.json` is never saved over when it doesn't parse (#82 item 3).
+//! `morgue.json` is never saved over when it doesn't parse (jloutsch/deckle#82 item 3).
 
 use deckle_morgue::state::MorgueState;
 
