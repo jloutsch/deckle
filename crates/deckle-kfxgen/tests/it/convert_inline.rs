@@ -273,6 +273,50 @@ fn math_without_alttext_becomes_its_text() {
     assert_eq!(text_with_math_as_text(&html), ("x a+b y".to_owned(), 1));
 }
 
+/// A fraction, power, index or root keeps its shape in plain characters: ½ written as "12"
+/// reads as twelve. A part longer than one number or name is put in brackets.
+#[test]
+fn math_without_alttext_keeps_fractions_powers_indexes_and_roots() {
+    let t =
+        |m: &str| text_with_math_as_text(&format!("<p><math xmlns=\"{MATHML}\">{m}</math></p>")).0;
+    assert_eq!(t("<mfrac><mn>1</mn><mn>2</mn></mfrac>"), "1/2");
+    assert_eq!(
+        t("<mfrac><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mn>2</mn></mfrac>"),
+        "(a+b)/2"
+    );
+    assert_eq!(t("<msup><mi>c</mi><mn>2</mn></msup>"), "c^2");
+    assert_eq!(
+        t("<msup><mi>e</mi><mrow><mo>-</mo><mi>x</mi></mrow></msup>"),
+        "e^(-x)"
+    );
+    assert_eq!(t("<msub><mi>x</mi><mn>1</mn></msub>"), "x_1");
+    assert_eq!(
+        t("<msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup>"),
+        "x_i^2"
+    );
+    assert_eq!(t("<msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt>"), "√(x+1)");
+    assert_eq!(t("<mroot><mi>x</mi><mn>3</mn></mroot>"), "√[3](x)");
+    // Nested: a fraction in a power, and a wrong number of children read as a row.
+    assert_eq!(
+        t("<msup><mi>x</mi><mfrac><mn>1</mn><mn>2</mn></mfrac></msup>"),
+        "x^(1/2)"
+    );
+    assert_eq!(t("<mfrac><mn>1</mn></mfrac>"), "1");
+}
+
+/// Nesting past what a reader could follow is written as its
+/// plain text.
+#[test]
+fn deeply_nested_math_is_written_as_its_text() {
+    let deep = format!(
+        "{}<msup><mi>x</mi><mn>7</mn></msup>{}",
+        "<mrow>".repeat(60),
+        "</mrow>".repeat(60)
+    );
+    let html = format!("<p><math xmlns=\"{MATHML}\"><mfrac><mn>1</mn>{deep}</mfrac></math></p>");
+    assert_eq!(text_with_math_as_text(&html).0, "1/x7");
+}
+
 /// pandoc's MathML: the rendering in `<semantics>`, then its TeX in an `<annotation>`.
 const E_MC2: &str = "<semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow>\
      <annotation encoding=\"application/x-tex\">E=mc^2</annotation></semantics>";
@@ -281,7 +325,7 @@ const E_MC2: &str = "<semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c<
 #[test]
 fn math_without_alttext_leaves_its_annotations_out() {
     let html = format!("<p>x <math xmlns=\"{MATHML}\">{E_MC2}</math> y</p>");
-    assert_eq!(text_with_math_as_text(&html), ("x E=mc2 y".to_owned(), 1));
+    assert_eq!(text_with_math_as_text(&html), ("x E=mc^2 y".to_owned(), 1));
     let html = format!(
         "<p>x <math xmlns=\"{MATHML}\"><semantics><mi>a</mi>\
          <annotation-xml encoding=\"MathML-Content\"><ci>a</ci></annotation-xml>\
@@ -337,7 +381,7 @@ fn block_math_becomes_its_own_paragraph() {
     );
     assert_eq!(
         text_of_book_with_math_as_text(&body).unwrap(),
-        "Before.\n\nE=mc2\n\nAfter."
+        "Before.\n\nE=mc^2\n\nAfter."
     );
 }
 

@@ -103,7 +103,9 @@ Comics and fixed-layout EPUBs always go to Previewer.
 
 **What it writes as text.** When Previewer isn't installed, under the default or **Kindle
 Previewer when installed**, math (MathML) is written as its `alttext`, or as its text when it
-has none (leaving out a TeX or other annotation, so a formula is written once), and a picture
+has none (leaving out a TeX or other annotation, so a formula is written once; a fraction reads
+`1/2`, a power `c^2`, an index `x_1`, a root `√(x)`, with brackets around a longer part, as in
+`(a+b)/2`), and a picture
 with a `data:` address as its alt text (nothing, when it has none). The book's notes say how
 many places, for example "math written as its text in 3 places: the built-in converter can't
 draw math yet". Deckle first tries the book without this and converts it again only when it was

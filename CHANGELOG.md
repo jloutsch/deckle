@@ -24,7 +24,8 @@
   progress reads "Converting" where it read "Kindle Previewer".
 - **What the built-in converter does with what it can't draw.** When Previewer isn't installed,
   it writes each math formula as its text (its `alttext`, or its own text without its TeX
-  annotation) and a `data:` picture as its alt text, and the book's notes say how many places.
+  annotation, with fractions, powers, indexes and roots as `1/2`, `c^2`, `x_1` and `√(x)`) and
+  a `data:` picture as its alt text, and the book's notes say how many places.
   With Previewer installed, Previewer makes those books. It refuses SVG pictures, `data:`
   pictures in an SVG or a CSS background, WOFF2 fonts, preformatted text, some table layouts,
   list numbers too large, a book past its size limits and a book that takes over 300 seconds

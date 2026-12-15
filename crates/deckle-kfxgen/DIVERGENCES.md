@@ -1311,7 +1311,10 @@ app turns it on when Kindle Previewer is missing) the book converts and each `<m
 written as its text: its `alttext` attribute, trimmed, or without one its own text with
 whitespace collapsed to single spaces. That own text leaves out each `<annotation>` and
 `<annotation-xml>` (in MathML's namespace or none), another form of the formula such as the TeX
-source pandoc writes, so a formula is written once. The text is an ordinary run of the
+source pandoc writes, so a formula is written once. A fraction, power, index or root keeps
+its shape in plain characters, `1/2`, `c^2`, `x_1`, `x_i^2`, `√(x)` and `√[3](x)`, with a part
+longer than one number or name in brackets (`(a+b)/2`, `e^(-x)`); one with the wrong number of
+parts, and every part past 32 levels deep, is its plain text. The text is an ordinary run of the
 paragraph around it, charged to the file's text budget like any text, and a `<math>` drawn as
 a block is a line of its paragraph as other inline blocks are. A `<math>` that is not shown
 writes nothing, and a block holding one is no longer refused. One warning per book says how

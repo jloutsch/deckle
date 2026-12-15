@@ -68,6 +68,63 @@ fn is_math_annotation(dom: &Dom, n: NodeId) -> bool {
         )
 }
 
+/// A `<math>` without `alttext` as text a reader can follow: a fraction as `1/2`, a power as
+/// `c^2`, an index as `x_1`, a root as `√(x)`, other elements as their parts in order, and
+/// annotations (its TeX, say) left out. Past [`MATH_DEPTH`] levels a part is its plain text.
+fn math_text(dom: &Dom, n: NodeId, depth: usize) -> String {
+    if depth > MATH_DEPTH {
+        return dom.itertext_except(n, |d| is_math_annotation(dom, d));
+    }
+    let part = |c: NodeId| bracketed(words(&math_text(dom, c, depth + 1)));
+    let kids: Vec<NodeId> = dom
+        .child_elements(n)
+        .filter(|&c| !is_math_annotation(dom, c))
+        .collect();
+    let local = match dom.qualified(n) {
+        (None | Some(MATHML_NS), local) => local,
+        _ => "",
+    };
+    match (local, kids.as_slice()) {
+        ("mfrac", &[a, b]) => return format!("{}/{}", part(a), part(b)),
+        ("msup", &[a, b]) => return format!("{}^{}", part(a), part(b)),
+        ("msub", &[a, b]) => return format!("{}_{}", part(a), part(b)),
+        ("msubsup", &[a, b, c]) => return format!("{}_{}^{}", part(a), part(b), part(c)),
+        ("mroot", &[a, b]) => {
+            return format!(
+                "√[{}]({})",
+                words(&math_text(dom, b, depth + 1)),
+                words(&math_text(dom, a, depth + 1))
+            );
+        }
+        _ => {}
+    }
+    // A row: its text, then each child's and the tail after it (a comment's tail only).
+    let mut out = dom.text(n).to_owned();
+    for &c in dom.children(n) {
+        if !dom.is_comment(c) && !is_math_annotation(dom, c) {
+            out.push_str(&math_text(dom, c, depth + 1));
+        }
+        out.push_str(dom.tail(c));
+    }
+    match local {
+        "msqrt" => format!("√({})", words(&out)),
+        _ => out,
+    }
+}
+
+/// How deep [`math_text`] keeps a formula's shape: deeper parts are their plain text, so a
+/// hostile book can't exhaust the stack.
+const MATH_DEPTH: usize = 32;
+
+/// `s` in brackets unless it is one number or one name.
+fn bracketed(s: String) -> String {
+    if s.chars().all(|c| c.is_alphanumeric() || c == '.') {
+        s
+    } else {
+        format!("({s})")
+    }
+}
+
 /// `BOLD_WEIGHT_THRESHOLD` (`font_table.py`).
 const BOLD_WEIGHT: i64 = 600;
 /// The namespace of `epub:` names.
@@ -1263,11 +1320,10 @@ impl<'a, 's> Walk<'a, 's> {
             if !self.math_as_text {
                 return Err(self.unsupported("math"));
             }
-            // Its text as a run of the paragraph; its children are not walked. An annotation
-            // (the formula's TeX, say) is another form of it, not text to read.
+            // Its text as a run of the paragraph; its children are not walked.
             let alt = py::strip(dom.attr(n, "alttext").unwrap_or_default());
             let text = if alt.is_empty() {
-                words(&dom.itertext_except(n, |d| is_math_annotation(dom, d)))
+                words(&math_text(dom, n, 0))
             } else {
                 words(alt)
             };
