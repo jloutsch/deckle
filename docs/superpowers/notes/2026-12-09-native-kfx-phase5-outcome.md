@@ -218,7 +218,11 @@ The books above were made before the math fix (7b8f659d) and the review's minor 
 3. **Footnote check with X-Ray and page numbers** (from 4f862d1e): footnotes, page numbers and
    X-Ray as before. Pass.
 
-The app's one-time question after an update is checked with `launch-app.sh` in the same folder.
+4. **The app's one-time question after an update** (debug build from 490340cd, `launch-app.sh`
+   in the same folder: a scratch home whose `settings.json` holds only `"welcome_seen": true`,
+   Kindle Previewer 4 installed). The app asked "Make Kindle books without Kindle Previewer?";
+   **Use the built-in converter** saved `kindle_converter: "auto"` and
+   `converter_offer_seen: true`, and opened again on the same home it did not ask. Pass.
 
 ### Test #88, the desktop app with a reader attached
 
