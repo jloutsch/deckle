@@ -112,6 +112,10 @@
   needs the file and still delivers, the shelf card on the Daily tab and the Readership card
   show the message, and `digest morgue send` stops with it. A fresh paper built for a reader
   app logs the sections it left out. See [how it works](docs/how-it-works.md).
+- **A Kindle plugged in during a build keeps its snapshot.** The app recording a Kindle's
+  snapshot and an edition marking the highlights it printed both load, change and save
+  `shelf.json`; when both ran at once, the one that saved last wrote over the other's change. They
+  now take turns (a `shelf.json.lock` beside it); forgetting the shelf waits too.
 
 ## 0.16.1 — safer pictures, feeds and listeners
 

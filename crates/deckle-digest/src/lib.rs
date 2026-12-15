@@ -655,28 +655,26 @@ pub fn gather_with_editor(
             SectionKind::Shelf => {
                 let path = cfg.shelf_store();
                 // A damaged shelf.json drops the section, with a note; the edition still prints.
-                match shelf::store::Shelf::load(&path) {
+                // Under the store's lock, so a Kindle connection recording meanwhile isn't lost.
+                let updated = shelf::store::Shelf::update(&path, |store| {
+                    let section =
+                        shelf::section(store, cfg, date, tz::local_tz(), opts.shelf_fraction_ok);
+                    let empty = store.kindles.is_empty();
+                    store.prune_shown(date);
+                    (section, empty)
+                });
+                match updated {
                     Err(e) => notes.push(format!("From Your Shelf left out: {e}")),
-                    Ok(mut store) => {
-                        let before = store.clone();
-                        match shelf::section(
-                            &mut store,
-                            cfg,
-                            date,
-                            tz::local_tz(),
-                            opts.shelf_fraction_ok,
-                        ) {
+                    Ok(((section, empty), saved)) => {
+                        match section {
                             Some(section) => edition.sections.push(section),
-                            None if store.kindles.is_empty() => notes.push(
+                            None if empty => notes.push(
                                 "From Your Shelf left out: plug your Kindle in once to fill it"
                                     .into(),
                             ),
                             None => {}
                         }
-                        store.prune_shown(date);
-                        if store != before
-                            && let Err(e) = store.save(&path)
-                        {
+                        if let Err(e) = saved {
                             notes.push(format!(
                                 "From Your Shelf wasn't saved ({e}); a rebuild today prints the \
                                  same page"

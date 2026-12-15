@@ -785,3 +785,66 @@ mod page {
         assert!(!GatherOptions::default().shelf_fraction_ok);
     }
 }
+
+/// jloutsch/deckle#93: two writers at once (the app recording a Kindle, a build marking
+/// highlights shown) each keep their change. Each update holds the store while it waits, so
+/// without the lock every writer would load the same old file and the last save would win.
+#[test]
+fn updates_at_once_lose_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shelf.json");
+    let writers: Vec<_> = (0..6)
+        .map(|i| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let ((), saved) = Shelf::update(&path, |s| {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    s.put(&format!("kindle-{i}"), snap(&format!("K{i}"), today()));
+                })
+                .unwrap();
+                saved.unwrap();
+            })
+        })
+        .collect();
+    for w in writers {
+        w.join().unwrap();
+    }
+    assert_eq!(Shelf::load(&path).unwrap().kindles.len(), 6);
+}
+
+/// Forgetting while an update is under way waits for it, so the update can't write the
+/// forgotten shelf back.
+#[test]
+fn forget_waits_for_an_update_under_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shelf.json");
+    let (started, wait) = std::sync::mpsc::channel();
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            Shelf::update(&path, |s| {
+                started.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                s.put("kindle", snap("K", today()));
+            })
+            .unwrap()
+            .1
+            .unwrap();
+        })
+    };
+    wait.recv().unwrap();
+    Shelf::forget(&path).unwrap();
+    writer.join().unwrap();
+    assert!(!path.exists());
+}
+
+/// An update that changes nothing writes nothing: no file appears for an empty store.
+#[test]
+fn an_update_that_changes_nothing_saves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shelf.json");
+    let (n, saved) = Shelf::update(&path, |s| s.kindles.len()).unwrap();
+    assert_eq!(n, 0);
+    saved.unwrap();
+    assert!(!path.exists());
+}

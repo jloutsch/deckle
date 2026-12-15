@@ -100,8 +100,31 @@ impl Shelf {
         deckle_core::state_file::save_owner::<Shelf>(path, &json, false)
     }
 
-    /// Removes the file; one that isn't there is fine.
+    /// Loads the store at `path`, lets `change` change it, and saves it if it changed, all while
+    /// holding the store's lock: a Kindle connection recording its snapshot and an edition
+    /// marking highlights shown, in the app and a build at once, can't lose each other's change
+    /// (jloutsch/deckle#93). A store that can't be locked or loaded is the outer error, before
+    /// `change` runs; the save's own result comes back beside `change`'s.
+    pub fn update<R>(
+        path: &Path,
+        change: impl FnOnce(&mut Shelf) -> R,
+    ) -> Result<(R, Result<(), String>), String> {
+        let _lock = lock(path)?;
+        let mut shelf = Shelf::load(path)?;
+        let before = shelf.clone();
+        let out = change(&mut shelf);
+        let saved = if shelf == before {
+            Ok(())
+        } else {
+            shelf.save(path)
+        };
+        Ok((out, saved))
+    }
+
+    /// Removes the file, under the store's lock so an [`update`](Shelf::update) under way can't
+    /// write it back; one that isn't there is fine.
     pub fn forget(path: &Path) -> Result<(), String> {
+        let _lock = lock(path)?;
         match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -156,6 +179,24 @@ impl Shelf {
             })
             .collect()
     }
+}
+
+/// Waits for, then holds, `<store>.lock` beside the store: released when the file handle drops.
+/// Reading needs no lock, since a save renames a whole file into place.
+fn lock(path: &Path) -> Result<std::fs::File, String> {
+    let lock = path.with_extension("json.lock");
+    let io = |e: std::io::Error| format!("{}: {e}", lock.display());
+    if let Some(dir) = lock.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock)
+        .map_err(io)?;
+    file.lock().map_err(io)?;
+    Ok(file)
 }
 
 /// The day a snapshot was taken, in the paper's time zone.
