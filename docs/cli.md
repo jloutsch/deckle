@@ -47,6 +47,7 @@ deckle puzzles solved ~/iCloud/Puzzles/deckle-puzzles-….decklepuzzles  # how m
 deckle bind a.pdf b.docx https://… --title "Pack"  # several files into one book, then `deckle run` it
 deckle inspect book.epub --json                   # metadata, spine, TOC, warnings
 deckle convert book.kpf -o book.kfx               # repackage an existing Previewer KPF
+deckle run book.epub --to device --converter native   # the built-in converter (beta), even with Kindle Previewer installed
 
 # The library and the Kindle
 deckle library init ~/Books/Deckle                # keep a copy of everything you send
@@ -71,3 +72,30 @@ deckle wireless status                            # calibre's wireless connectio
 deckle calibre preview                            # reading data back into calibre, through calibredb
 deckle shelves add "Space opera" tag:space-opera  # a Kobo shelf or KOReader collection from a calibre rule
 ```
+
+## Kindle conversion
+
+A reflowable book needs no Kindle Previewer: without it, Deckle uses its built-in converter
+(beta) and says so once. A fixed-layout book still needs Kindle Previewer. What the built-in
+converter refuses, and what you see then, is in
+[books.md](books.md#the-built-in-converter-beta).
+
+`--converter` on `run`, `convert`, `kindle upgrade`, `library reprocess` and `digest run` picks
+the converter; without it, the `DECKLE_KINDLE_CONVERTER` environment variable, then the app's
+saved setting (**Settings → Sending → What makes the Kindle book**), then the default. Scheduled
+papers and `digest watch` start with no variable of their own, so they follow the saved setting.
+
+- `auto` (the default): the built-in converter, and Kindle Previewer, when installed, for any
+  book it refuses (content it can't do yet, a size limit, the time limit).
+- `previewer`: Kindle Previewer when it is installed, the built-in converter when it is not.
+- `native`: the built-in converter, even when Kindle Previewer is installed.
+
+A `previewer` saved in the app's settings stays `previewer`. So does an app settings file from
+a release before the setting (none of them saved it, and Previewer made their books): it reads
+as `previewer`. With no settings file at all, the default is `auto`.
+
+The Inbox, the Kitchen Book and `digest morgue send` follow the variable or the app's setting;
+the Inbox scan inside `digest run --converter` follows the flag.
+Without Kindle Previewer, `digest run` and the Inbox make a Kindle copy only when a Kindle is set
+up (named, seen by the app, or plugged in), nothing else takes the book, or the setting asks for
+the built-in converter.

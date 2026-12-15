@@ -17,16 +17,19 @@ use deckle_limits::{
 use regex::Regex;
 
 use super::package::{
-    self, NCX_MIME, Opf, OpfItem, OpfItemref, OpfRef, abshref, dirname, is_linear, normpath,
-    posix_join, read_text, splitext, unquote, urldefrag, urlnormalize, urlquote,
+    self, NCX_MIME, Opf, OpfItem, OpfItemref, OpfRef, abshref, charge_copy, dirname, is_linear,
+    normpath, posix_join, read_text, splitext, unquote, urldefrag, urlnormalize, urlquote,
 };
 use super::toc::{self, NavPoint};
-use super::{Error, GuideRef, Item, Metadata, Oeb, Package, SpineRef, TocNode};
+use super::{Error, GuideRef, Item, Metadata, Oeb, Package, RewrittenOpf, SpineRef, TocNode};
 use crate::dom::{self, Dom, NodeId, XHTML_NS};
 
 const XHTML_MIME: &str = "application/xhtml+xml";
 const CSS_MIME: &str = "text/css";
 const BINARY_MIME: &str = "application/octet-stream";
+/// The name `convert_epub3_nav` gives the NCX it makes, a `NamedTemporaryFile`, as the dumps
+/// write it in place of its random part.
+const GENERATED_NCX: &str = "tmpXXXXXXXX.ncx";
 /// `base.py` `OEB_DOCS`.
 const OEB_DOCS: [&str; 4] = [
     XHTML_MIME,
@@ -105,13 +108,13 @@ const CUSTOM_GUIDE_TYPE_PREFIX: &str = "other.calibre-epub-type-";
 
 /// `base.py` `_css_url_re` and `_css_import_re`.
 static CSS_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)url\s*\(['"]?(.*?)['"]?\)"#).unwrap());
-static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"@import "(.*?)""#).unwrap());
+    LazyLock::new(|| crate::fixed_regex(r#"(?i)url\s*\(['"]?(.*?)['"]?\)"#));
+static CSS_IMPORT: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r#"@import "(.*?)""#));
 /// An `@import` in a stylesheet, quoted or as `url()`.
 static SHEET_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)@import\s+(?:url\(\s*['"]?([^'")]*)['"]?\s*\)|['"]([^'"]*)['"])"#).unwrap()
+    crate::fixed_regex(r#"(?i)@import\s+(?:url\(\s*['"]?([^'")]*)['"]?\s*\)|['"]([^'"]*)['"])"#)
 });
-static CSS_COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").unwrap());
+static CSS_COMMENT: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"(?s)/\*.*?\*/"));
 
 /// `_manifest_from_opf`: the media type Calibre's manifest gives an OPF item of `href` whose
 /// `media-type` is `written`: guessed from the extension when empty or `text/xml`, lower-cased.
@@ -194,6 +197,16 @@ fn is_xml(media_type: &str) -> bool {
     media_type.ends_with("/xml") || media_type.ends_with("+xml")
 }
 
+/// Whether Calibre's `Manifest.Item.data` gives the bytes of an item of (lower-case)
+/// `media_type` as they are (`base.py`): it parses documents, XML and stylesheets, and turns
+/// plain text into a document.
+pub(crate) fn data_is_bytes(media_type: &str) -> bool {
+    !(is_doc(media_type)
+        || is_xml(media_type)
+        || OEB_STYLES.contains(&media_type)
+        || media_type == "text/plain")
+}
+
 // ---------------------------------------------------------------------------------------
 // The archive
 // ---------------------------------------------------------------------------------------
@@ -218,26 +231,37 @@ fn dom_is_html(dom: &Dom, n: NodeId, name: &str) -> bool {
     dom.tag(n) == name && matches!(dom.namespace(n), None | Some(XHTML_NS))
 }
 
-/// lxml's `string()` of `n`: its text and that of everything under it, in document order.
-fn dom_string_value(dom: &Dom, n: NodeId) -> String {
-    let mut out = String::new();
-    // (element, entering): its text and children on entering, its tail on leaving.
-    let mut stack = vec![(n, true)];
-    while let Some((m, entering)) = stack.pop() {
-        if entering {
-            out.push_str(dom.text(m));
-            if m != n {
-                stack.push((m, false));
-            }
-            stack.extend(dom.children(m).iter().rev().map(|&c| (c, true)));
-        } else {
-            out.push_str(dom.tail(m));
-        }
+/// Counts the text `string()` of `n` copies (`itertext()` joined) against `copied`, the
+/// copies made of the document `file` so far; [`Error::TooLarge`] past `len`, before the copy
+/// is made. `len` is the larger of the file's bytes and its text as read ([`copy_bound`]), so
+/// elements apart, which copy text apart, never pass it: only nesting can.
+fn charge_text(
+    dom: &Dom,
+    n: NodeId,
+    copied: &mut usize,
+    file: &str,
+    len: usize,
+) -> Result<(), Error> {
+    *copied = copied.saturating_add(dom.itertext_len(n));
+    if *copied > len {
+        return Err(Error::TooLarge(format!(
+            "{file}: nested elements repeat more than the file's {len} bytes of text"
+        )));
     }
-    out
+    Ok(())
 }
 
-fn doc_info(dom: &Dom) -> DocInfo {
+/// What [`charge_text`] lets a document's copies come to: the larger of its `bytes` and the
+/// text of `dom` as read, which is larger when the text grows as it is decoded (GBK's two
+/// bytes a character are UTF-8's three) or a DTD entity expands. One pass over the tree.
+fn copy_bound(dom: &Dom, bytes: usize) -> usize {
+    bytes.max(dom.itertext_len(dom.root()))
+}
+
+/// The links, stylesheets and `<style>` texts of the document `file`, `len` bytes:
+/// [`Error::TooLarge`] when nested `<style>`s copy more than its bytes or text ([`charge_text`]).
+fn doc_info(dom: &Dom, file: &str, len: usize) -> Result<DocInfo, Error> {
+    let len = copy_bound(dom, len);
     let root = dom.root();
     let mut info = DocInfo {
         html_root: dom.tag(root) == "html" && dom.namespace(root).is_some_and(|n| !n.is_empty()),
@@ -295,6 +319,7 @@ fn doc_info(dom: &Dom) -> DocInfo {
             }
         }
     }
+    let mut copied = 0;
     for el in dom.descendants() {
         if dom_is_html(dom, el, "link")
             && dom.attr(el, "rel").unwrap_or("stylesheet").to_lowercase() == "stylesheet"
@@ -309,10 +334,12 @@ fn doc_info(dom: &Dom) -> DocInfo {
             info.sheets.push(h.to_owned());
         }
         if dom_is_html(dom, el, "style") {
-            info.styles.push(dom_string_value(dom, el));
+            // lxml's `string()`: `itertext()` joined.
+            charge_text(dom, el, &mut copied, file, len)?;
+            info.styles.push(dom.itertext(el));
         }
     }
-    info
+    Ok(info)
 }
 
 /// The `url()` values and `@import` targets of a stylesheet, its comments left out.
@@ -334,7 +361,8 @@ fn sheet_refs(text: &str) -> (Vec<String>, Vec<String>) {
 /// `f` of the XML file `file`'s `text` parsed ([`package::parse_with`]), or None when
 /// `deckle_limits::parse_xml` refuses it (too deep, an entity with markup) or it is not
 /// well-formed. [`Error::TooLarge`] past `deckle_limits::MAX_CONTENT_FILE_BYTES`,
-/// [`MAX_DOM_NODES`] nodes or a tag of more than `MAX_TAG_ATTRIBUTES` attributes.
+/// [`MAX_DOM_NODES`] nodes, a tag of more than `MAX_TAG_ATTRIBUTES` attributes, or entities
+/// that make more than `deckle_limits::MAX_ENTITY_TEXT` of text.
 fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result<Option<R>, Error> {
     super::check_size(file, text.len())?;
     match package::parse_with(text, f) {
@@ -343,14 +371,26 @@ fn read_xml<R>(file: &str, text: &str, f: impl FnOnce(&Document) -> R) -> Result
             "{file}: {}",
             dom::Error::TooManyNodes(MAX_DOM_NODES)
         ))),
-        Err(e @ XmlError::TooManyAttributes(_)) => Err(Error::TooLarge(format!("{file}: {e}"))),
+        Err(
+            e @ (XmlError::TooManyAttributes(_)
+            | XmlError::EntityText(_)
+            | XmlError::TooManyEntities(_)),
+        ) => Err(Error::TooLarge(format!("{file}: {e}"))),
         Err(_) => Ok(None),
     }
 }
 
 /// `reader.py` `_toc_from_html`: the links under the fragment of the guide's `toc` document
-/// `dom` at `base`, one entry per target, their texts joined.
-fn html_toc(dom: &Dom, base: &str, frag: &str, hrefs: &BTreeMap<String, usize>) -> Vec<TocNode> {
+/// `dom` at `base`, `len` bytes, one entry per target, their texts joined.
+/// [`Error::TooLarge`] when nested links copy more than its bytes or text ([`charge_text`]).
+fn html_toc(
+    dom: &Dom,
+    base: &str,
+    len: usize,
+    frag: &str,
+    hrefs: &BTreeMap<String, usize>,
+) -> Result<Vec<TocNode>, Error> {
+    let len = copy_bound(dom, len);
     let root = dom.root();
     let is_link = |a: NodeId| dom_is_html(dom, a, "a") && dom.attr(a, "href").is_some();
     let mut elem = root;
@@ -379,6 +419,7 @@ fn html_toc(dom: &Dom, base: &str, frag: &str, hrefs: &BTreeMap<String, usize>) 
     }
     let mut order: Vec<String> = Vec::new();
     let mut titles: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut copied = 0;
     // The elements under `elem`, in document order.
     let mut stack: Vec<NodeId> = dom.children(elem).iter().rev().copied().collect();
     while let Some(a) = stack.pop() {
@@ -390,20 +431,22 @@ fn html_toc(dom: &Dom, base: &str, frag: &str, hrefs: &BTreeMap<String, usize>) 
         if !hrefs.contains_key(urldefrag(&href).0) {
             continue;
         }
-        let title = collapse(&dom_string_value(dom, a));
+        // lxml's `string()`: `itertext()` joined.
+        charge_text(dom, a, &mut copied, base, len)?;
+        let title = collapse(&dom.itertext(a));
         if !titles.contains_key(&href) {
             order.push(href.clone());
         }
         titles.entry(href).or_default().push(title);
     }
-    order
+    Ok(order
         .into_iter()
         .map(|href| TocNode {
             title: titles[&href].join(" "),
             href,
             children: Vec::new(),
         })
-        .collect()
+        .collect())
 }
 
 /// The EPUB's files, read at most once each.
@@ -411,8 +454,8 @@ struct Book<'z> {
     zip: &'z mut EpubReader,
     names: BTreeSet<String>,
     docs: BTreeMap<String, Option<DocInfo>>,
-    /// The elements and attributes of every document read so far, counted against
-    /// [`MAX_BOOK_DOM_NODES`].
+    /// The nodes (elements and comments) and attributes of every document read so far, counted
+    /// against [`MAX_BOOK_DOM_NODES`].
     nodes: usize,
     /// The bytes of the nav, the NCX and every document read so far, counted against
     /// [`MAX_BOOK_CONTENT_BYTES`].
@@ -457,6 +500,15 @@ impl Book<'_> {
         Ok(())
     }
 
+    /// Counts against [`MAX_BOOK_CONTENT_BYTES`] what the text `dom` holds (its text, tails,
+    /// attribute values, comments and processing instructions) came to past the `len` bytes it
+    /// was read from (decoded from GBK or Latin-1, or expanded from a DTD entity): the trees are
+    /// held until the book is styled, and a document's copies may reach its text
+    /// ([`copy_bound`]), so the book's are bounded too.
+    fn charge_growth(&mut self, dom: &Dom, len: usize) -> Result<(), Error> {
+        self.charge_bytes(dom.held_text_len().saturating_sub(len))
+    }
+
     /// The links of the document at `href`, read the first time it is asked for: as a
     /// document (`html`, `base.py` `_parse_xhtml`: `dom::parse`, which reads HTML that is not
     /// XML), or as XML (`_parse_xml`). None when it cannot be read: `dom::parse` refuses it
@@ -476,7 +528,10 @@ impl Book<'_> {
                     super::check_size(&name, b.len())?;
                     self.charge_bytes(b.len())?;
                     match dom::parse(&b) {
-                        Ok(d) => Some((d.held(), doc_info(&d))),
+                        Ok(d) => {
+                            self.charge_growth(&d, b.len())?;
+                            Some((d.held(), doc_info(&d, &name, b.len())?))
+                        }
                         Err(
                             e @ (dom::Error::TooLarge(_)
                             | dom::Error::TooManyNodes(_)
@@ -484,6 +539,7 @@ impl Book<'_> {
                         ) => {
                             return Err(Error::TooLarge(format!("{name}: {e}")));
                         }
+                        Err(dom::Error::TimedOut) => return Err(Error::TimedOut),
                         Err(_) => None,
                     }
                 }
@@ -496,8 +552,10 @@ impl Book<'_> {
                     self.charge_bytes(text.len())?;
                     read_xml(&name, &text, |doc| {
                         let d = dom::from_xml(doc);
-                        (d.held(), doc_info(&d))
+                        self.charge_growth(&d, text.len())?;
+                        Ok::<_, Error>((d.held(), doc_info(&d, &name, text.len())?))
                     })?
+                    .transpose()?
                 }
                 None => None,
             }
@@ -508,7 +566,7 @@ impl Book<'_> {
         });
         if self.nodes > MAX_BOOK_DOM_NODES {
             return Err(Error::TooLarge(format!(
-                "this book's files hold more than {MAX_BOOK_DOM_NODES} elements and attributes"
+                "this book's files hold more than {MAX_BOOK_DOM_NODES} nodes and attributes"
             )));
         }
         self.docs.insert(name, info.clone());
@@ -845,10 +903,13 @@ impl Input {
         let nav_name = &nav_path[nav_path.rfind('/').map_or(0, |i| i + 1)..];
         let base = if nav_dir.is_empty() { "." } else { nav_dir };
         let nav_href = urlquote(nav_name);
-        // `landmarks_to_guide`: the accepted landmarks, (guide type, href, title).
-        let read = |doc: &Document| {
+        // `landmarks_to_guide`: the accepted landmarks, (guide type, href, title). Their titles
+        // are refused past the nav's bytes (`charge_copy`): links nested in links copy their
+        // text again.
+        let read = |doc: &Document| -> Result<_, Error> {
             let mut seen: BTreeSet<String> = BTreeSet::new();
             let mut found: Vec<(String, String, String)> = Vec::new();
+            let mut copied = 0;
             for lm in toc::landmarks(doc) {
                 let gtype = guide_type_for_epubtype(lm.epub_type);
                 if gtype == "cover" || seen.contains(&gtype) {
@@ -868,11 +929,12 @@ impl Input {
                 } else {
                     format!("{path}#{frag}")
                 };
+                charge_copy(&mut copied, &lm.node, nav_path, text.len())?;
                 found.push((gtype, href, lm.title()));
             }
-            (found, toc::nav_points(doc, nav_name))
+            Ok((found, toc::nav_points(doc, nav_name)))
         };
-        let Some((landmarks, points)) = read_xml(nav_path, text, read)? else {
+        let Some((landmarks, points)) = read_xml(nav_path, text, read)?.transpose()? else {
             return Ok(None);
         };
         let mut rank: BTreeMap<String, usize> = BTreeMap::new();
@@ -905,6 +967,65 @@ impl Input {
             base: urlnormalize(&posix_join(nav_dir, "calibre_nav.ncx")),
             nav_href: urlnormalize(nav_path),
         }))
+    }
+
+    /// The OPF `convert` writes once it is done, and the texts of the files kfxgen reads beside
+    /// it ([`kfxgen_paths`](crate::convert::kfxgen_paths)): the book's own nav and NCX
+    /// texts when the paths are theirs, else read from the book and charged to it.
+    fn rewritten(
+        &self,
+        pkg: &Package,
+        nav: Option<&NavToc>,
+        book: &mut Book,
+    ) -> Result<RewrittenOpf, Error> {
+        let mut manifest = self.manifest.clone();
+        // `convert_epub3_nav` writes its NCX beside the nav under a random name, and appends it.
+        let generated = match (nav, &pkg.files.nav_path) {
+            (Some(_), Some(nav_path)) => {
+                let href = posix_join(dirname(nav_path), GENERATED_NCX);
+                manifest.push(OpfItem {
+                    id: None,
+                    href: Some(href.clone()),
+                    media_type: Some(NCX_MIME.to_owned()),
+                    properties: String::new(),
+                });
+                Some(crate::convert::item_path(&href))
+            }
+            _ => None,
+        };
+        let (nav_path, ncx_path) = crate::convert::kfxgen_paths(&manifest);
+        // `own` is the file `read_package` already read: (its path, its text).
+        let mut text = |path: Option<String>, own: (&Option<String>, &Option<String>)| {
+            let Some(path) = path else {
+                return Ok(None);
+            };
+            if own.0.as_deref() == Some(path.as_str()) {
+                return Ok(own.1.clone());
+            }
+            if path.starts_with('/') || path.starts_with("..") {
+                return Ok(None);
+            }
+            let found = book.read(&path)?;
+            if let Some(t) = &found {
+                super::check_size(&path, t.len())?;
+                book.charge_bytes(t.len())?;
+            }
+            Ok::<_, Error>(found)
+        };
+        let nav_text = text(nav_path, (&pkg.files.nav_path, &pkg.nav_text))?;
+        let ncx_text = if ncx_path.is_some() && ncx_path == generated {
+            None
+        } else {
+            text(ncx_path, (&pkg.files.ncx_href, &pkg.ncx_text))?
+        };
+        Ok(RewrittenOpf {
+            manifest,
+            spine: self.spine.iter().filter_map(|r| r.idref.clone()).collect(),
+            guide: self.guide.iter().cloned().collect(),
+            nav_ncx: nav.map(|n| n.points.clone()),
+            nav_text,
+            ncx_text,
+        })
     }
 
     /// The rest of `convert`: DTBook refused, page templates and mislabelled fonts out of the
@@ -1018,10 +1139,13 @@ struct State {
     toc: Vec<TocNode>,
     auto: bool,
     meta: Metadata,
+    spine_left_out: Vec<String>,
 }
 
 impl State {
     fn item(&self, i: usize) -> &MItem {
+        // INFALLIBLE: every `i` comes from `ids`, `hrefs` or the spine, which `remove` clears
+        // along with the item.
         self.items[i].as_ref().expect("a live manifest item")
     }
 
@@ -1183,16 +1307,16 @@ impl State {
             };
             let mt = self.item(i).media_type.to_lowercase();
             let linear = is_linear(r.linear.as_deref());
+            let href = self.item(i).href.clone();
             if is_doc(&mt) {
                 self.push_spine(i, linear);
-            } else if is_xml(&mt) {
-                let href = self.item(i).href.clone();
-                if book.doc(&href, false)?.is_some_and(|d| d.html_root) {
-                    if let Some(it) = self.items[i].as_mut() {
-                        it.media_type = XHTML_MIME.to_owned();
-                    }
-                    self.push_spine(i, linear);
+            } else if is_xml(&mt) && book.doc(&href, false)?.is_some_and(|d| d.html_root) {
+                if let Some(it) = self.items[i].as_mut() {
+                    it.media_type = XHTML_MIME.to_owned();
                 }
+                self.push_spine(i, linear);
+            } else {
+                self.spine_left_out.push(href);
             }
         }
         if self.spine.is_empty() {
@@ -1394,40 +1518,45 @@ impl State {
             return Ok(false);
         };
         super::check_size(&base, bytes.len())?;
-        let Ok(dom) = dom::parse(&bytes) else {
-            return Ok(false);
+        let dom = match dom::parse(&bytes) {
+            Ok(dom) => dom,
+            Err(dom::Error::TimedOut) => return Err(Error::TimedOut),
+            Err(_) => return Ok(false),
         };
-        self.toc = html_toc(&dom, &base, &frag, &self.hrefs);
+        self.toc = html_toc(&dom, &base, bytes.len(), &frag, &self.hrefs)?;
         Ok(true)
     }
 
     /// `epub_input.py` `postprocess_book` and `plumber.py`: the first contents entry that
     /// points at the removed HTML cover goes, if it has no children (not for EPUB output).
     fn drop_cover_entry(&mut self, removed_cover: Option<&str>) {
-        fn find(nodes: &[TocNode], rc: &str, path: &mut Vec<usize>) -> bool {
+        /// The entry's index among `nodes`, the indices of the entries above it in `parents`.
+        fn find(nodes: &[TocNode], rc: &str, parents: &mut Vec<usize>) -> Option<usize> {
             for (i, n) in nodes.iter().enumerate() {
-                path.push(i);
-                if (!n.href.is_empty() && urldefrag(&n.href).0 == rc)
-                    || (path.len() < MAX_DEPTH && find(&n.children, rc, path))
-                {
-                    return true;
+                if !n.href.is_empty() && urldefrag(&n.href).0 == rc {
+                    return Some(i);
                 }
-                path.pop();
+                if parents.len() + 1 < MAX_DEPTH {
+                    parents.push(i);
+                    if let Some(last) = find(&n.children, rc, parents) {
+                        return Some(last);
+                    }
+                    parents.pop();
+                }
             }
-            false
+            None
         }
         let Some(rc) = removed_cover else { return };
-        let mut path = Vec::new();
-        if !find(&self.toc, rc, &mut path) {
+        let mut parents = Vec::new();
+        let Some(last) = find(&self.toc, rc, &mut parents) else {
             return;
-        }
-        let (last, parents) = path.split_last().expect("a found path");
+        };
         let mut nodes = &mut self.toc;
-        for &p in parents {
+        for &p in &parents {
             nodes = &mut nodes[p].children;
         }
-        if nodes[*last].children.is_empty() {
-            nodes.remove(*last);
+        if nodes[last].children.is_empty() {
+            nodes.remove(last);
         }
     }
 
@@ -1657,7 +1786,7 @@ impl State {
         Ok(())
     }
 
-    fn into_oeb(self) -> Oeb {
+    fn into_oeb(self, rewritten: RewrittenOpf) -> Oeb {
         let spine = self
             .spine
             .iter()
@@ -1693,6 +1822,8 @@ impl State {
             guide,
             metadata: self.meta,
             page_progression_direction: self.ppd,
+            rewritten,
+            spine_left_out: self.spine_left_out,
         }
     }
 }
@@ -1728,6 +1859,7 @@ pub fn oeb_view(pkg: &Package, zip: &mut EpubReader) -> Result<Oeb, Error> {
         _ => None,
     };
     input.clean_spine()?;
+    let rewritten = input.rewritten(pkg, nav.as_ref(), &mut book)?;
 
     // `reader.py` `OEBReader._all_from_opf`.
     let mut st = State::default();
@@ -1746,5 +1878,5 @@ pub fn oeb_view(pkg: &Package, zip: &mut EpubReader) -> Result<Oeb, Error> {
     let css_urls = st.flattened_css_urls(&mut book, &docs)?;
     let sheets = st.replace_css();
     st.trim(&mut book, sheets, &css_urls)?;
-    Ok(st.into_oeb())
+    Ok(st.into_oeb(rewritten))
 }

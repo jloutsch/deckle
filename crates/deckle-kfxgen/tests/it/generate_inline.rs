@@ -42,6 +42,13 @@ fn links_matches_kfxgen() {
     matches_kfxgen("links");
 }
 
+/// A span's own margins on its runs, in em, px and %, summed when nested, and none left
+/// negative at the start of a piece after an empty line (#781, kfxgen 6b1512e).
+#[test]
+fn span_margins_matches_kfxgen() {
+    matches_kfxgen("span_margins");
+}
+
 /// The value at `key` of a Python dict.
 pub(crate) fn entry<'a>(dict: &'a mut PyValue, key: &str) -> &'a mut PyValue {
     let PyValue::Dict(pairs) = dict else {
@@ -154,4 +161,58 @@ fn a_run_out_of_range_is_a_model_error() {
             }
         }
     }
+}
+
+/// A run's margin kfxgen can't write as a number raises when it serializes it (`abs()` of
+/// "inf" or "nan", a px past a float once made pt), so the book fails there too: the port's is a
+/// model error. Nested spans summed past a float give "inf" (`convert_inline`'s
+/// `span_margins_go_on_the_first_and_last_words`). 40 digits is a model error where kfxgen
+/// writes a book (DIVERGENCES.md, "Block lengths deckle-kfx's decimal can't hold"). Two margins
+/// on one side, which no converter makes, are refused: kfxgen takes either.
+#[test]
+fn a_run_margin_kfxgen_cant_write_is_a_model_error() {
+    let with_margins = |margins: Vec<(&str, &str, &str)>| {
+        let mut model = load_model(&deckle_kfx::fixtures::kfxgen("models/span_margins")).unwrap();
+        let block = item(
+            entry(item(entry(&mut model.args, "chapters"), 0), "blocks"),
+            1,
+        );
+        let s = |x: &str| PyValue::Str(x.to_owned());
+        let flags = margins
+            .into_iter()
+            .map(|(kind, mag, unit)| {
+                PyValue::Tuple(vec![s(kind), PyValue::Tuple(vec![s(mag), s(unit)])])
+            })
+            .collect();
+        *entry(block, "spans") = PyValue::List(vec![PyValue::Tuple(vec![
+            PyValue::Int(0),
+            PyValue::Int(4),
+            PyValue::Set(flags),
+        ])]);
+        generate(&model)
+    };
+    let digits = format!("1{}", "0".repeat(39));
+    let px_past_a_float = format!("{}e300", "9".repeat(30));
+    for (kind, mag, unit) in [
+        ("run-margin-left", "inf", "$308"),
+        ("run-margin-right", "nan", "$308"),
+        ("run-margin-left", digits.as_str(), "$308"),
+        ("run-margin-right", "1e400", "$319"),
+        ("run-margin-left", px_past_a_float.as_str(), "$319"),
+    ] {
+        match with_margins(vec![(kind, mag, unit)]) {
+            Err(GenerateError::Model(m)) => assert!(m.contains("margin"), "{m}"),
+            r => panic!("{mag:.10}: {:?}", r.map(|_| ())),
+        }
+    }
+    assert!(matches!(
+        with_margins(vec![
+            ("run-margin-left", "1", "$308"),
+            ("run-margin-left", "2", "$308")
+        ]),
+        Err(GenerateError::Unsupported(
+            "a run of two margins on one side"
+        ))
+    ));
+    assert!(with_margins(vec![("run-margin-left", "1e300", "$319")]).is_ok());
 }

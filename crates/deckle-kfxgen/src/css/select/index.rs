@@ -28,8 +28,8 @@ pub struct DocIndex {
     pub(super) parent: Vec<u32>,
     /// One past the last position in the element's subtree.
     pub(super) end: Vec<u32>,
-    /// The element's index among its parent's children, and how many they are (the root: 0
-    /// of 1).
+    /// The element's index among its parent's child nodes, and how many they are (the root: 0
+    /// of 1). Comments count, as in `sibling_count`, which reads lxml's `index` and `len`.
     pub(super) child_index: Vec<u32>,
     pub(super) siblings: Vec<u32>,
     /// The root is in a namespace (Calibre's `'{' in self.root.tag`), so names drop theirs.
@@ -82,7 +82,7 @@ impl DocIndex {
             }
         }
         let end = (0..n).map(|i| at(i).saturating_add(size[i])).collect();
-        let child_index = nodes.iter().map(|&e| at(dom.index_in_parent(e))).collect();
+        let child_index = nodes.iter().map(|&e| at(dom.node_index(e))).collect();
         let siblings = nodes
             .iter()
             .map(|&e| dom.parent(e).map_or(1, |p| at(dom.children(p).len())))
@@ -174,19 +174,19 @@ impl DocIndex {
     fn of_type(&mut self, dom: &Dom) {
         let mut seen = vec![0u32; self.type_names.len()];
         for &e in &self.nodes {
-            let kids = dom.children(e);
-            for &c in kids {
+            let kids: Vec<NodeId> = dom.child_elements(e).collect();
+            for &c in &kids {
                 let c = self.pos[c.index()] as usize;
                 let t = self.type_id[c] as usize;
                 self.type_before[c] = seen[t];
                 seen[t] += 1;
             }
-            for &c in kids {
+            for &c in &kids {
                 let c = self.pos[c.index()] as usize;
                 let t = self.type_id[c] as usize;
                 self.type_after[c] = seen[t] - self.type_before[c] - 1;
             }
-            for &c in kids {
+            for &c in &kids {
                 seen[self.type_id[self.pos[c.index()] as usize] as usize] = 0;
             }
         }
@@ -227,6 +227,11 @@ impl DocIndex {
     /// Adds `n` steps to the work done on this document; [`TooLarge`] once the total is past
     /// [`MAX_SELECTOR_WORK`].
     pub(super) fn charge(&self, n: u64) -> Result<(), TooLarge> {
+        // A deadline passed stops the matching as the limit does; the caller that names the
+        // error says which it was (`crate::cancel::passed`).
+        if crate::cancel::check().is_err() {
+            return Err(TooLarge);
+        }
         let work = self.work.get().saturating_add(n);
         self.work.set(work);
         if work > MAX_SELECTOR_WORK {

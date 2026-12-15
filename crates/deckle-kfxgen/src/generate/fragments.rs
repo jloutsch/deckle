@@ -14,7 +14,7 @@ use super::inline_picture_entries::InlineStyles;
 use super::notes::Popups;
 use super::table_styles::column_widths_152;
 use super::writing;
-use super::{GenerateError, Generator, measure, py, st, sym};
+use super::{GenerateError, Generator, ion_struct, measure, py, st, sym};
 
 /// `MAX_CONTENT_FRAGMENT_SIZE` (:1585).
 pub(crate) const MAX_CONTENT_FRAGMENT_SIZE: usize = 8192;
@@ -110,14 +110,13 @@ pub(crate) fn build_fragment_259(
             Some(Marker::Open(node)) => Some(node),
             None => None,
         };
+        // INFALLIBLE: this arm is not a close: closes `continue` above.
         let position = positions[i].expect("only a close takes no position");
         if let Some(node) = node {
-            let Value::Struct(mut entry) = st([
+            let mut entry = ion_struct([
                 ("$155", Value::Int(position)),
                 ("$159", sym(node_type(node))),
-            ]) else {
-                unreachable!()
-            };
+            ]);
             match node {
                 Node::Table(t) => {
                     g.local(style);
@@ -152,7 +151,13 @@ pub(crate) fn build_fragment_259(
                         entry.insert("$157", sym(part));
                     }
                 }
-                Node::Group(..) | Node::Row(..) | Node::Box(_) => {
+                Node::Box(b) => {
+                    b.spec.list_entry_keys(&mut entry);
+                    if let Some(part) = &parts[i] {
+                        entry.insert("$157", sym(part));
+                    }
+                }
+                Node::Group(..) | Node::Row(..) => {
                     if let Some(part) = &parts[i] {
                         entry.insert("$157", sym(part));
                     }
@@ -163,13 +168,11 @@ pub(crate) fn build_fragment_259(
         }
         if chunk.rule.is_some() {
             g.local(style);
-            let Value::Struct(mut entry) = st([
+            let mut entry = ion_struct([
                 ("$155", Value::Int(position)),
                 ("$157", sym(style)),
                 ("$159", sym("$596")),
-            ]) else {
-                unreachable!()
-            };
+            ]);
             if first_leaf {
                 entry.insert("$790", Value::Int(1));
                 first_leaf = false;
@@ -183,13 +186,16 @@ pub(crate) fn build_fragment_259(
         let mut entry = match &chunk.picture {
             Some(p) => images::picture_entry(g, p, position, style),
             None => {
-                let Value::Struct(mut entry) = st([
+                let mut entry = ion_struct([
                     ("$155", Value::Int(position)),
                     ("$157", sym(style)),
                     ("$159", sym("$269")),
-                ]) else {
-                    unreachable!()
-                };
+                ]);
+                if let Some(item) = &chunk.list_item {
+                    // A list item of one paragraph (#768, 7511ea5).
+                    entry.insert("$159", sym("$277"));
+                    item.entry_keys(&mut entry);
+                }
                 if let Some((content, index)) = &refs[i] {
                     entry.insert(
                         "$145",
@@ -207,7 +213,7 @@ pub(crate) fn build_fragment_259(
             if popups.positions.contains(&position) {
                 entry.insert("$615", sym("$281"));
             }
-            if !chunk.pictures.is_empty() || !chunk.tcys.is_empty() {
+            if !chunk.pictures.is_empty() || !chunk.tcys.is_empty() || !chunk.turns.is_empty() {
                 let mixed = inline_styles.mixed(g, chunk)?;
                 entry.remove("$145");
                 entry.insert("$146", mixed);
@@ -233,6 +239,10 @@ fn node_type(node: &Node) -> &'static str {
         Node::Group(..) => "$454",
         Node::Row(..) => "$279",
         Node::Cell(_) | Node::Link(_) => "$269",
+        // A list and an item holding several blocks, as Kindle Previewer 4.0.3 writes `<ul>`
+        // or `<ol>` and `<li>` (#768, 7511ea5).
+        Node::Box(b) if b.spec.list.is_some() => "$276",
+        Node::Box(b) if b.spec.item.is_some() => "$277",
         // A frame is Previewer's plain container (:7485, #382, #565).
         Node::Box(b) if frames::is_frame(&b.spec) => "$269",
         Node::Box(_) => "$270",
@@ -249,10 +259,7 @@ pub(crate) fn build_fragment_260(
 ) -> Fragment {
     g.local(section);
     g.local(storyline);
-    let Value::Struct(mut entry) = st([("$155", Value::Int(position)), ("$176", sym(storyline))])
-    else {
-        unreachable!()
-    };
+    let mut entry = ion_struct([("$155", Value::Int(position)), ("$176", sym(storyline))]);
     if let Some(mode) = writing::writing_mode_symbol(writing_mode) {
         // A file set otherwise than the book: its own on its page template (P247c, #247).
         entry.insert("$560", sym(mode));

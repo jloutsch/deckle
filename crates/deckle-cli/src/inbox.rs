@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use deckle_core::deliver::{Target, device_filename};
-use deckle_core::pipeline::{RunOptions, XRayMode, prepare};
+use deckle_core::pipeline::{KindleConverter, RunOptions, XRayMode, prepare};
 use deckle_core::queue::Queue;
 use deckle_digest::inbox::{ScanReport, Skip, scan_for_kindles};
 use deckle_digest::reading::ReadingQueue;
@@ -56,27 +56,26 @@ fn send_later(
 
 /// The `deckle run` pipeline up to the KPF, queued as a prepared book named like `deckle run`
 /// names it. At push it gets the cover rule's choice for that Kindle, X-Ray and Word Wise at
-/// the default level (device-aware build §4.5). Kindle Previewer is looked for once, at the
-/// first book; without it books wait in the Inbox.
-pub(crate) fn pipeline() -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
-    pipeline_with(None)
+/// the default level (device-aware build §4.5), by `kindle_converter` (the caller's
+/// `converter()`; its error makes every book wait). A book that needs Kindle Previewer (fixed
+/// layout, or the setting picks one that won't start) waits in the Inbox until it can be used.
+pub(crate) fn pipeline(
+    kindle_converter: Result<KindleConverter, String>,
+) -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
+    pipeline_with(None, kindle_converter)
 }
 
 /// [`pipeline`] with Kindle Previewer at `previewer` (else found as `deckle run` finds it).
 pub(crate) fn pipeline_with(
     previewer: Option<PathBuf>,
+    kindle_converter: Result<KindleConverter, String>,
 ) -> impl FnMut(&Path, &Queue, Option<&str>) -> Result<(), Skip> {
-    let mut located: Option<Result<PathBuf, String>> = None;
     move |book, outbox, owner| {
-        let pv = located
-            .get_or_insert_with(|| {
-                deckle_core::previewer::locate(previewer.as_deref())
-                    .map(|l| l.path)
-                    .map_err(|e| e.to_string())
-            })
+        let kindle_converter = kindle_converter
             .clone()
             .map_err(|e| Skip::Retry(format!("can't convert books yet: {e}")))?;
         let opts = RunOptions {
+            kindle_converter,
             recaps: None,
             preset: None,
             cover: Default::default(),
@@ -92,7 +91,7 @@ pub(crate) fn pipeline_with(
             pages: None,
             // `prepare` delivers nothing: the Kindle is known at push.
             target: Target::Folder(std::env::temp_dir()),
-            previewer: Some(pv),
+            previewer: previewer.clone(),
             keep_work_dir: false,
             xray: XRayMode::Auto,
             llm: None,
@@ -101,8 +100,15 @@ pub(crate) fn pipeline_with(
             replaces: Vec::new(),
             originals: None,
         };
-        let prepared = prepare(book, &opts, &mut |_| {})
-            .map_err(|r| Skip::Unreadable(r.error.unwrap_or_else(|| "not converted".into())))?;
+        let mut prepared = prepare(book, &opts, &mut |_| {}).map_err(|mut r| {
+            crate::converter_notes(&mut r, &opts);
+            let e = r.error.unwrap_or_else(|| "not converted".into());
+            match crate::waits_for_previewer(&e) {
+                Some(why) => Skip::Retry(format!("can't convert books yet: {why}")),
+                None => Skip::Unreadable(e),
+            }
+        })?;
+        crate::converter_notes(&mut prepared.report, &opts);
         let name = device_filename(&prepared.report.info);
         outbox
             .add_prepared_owned(&prepared, &name, None, owner)
@@ -119,7 +125,9 @@ pub(crate) fn pipeline_with(
 /// (other readers design §8): imported and cleaned, which needs no Previewer. When the Kindle's
 /// copy has to wait (for Previewer) and `kindle_in_use` (Deckle has seen a Kindle), the book
 /// stays in the Inbox with a hidden marker, so a later scan makes only the Kindle's copy (#37);
-/// with no Kindle on record it leaves with the e-reader's copy alone.
+/// with no Kindle on record it leaves with the e-reader's copy alone. A book the Kindle's
+/// conversion refuses after the e-reader's copy is written also leaves the Inbox (not to
+/// `Unreadable/`), and the refusal is said.
 pub(crate) fn with_readers(
     kobo: Option<Queue>,
     kindle_in_use: bool,
@@ -148,6 +156,10 @@ pub(crate) fn with_readers(
                 let _ = std::fs::remove_file(&marker);
                 match other {
                     Err(Skip::Retry(_)) => Ok(()),
+                    Err(Skip::Unreadable(why)) => {
+                        eprintln!("inbox: {}: no Kindle copy: {why}", book.display());
+                        Ok(())
+                    }
                     other => other,
                 }
             }
@@ -457,6 +469,86 @@ mod tests {
         assert_eq!(names(&s.outbox), ["Book.kfx"]);
     }
 
+    /// The e-reader's copy is written; a Kindle conversion that refuses the book doesn't move
+    /// it to `Unreadable/`: it leaves the Inbox like any book the e-reader took, whether or not
+    /// a Kindle is on record (unlike a Kindle copy that waits, which holds the book for #37).
+    #[test]
+    fn a_book_the_e_reader_took_is_not_unreadable_when_the_kindle_copy_is_refused() {
+        for kindle_in_use in [true, false] {
+            let s = setup();
+            std::fs::copy(
+                deckle_kfx::fixtures::kfxgen("sources/links.epub"),
+                s.inbox.join("Links.epub"),
+            )
+            .unwrap();
+            let kobo = Queue::new(s._tmp.path().join("outbox-epub"));
+            let refused = |_: &Path, _: &Queue, _: Option<&str>| -> Result<(), Skip> {
+                Err(Skip::Unreadable(
+                    "convert: OEBPS/c0.xhtml: math cannot be converted".into(),
+                ))
+            };
+            let r = scan(
+                &s.inbox,
+                &s.reading,
+                &s.outbox,
+                later(),
+                &[],
+                &mut with_readers(Some(kobo.clone()), kindle_in_use, refused),
+            );
+            assert!(
+                r.unreadable.is_empty(),
+                "{kindle_in_use}: {:?}",
+                r.unreadable
+            );
+            assert_eq!(r.sent.len(), 1, "{kindle_in_use}: {r:?}");
+            assert!(!s.inbox.join("Unreadable").exists());
+            assert!(!s.inbox.join("Links.epub").exists());
+            assert!(!s.inbox.join(".Links.epub.ereader").exists());
+            assert!(kobo.dir.join("Links.epub").is_file());
+            assert!(s.outbox.pending().is_empty());
+        }
+    }
+
+    /// Without Previewer a reflowable book goes to the built-in converter and is queued as
+    /// `book.kfx`; a fixed-layout book still waits in the Inbox for Previewer.
+    #[test]
+    fn without_previewer_the_built_in_converter_queues_a_book_and_fixed_layout_waits() {
+        let s = setup();
+        std::fs::copy(
+            deckle_kfx::fixtures::kfxgen("sources/links.epub"),
+            s.inbox.join("Links.epub"),
+        )
+        .unwrap();
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/comic/fixed-layout-rtl.epub"),
+            s.inbox.join("Comic.epub"),
+        )
+        .unwrap();
+        let missing = s._tmp.path().join("no-previewer");
+        let r = scan(
+            &s.inbox,
+            &s.reading,
+            &s.outbox,
+            later(),
+            &[],
+            &mut pipeline_with(Some(missing), Ok(KindleConverter::Previewer)),
+        );
+        assert_eq!(r.sent.len(), 1, "{:?} {:?}", r.unreadable, r.retry);
+        assert!(r.unreadable.is_empty(), "{:?}", r.unreadable);
+        let [(file, why)] = r.retry.as_slice() else {
+            panic!("{:?}", r.retry);
+        };
+        assert!(file.ends_with("Comic.epub"), "{file:?}");
+        assert!(
+            why.starts_with("can't convert books yet: Kindle Previewer is not installed"),
+            "{why}"
+        );
+        assert!(s.inbox.join("Comic.epub").exists());
+        let entry = &s.outbox.pending()[0];
+        assert!(entry.join("book.kfx").is_file(), "{entry:?}");
+    }
+
     /// Device-aware build §4.5: an Inbox book is queued up to the KPF, asking for X-Ray and
     /// Word Wise, and finished at push for the Kindle that takes it.
     #[test]
@@ -474,7 +566,10 @@ mod tests {
             &s.outbox,
             later(),
             &[],
-            &mut pipeline_with(Some(crate::tests::fake_previewer())),
+            &mut pipeline_with(
+                Some(crate::tests::fake_previewer()),
+                Ok(KindleConverter::Previewer),
+            ),
         );
         assert_eq!(r.sent.len(), 1, "{:?} {:?}", r.unreadable, r.retry);
         assert_eq!(

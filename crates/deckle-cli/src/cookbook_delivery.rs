@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use deckle_core::deliver::Target;
-use deckle_core::pipeline::{RunOptions, XRayMode, prepare};
+use deckle_core::pipeline::{KindleConverter, RunOptions, XRayMode, prepare};
 use deckle_core::queue::{FlushReport, Queue};
 use deckle_core::sync::same_kindle;
 use deckle_digest::config::SyncConfig;
@@ -237,9 +237,10 @@ fn due(store: &Store) -> bool {
 }
 
 /// The Inbox book's preparation (`inbox::pipeline_with`), without X-Ray or Word Wise (one
-/// Previewer run a build), with page numbers as an ordinary book gets them.
-fn run_options(previewer: PathBuf) -> RunOptions {
+/// conversion a build), with page numbers as an ordinary book gets them.
+fn run_options(previewer: Option<PathBuf>, kindle_converter: KindleConverter) -> RunOptions {
     RunOptions {
+        kindle_converter,
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -255,7 +256,7 @@ fn run_options(previewer: PathBuf) -> RunOptions {
         pages: Some(None),
         // `prepare` delivers nothing: the Kindle is known at push.
         target: Target::Folder(std::env::temp_dir()),
-        previewer: Some(previewer),
+        previewer,
         keep_work_dir: false,
         xray: XRayMode::Off,
         llm: None,
@@ -334,24 +335,30 @@ pub(crate) fn unbuilt(store: &Store) -> (bool, Option<String>) {
 /// `dirty` is cleared before the store is read, so a recipe saved during the build marks it
 /// again; a failed build marks it again too, so the next check retries, and says why in
 /// `build/error`.
+///
+/// `kindle_converter` is the caller's `converter()`; its error fails the build when there is one
+/// to make.
 pub(crate) fn rebuild_if_dirty(
     store: &Store,
     previewer: Option<&Path>,
+    kindle_converter: Result<KindleConverter, String>,
 ) -> Result<Option<Built>, String> {
-    rebuild_when_due(store, previewer, false)
+    rebuild_when_due(store, previewer, kindle_converter, false)
 }
 
 /// [`rebuild_if_dirty`] for `cookbook send`: waits its turn when another process is building.
 pub(crate) fn rebuild_waiting(
     store: &Store,
     previewer: Option<&Path>,
+    kindle_converter: Result<KindleConverter, String>,
 ) -> Result<Option<Built>, String> {
-    rebuild_when_due(store, previewer, true)
+    rebuild_when_due(store, previewer, kindle_converter, true)
 }
 
 fn rebuild_when_due(
     store: &Store,
     previewer: Option<&Path>,
+    kindle_converter: Result<KindleConverter, String>,
     wait: bool,
 ) -> Result<Option<Built>, String> {
     if !due(store) {
@@ -367,7 +374,7 @@ fn rebuild_when_due(
     // Anything edited from here on is newer than the build: `build_id` gets this time.
     let started = SystemTime::now();
     store.clear_dirty()?;
-    let r = rebuild(store, previewer, started);
+    let r = rebuild(store, previewer, kindle_converter, started);
     match &r {
         Ok(_) => {
             let _ = std::fs::remove_file(error_path(store));
@@ -384,15 +391,15 @@ fn rebuild_when_due(
 fn rebuild(
     store: &Store,
     previewer: Option<&Path>,
+    kindle_converter: Result<KindleConverter, String>,
     started: SystemTime,
 ) -> Result<Option<Built>, String> {
     if store.all()?.is_empty() {
         forget_build(store)?;
         return Ok(None);
     }
-    let pv = deckle_core::previewer::locate(previewer)
-        .map_err(|e| format!("can't build the cookbook yet: {e}"))?
-        .path;
+    let kindle_converter =
+        kindle_converter.map_err(|e| format!("can't build the cookbook yet: {e}"))?;
     let dir = build_dir(store);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let epub = epub_path(store);
@@ -419,10 +426,18 @@ fn rebuild(
         return Ok(None);
     }
 
-    let mut prepared = prepare(&epub, &run_options(pv), &mut |_| {}).map_err(|r| {
-        r.error
-            .unwrap_or_else(|| "the cookbook wasn't converted".into())
+    let opts = run_options(previewer.map(Path::to_path_buf), kindle_converter);
+    let mut prepared = prepare(&epub, &opts, &mut |_| {}).map_err(|mut r| {
+        crate::converter_notes(&mut r, &opts);
+        let e = r
+            .error
+            .unwrap_or_else(|| "the cookbook wasn't converted".into());
+        match crate::waits_for_previewer(&e) {
+            Some(why) => format!("can't build the cookbook yet: {why}"),
+            None => e,
+        }
     })?;
+    crate::converter_notes(&mut prepared.report, &opts);
     prepared.name = Some(DEVICE_NAME.into());
     // Prepared and tagged beside the live queue, then swapped in whole: a failure anywhere
     // leaves the old entry and `build_id` as they were.
@@ -627,6 +642,11 @@ mod tests {
     use deckle_digest::chrono::{TimeZone, Utc};
     use deckle_digest::cookbook::Recipe;
     use std::time::Duration;
+
+    /// A rebuild under `previewer`, so no test reads the app's saved setting.
+    fn build(store: &Store, previewer: Option<&Path>) -> Result<Option<Built>, String> {
+        rebuild_if_dirty(store, previewer, Ok(KindleConverter::Previewer))
+    }
 
     fn store() -> (tempfile::TempDir, Store) {
         let tmp = tempfile::tempdir().unwrap();
@@ -965,14 +985,14 @@ mod tests {
     fn an_empty_cookbook_builds_nothing() {
         let (_tmp, store) = store();
         store.mark_dirty().unwrap();
-        assert!(rebuild_if_dirty(&store, None).unwrap().is_none());
+        assert!(build(&store, None).unwrap().is_none());
         assert!(current_build(&store).is_none());
         assert!(!store.is_dirty());
 
         // The last recipe deleted: the old build goes, so nothing is offered.
         fake_build(&store, "b1");
         store.mark_dirty().unwrap();
-        assert!(rebuild_if_dirty(&store, None).unwrap().is_none());
+        assert!(build(&store, None).unwrap().is_none());
         assert!(current_build(&store).is_none());
         assert!(!entry_in(&private_queue(&store)).exists());
     }
@@ -981,8 +1001,9 @@ mod tests {
     fn a_failed_build_marks_it_dirty_again() {
         let (tmp, store) = store();
         add(&store, "lemon-bars");
-        let err = rebuild_if_dirty(&store, Some(&tmp.path().join("no-previewer"))).unwrap_err();
+        let err = build(&store, Some(&unlaunchable(tmp.path()))).unwrap_err();
         assert!(err.contains("can't build the cookbook yet"), "{err}");
+        assert!(err.contains("could not be started"), "{err}");
         assert!(store.is_dirty());
         assert!(current_build(&store).is_none());
         // Why, for whoever lists the book.
@@ -992,7 +1013,7 @@ mod tests {
 
         // A recipe file that won't parse fails the build the same way.
         std::fs::write(store.dir.join("recipes/0123456789ab.json"), "{").unwrap();
-        let err = rebuild_if_dirty(&store, None).unwrap_err();
+        let err = build(&store, None).unwrap_err();
         assert!(err.contains("0123456789ab.json"), "{err}");
         assert!(store.is_dirty());
     }
@@ -1003,9 +1024,9 @@ mod tests {
         let (tmp, store) = store();
         add(&store, "lemon-bars");
         assert_eq!(unbuilt(&store), (true, None));
-        rebuild_if_dirty(&store, Some(&tmp.path().join("no-previewer"))).unwrap_err();
+        build(&store, Some(&unlaunchable(tmp.path()))).unwrap_err();
         assert!(unbuilt(&store).1.is_some());
-        rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
+        build(&store, Some(&fake_pv())).unwrap().unwrap();
         assert_eq!(unbuilt(&store), (false, None));
         assert!(!error_path(&store).exists());
     }
@@ -1018,18 +1039,14 @@ mod tests {
         let held = build_lock(&store, true).unwrap().unwrap();
 
         // The watcher doesn't wait, build or touch the flag.
-        assert!(
-            rebuild_if_dirty(&store, Some(&fake_pv()))
-                .unwrap()
-                .is_none()
-        );
+        assert!(build(&store, Some(&fake_pv())).unwrap().is_none());
         assert!(current_build(&store).is_none());
         assert!(store.is_dirty());
         assert!(!build_dir(&store).join("queue.next").exists());
 
         // Once the lock is free, the next tick builds.
         drop(held);
-        let built = rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
+        let built = build(&store, Some(&fake_pv())).unwrap().unwrap();
         assert_eq!(current_build(&store), Some(built.build_id));
         assert!(!store.is_dirty());
     }
@@ -1046,7 +1063,7 @@ mod tests {
             std::thread::spawn(move || {
                 let store = Store::new(dir);
                 tx.send(()).unwrap();
-                rebuild_waiting(&store, Some(&fake_pv()))
+                rebuild_waiting(&store, Some(&fake_pv()), Ok(KindleConverter::Previewer))
             })
         };
         rx.recv().unwrap();
@@ -1061,6 +1078,27 @@ mod tests {
             "due is re-checked"
         );
         assert_eq!(current_build(&store).as_deref(), Some("b1"));
+    }
+
+    /// A Previewer that is there but won't start (a file that isn't a program): `previewer`
+    /// still uses it, so the build fails. A missing one goes to the built-in converter.
+    fn unlaunchable(dir: &Path) -> PathBuf {
+        let p = dir.join("not-a-previewer");
+        std::fs::write(&p, b"not a program").unwrap();
+        p
+    }
+
+    #[test]
+    fn without_previewer_the_built_in_converter_builds_it() {
+        let (tmp, store) = store();
+        add(&store, "lemon-bars");
+        let built = build(&store, Some(&tmp.path().join("no-previewer")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(current_build(&store), Some(built.build_id));
+        let entry = entry_in(&private_queue(&store));
+        assert!(entry.join("book.kfx").is_file());
+        assert!(!store.is_dirty());
     }
 
     /// The fake Previewer is a shell script, so only the Unix tests use it.
@@ -1081,13 +1119,13 @@ mod tests {
         let target = Target::Folder(kindle.clone());
         let id = deckle_core::sync::device_id(&target);
         add(&store, "lemon-bars");
-        let first = rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
+        let first = build(&store, Some(&fake_pv())).unwrap().unwrap();
         assert!(offer(&store, &outbox, &id, true).unwrap());
         let pushed = queued_build(&outbox, &id);
         assert_eq!(pushed.as_deref(), Some(first.build_id.as_str()));
 
         add(&store, "plum-cake");
-        let second = rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
+        let second = build(&store, Some(&fake_pv())).unwrap().unwrap();
         assert_ne!(first.build_id, second.build_id);
         let report = outbox.flush(&target, None).unwrap();
         assert!(kindle.join(DEVICE_NAME).is_file());
@@ -1108,7 +1146,7 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../deckle-core/tests/fake_previewer/ok.sh");
         let (_tmp, store) = store();
         add(&store, "lemon-bars");
-        let built = rebuild_if_dirty(&store, Some(&pv)).unwrap().unwrap();
+        let built = build(&store, Some(&pv)).unwrap().unwrap();
         assert!(!store.is_dirty());
         assert_eq!(built.path, build_dir(&store).join("cookbook.epub"));
         assert!(built.path.is_file());
@@ -1124,19 +1162,19 @@ mod tests {
         assert!(!build_dir(&store).join("queue.next").exists());
         assert!(!build_dir(&store).join("queue.old").exists());
         assert!(!due(&store));
-        assert!(rebuild_if_dirty(&store, Some(&pv)).unwrap().is_none());
+        assert!(build(&store, Some(&pv)).unwrap().is_none());
 
         // Saved again unchanged: due, but the same book, so no new build.
         let saved = store.all().unwrap().remove(0);
         store.update(&saved).unwrap();
         assert!(due(&store));
-        assert!(rebuild_if_dirty(&store, Some(&pv)).unwrap().is_none());
+        assert!(build(&store, Some(&pv)).unwrap().is_none());
         assert!(!due(&store));
         assert_eq!(history(&store).len(), 1);
 
         // A real change is a second build.
         add(&store, "plum-cake");
-        let second = rebuild_if_dirty(&store, Some(&pv)).unwrap().unwrap();
+        let second = build(&store, Some(&pv)).unwrap().unwrap();
         assert_ne!(second.build_id, built.build_id);
         assert_eq!(history(&store), [built.build_id, second.build_id.clone()]);
         assert_eq!(queue.pending().len(), 1);
@@ -1150,7 +1188,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let (_tmp, store) = store();
         add(&store, "lemon-bars");
-        let first = rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
+        let first = build(&store, Some(&fake_pv())).unwrap().unwrap();
         let entry = entry_in(&private_queue(&store));
         let intact = |store: &Store| {
             assert_eq!(current_build(store), Some(first.build_id.clone()));
@@ -1167,7 +1205,7 @@ mod tests {
         add(&store, "plum-cake");
         let failed = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../deckle-core/tests/fake_previewer/failed.sh");
-        assert!(rebuild_if_dirty(&store, Some(&failed)).is_err());
+        assert!(build(&store, Some(&failed)).is_err());
         intact(&store);
 
         // Prepared, but the swap can't start: a leftover `queue.old` that won't go.
@@ -1175,13 +1213,13 @@ mod tests {
         std::fs::create_dir_all(&stuck).unwrap();
         std::fs::write(stuck.join("f"), b"x").unwrap();
         std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let err = rebuild_if_dirty(&store, Some(&fake_pv())).unwrap_err();
+        let err = build(&store, Some(&fake_pv())).unwrap_err();
         std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(err.contains("queue.old"), "{err}");
         intact(&store);
 
         // Once it can, the next check builds, clearing the leftovers.
-        let second = rebuild_if_dirty(&store, Some(&fake_pv())).unwrap().unwrap();
+        let second = build(&store, Some(&fake_pv())).unwrap().unwrap();
         assert_eq!(current_build(&store), Some(second.build_id.clone()));
         assert_eq!(
             read_trimmed(&entry.join(ENTRY_BUILD)),

@@ -79,5 +79,10 @@
   "daily.run.notSent": "Not sent: {name} ({why})",
   "daily.run.notSentNote": "These wait in the outbox and go with the next push.",
   "daily.run.missedKindle": "This paper didn't reach your Kindle. It waits in the outbox and goes with the next push.",
-  "daily.run.missedReader": "This paper didn't reach your Kobo or PocketBook. It waits in the outbox and goes with the next push."
+  "daily.run.missedReader": "This paper didn't reach your Kobo or PocketBook. It waits in the outbox and goes with the next push.",
+  "converterOffer.title": "Make Kindle books without Kindle Previewer?",
+  "converterOffer.body": "This version of Deckle can make Kindle books itself. It is faster and doesn't start Kindle Previewer. Books it can't convert yet still go to Kindle Previewer. The built-in converter is in beta.",
+  "converterOffer.use": "Use the built-in converter",
+  "converterOffer.keep": "Keep Kindle Previewer",
+  "converterOffer.note": "You can change this later in Settings → Sending."
 }

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use super::chapters::Block;
 use super::chunks::{Chunk, InCell, Marker, Node};
+use super::styles::Clear;
 use super::tables::{Border, Cell, ColumnWidths, Padding, Table, dedupe};
 use super::writing::Bidi;
 
@@ -34,6 +35,8 @@ pub(crate) struct TableOpen {
     pub bidi: Option<Bidi>,
     /// `_opens_horizontal` (0bc705d :974): a horizontal-tb table in vertical text (#247).
     pub horizontal: bool,
+    /// Its block's clear (#381).
+    pub clear: Clear,
 }
 
 /// `_table_has_zoom` (:2101): every table of 2 or more columns (#272).
@@ -83,6 +86,7 @@ pub(crate) fn emit_table_chunks(block: &Block, t: &Table, chunks: &mut Vec<Chunk
         width: t.width,
         bidi: t.bidi.clone(),
         horizontal: t.horizontal,
+        clear: block.clear, // (#381)
     }))));
     let mut group = None;
     let mut last_row = None;
@@ -145,6 +149,9 @@ pub(crate) fn emit_table_chunks(block: &Block, t: &Table, chunks: &mut Vec<Chunk
                         spans: p.spans.clone(),
                         anchors: p.anchors.clone(),
                         in_cell: Some(InCell::Paragraph { header_bold }),
+                        style: p.style.clone(),
+                        space_above: p.space_above,
+                        space_below: p.space_below,
                         ..Chunk::text(p.text.clone())
                     });
                 }
@@ -214,6 +221,7 @@ pub(crate) fn link_target_index(chunks: &[Chunk], index: usize) -> usize {
         Some(Marker::Open(Node::Box(_))) => {
             return (index..chunks.len())
                 .find(|&i| chunks[i].is_content())
+                // INFALLIBLE: a box is opened only around at least one entry.
                 .expect("a box is opened only around an entry");
         }
         _ => return index,

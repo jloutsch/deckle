@@ -7,7 +7,7 @@ use std::sync::Arc;
 use deckle_kfx::fragment::Fragment;
 use deckle_kfx::ion::Value;
 
-use super::{GenerateError, Generator, model_err, st, sym};
+use super::{GenerateError, Generator, ion_struct, model_err, sym};
 use crate::pyvalue::PyValue;
 
 /// `font_table.BOLD_WEIGHT_THRESHOLD`: a face this heavy is bold.
@@ -126,26 +126,27 @@ impl FontTable {
         self.faces.is_empty()
     }
 
-    /// One `$418` and one `$262` per face (:4819), after the pictures' resources.
-    pub(crate) fn build_fragments(&self, g: &mut Generator) {
-        for face in &self.faces {
+    /// One `$418` and one `$262` per face (:4819), after the pictures' resources. Each face's
+    /// bytes go into its `$418`: the table keeps none.
+    pub(crate) fn build_fragments(&mut self, g: &mut Generator) {
+        for face in &mut self.faces {
             // `build_fragment_418` (:2820).
             g.local(&face.location);
+            let data = std::mem::replace(&mut face.data, Arc::from([]));
             g.push(Fragment::new(
                 "$418",
                 Some(&face.location),
-                Value::Blob(face.data.to_vec()),
+                Value::Blob(data.to_vec()),
             ));
+            drop(data);
             // `build_fragment_262` (:2830): a root fragment, the family and location plain
             // strings; weight and style written only when not the default.
             g.local(&face.emitted_family);
             g.local(&face.location);
-            let Value::Struct(mut value) = st([
+            let mut value = ion_struct([
                 ("$11", Value::string(&face.emitted_family)),
                 ("$165", Value::string(&face.location)),
-            ]) else {
-                unreachable!()
-            };
+            ]);
             if face.bold() {
                 value.insert("$13", sym("$361"));
             }

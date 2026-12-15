@@ -1,0 +1,82 @@
+{
+ "spine": [
+  {
+   "href": "OEBPS/d201.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/d300.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/end.xhtml",
+   "linear": true
+  }
+ ],
+ "page_progression_direction": null,
+ "manifest": [
+  {
+   "id": "i1",
+   "href": "OEBPS/d201.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i2",
+   "href": "OEBPS/d300.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i3",
+   "href": "OEBPS/end.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "page_css",
+   "href": "page_styles.css",
+   "media_type": "text/css"
+  },
+  {
+   "id": "css",
+   "href": "stylesheet.css",
+   "media_type": "text/css"
+  }
+ ],
+ "toc": [
+  {
+   "title": "Two oh one",
+   "href": "OEBPS/d201.xhtml",
+   "children": []
+  },
+  {
+   "title": "Three hundred",
+   "href": "OEBPS/d300.xhtml",
+   "children": []
+  },
+  {
+   "title": "End",
+   "href": "OEBPS/end.xhtml",
+   "children": []
+  }
+ ],
+ "auto_generated_toc": false,
+ "guide": [],
+ "metadata": {
+  "title": [
+   "Deep Nesting"
+  ],
+  "creator": [
+   "Fixture Author"
+  ],
+  "description": [],
+  "language": [
+   "eng"
+  ],
+  "publisher": [],
+  "date": [],
+  "cover": []
+ },
+ "raw": {
+  "opfname": "OEBPS/content.opf",
+  "sha256": "d1b363ef71257b5ecfd4868c9617a83b9b70e6e89211737bf5dadcdb4b4c6e10"
+ }
+}

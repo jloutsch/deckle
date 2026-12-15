@@ -42,14 +42,19 @@ pub fn parse(bytes: &[u8]) -> Result<Dom, Error> {
         data = replace_user_entities(pre, &data)?;
     }
 
-    let data = preprocess(&data).replace('\0', "");
+    // Each step is a pass over the whole file: the deadline is checked between them.
+    crate::cancel::check_now()?;
+    let data = preprocess(&data)?.replace('\0', "");
     let raw = clean_word_doc(&data);
+    crate::cancel::check_now()?;
 
     // "Try with more & more drastic measures to parse"
     let dom = match xml_tree(&raw, pre)? {
         Some(dom) => dom,
         None => {
+            crate::cancel::check_now()?;
             let raw = replace_entities(&raw, true);
+            crate::cancel::check_now()?;
             match xml_tree(&raw, pre)? {
                 Some(dom) => dom,
                 None => html_tree(&raw)?,
@@ -243,14 +248,18 @@ const ENCODING_PATS: [&str; 3] = [
 static ENCODING_PATS_BYTES: LazyLock<Vec<BytesRegex>> = LazyLock::new(|| {
     ENCODING_PATS
         .iter()
-        .map(|p| BytesRegex::new(&format!("(?i-u){p}")).expect("valid pattern"))
+        .map(|p| {
+            // INFALLIBLE: the same fixed patterns `fixed_regex` takes, as bytes; compiled by
+            // the tests that parse a document.
+            BytesRegex::new(&format!("(?i-u){p}")).expect("a fixed pattern")
+        })
         .collect()
 });
 
 static ENCODING_PATS_STR: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ENCODING_PATS
         .iter()
-        .map(|p| Regex::new(&format!("(?i){p}")).expect("valid pattern"))
+        .map(|p| crate::fixed_regex(&format!("(?i){p}")))
         .collect()
 });
 
@@ -275,11 +284,11 @@ fn strip_encoding_declarations(raw: &str) -> String {
 // ---------------------------------------------------------------------------------------
 
 static HTML4_DOCTYPE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<!DOCTYPE\s+[^>]+HTML\s+4.0[^.]+>").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"<!DOCTYPE\s+[^>]+HTML\s+4.0[^.]+>"));
 static USER_ENTITY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<!ENTITY\s+(\S+)\s+([^>]+)").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"<!ENTITY\s+(\S+)\s+([^>]+)"));
 static HTML5_DOCTYPE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)<!DOCTYPE\s+html\s*>").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"(?i)<!DOCTYPE\s+html\s*>"));
 
 /// `parse_html`: the entities the DOCTYPE before `<html` defines, replaced in `data`.
 /// [`Error::EntityText`] when the text they produce would pass
@@ -312,9 +321,7 @@ fn replace_user_entities(pre: &str, data: &str) -> Result<String, Error> {
     for c in pat.captures_iter(data) {
         produced = produced.saturating_add(value(&c).len() as u64);
         if produced > deckle_limits::MAX_ENTITY_TEXT {
-            return Err(Error::EntityText(deckle_limits::TooLarge {
-                limit: deckle_limits::MAX_ENTITY_TEXT,
-            }));
+            return Err(Error::EntityText(deckle_limits::MAX_ENTITY_TEXT));
         }
     }
     Ok(pat
@@ -334,12 +341,11 @@ const LIGATURES: [(char, &str); 7] = [
 ];
 
 static HEAD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<head[^>]*>(.*?)</head>").expect("valid pattern"));
-static SPAN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<span.*?</span>").expect("valid pattern"));
-static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(\S+?);").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"(?is)<head[^>]*>(.*?)</head>"));
+static SPAN: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"(?is)<span.*?</span>"));
+static ENTITY: LazyLock<Regex> = LazyLock::new(|| crate::fixed_regex(r"&(\S+?);"));
 static MS_IF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)</{0,1}!\[(end){0,1}if\]{0,1}>").expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r"(?i)</{0,1}!\[(end){0,1}if\]{0,1}>"));
 
 /// Python's `str.isspace`, which `\s` follows in a `str` pattern.
 pub(crate) fn py_space(c: char) -> bool {
@@ -359,9 +365,12 @@ pub(crate) fn calibre_isspace(s: &str) -> bool {
 /// pdftohtml output, with no search and replace (`html_preprocess_rules`): ligatures split,
 /// runs of 10,000 spaces dropped, spans out of the head, entities replaced, Word's
 /// `<![if …]>` dropped.
-fn preprocess(html: &str) -> String {
+fn preprocess(html: &str) -> Result<String, Error> {
     let mut out = String::with_capacity(html.len());
-    for c in html.chars() {
+    for (k, c) in html.chars().enumerate() {
+        if k % 4096 == 0 {
+            crate::cancel::check()?;
+        }
         if c == '\0' {
             continue;
         }
@@ -370,17 +379,17 @@ fn preprocess(html: &str) -> String {
             None => out.push(c),
         }
     }
-    let out = drop_long_space_runs(&out);
+    let out = drop_long_space_runs(&out)?;
     let out = HEAD.replace_all(&out, |c: &regex::Captures| {
         let inner = c[1].trim_matches(py_space);
         format!("<head>\n{}\n</head>", SPAN.replace_all(inner, ""))
     });
     let out = ENTITY.replace_all(&out, |c: &regex::Captures| replace_entities(&c[0], true));
-    MS_IF.replace_all(&out, "").into_owned()
+    Ok(MS_IF.replace_all(&out, "").into_owned())
 }
 
 /// `re.compile(r'\s{10000,}')` replaced with nothing.
-fn drop_long_space_runs(s: &str) -> Cow<'_, str> {
+fn drop_long_space_runs(s: &str) -> Result<Cow<'_, str>, Error> {
     let mut out: Option<String> = None;
     let mut copied = 0;
     let mut run_start = None;
@@ -392,7 +401,10 @@ fn drop_long_space_runs(s: &str) -> Cow<'_, str> {
             copied = end;
         }
     };
-    for (i, c) in s.char_indices() {
+    for (k, (i, c)) in s.char_indices().enumerate() {
+        if k % 4096 == 0 {
+            crate::cancel::check()?;
+        }
         if py_space(c) {
             run_start.get_or_insert(i);
             run_len += 1;
@@ -404,13 +416,13 @@ fn drop_long_space_runs(s: &str) -> Cow<'_, str> {
     if let Some(start) = run_start {
         flush(start, s.len(), run_len, &mut out);
     }
-    match out {
+    Ok(match out {
         Some(mut o) => {
             o.push_str(&s[copied..]);
             Cow::Owned(o)
         }
         None => Cow::Borrowed(s),
-    }
+    })
 }
 
 /// `calibre/__init__.py` `xml_replace_entities` (`keep_xml` true) and `replace_entities`: the
@@ -502,7 +514,7 @@ fn add_entity(entity: &[u8], out: &mut Vec<u8>, keep_xml: bool) {
 }
 
 static MS_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"xmlns:(\S+?)=".*?microsoft.*?""#).expect("valid pattern"));
+    LazyLock::new(|| crate::fixed_regex(r#"xmlns:(\S+?)=".*?microsoft.*?""#));
 
 /// `parse_utils.py` `clean_word_doc`: empty elements in a Microsoft namespace removed. Calibre's
 /// patterns match the same prefix and name at both ends with back references; the `regex`
@@ -562,6 +574,9 @@ fn xml_tree(data: &str, pre: &str) -> Result<Option<Dom>, Error> {
         }
         // Past it the file is refused: read as HTML the tag would cost as much.
         Err(XmlError::TooManyAttributes(max)) => return Err(Error::TooManyAttributes(max)),
+        // A DOCTYPE the split at `<html` left in place (a root such as `<h:html>`).
+        Err(XmlError::EntityText(limit)) => return Err(Error::EntityText(limit)),
+        Err(XmlError::TooManyEntities(max)) => return Err(Error::TooManyEntities(max)),
         Err(_) => return Ok(None),
     };
     let dom = from_xml(&doc);
@@ -579,12 +594,6 @@ pub(crate) fn from_xml(doc: &Document) -> Dom {
     let r = dom.root;
     let attrs = xml_attrs(&mut dom, &root);
     dom.el_mut(r).attrs = attrs;
-    // lxml's `root[-1]`: the last child that is not text.
-    dom.root_ends_in_comment = root
-        .children()
-        .rev()
-        .find(|c| !c.is_text())
-        .is_some_and(|c| c.is_comment() || c.is_pi());
     // roxmltree's node index → the element made for it.
     let mut made: Vec<Option<NodeId>> = Vec::new();
     let set = |made: &mut Vec<Option<NodeId>>, n: Node, id: NodeId| {
@@ -609,11 +618,14 @@ pub(crate) fn from_xml(doc: &Document) -> Dom {
             set(&mut made, n, id);
         } else if let Some(t) = n.text().filter(|_| n.is_text()) {
             dom.append_text(parent, t);
-        } else if n.is_comment() && !calibre_isspace(n.text().unwrap_or(""))
-            || n.pi()
-                .is_some_and(|pi| !calibre_isspace(pi.value.unwrap_or("")))
-        {
-            dom.note_comment(parent);
+        } else if n.is_comment() || n.is_pi() {
+            // lxml's `text` of a processing instruction is its value.
+            let text = match n.pi() {
+                Some(pi) => pi.value.unwrap_or(""),
+                None => n.text().unwrap_or(""),
+            };
+            let id = dom.alloc_comment(text);
+            dom.attach(parent, id);
         }
     }
     dom
@@ -670,6 +682,7 @@ fn html_tree(data: &str) -> Result<Dom, Error> {
         if let Some(e) = parser.tokenizer.sink.sink.stopped.take() {
             return Err(e);
         }
+        crate::cancel::check()?;
     }
     let sink = parser.finish();
     if let Some(e) = sink.stopped.take() {
@@ -692,12 +705,8 @@ enum Kind {
         mathml_annotation_xml_integration_point: bool,
     },
     Text(String),
-    /// A comment or processing instruction: not kept in the tree, but linked, so the parse can
-    /// tell whether `<html>` ends in one, and whether its text is blank
-    /// ([`calibre_isspace`]).
-    Dropped {
-        content: bool,
-    },
+    /// A comment or processing instruction, and its text (a processing instruction's value).
+    Comment(String),
 }
 
 struct SinkNode {
@@ -711,7 +720,7 @@ struct SinkNode {
 }
 
 /// An `html5ever` tree sink with linked children, so moving a node costs the same whatever its
-/// siblings. Comments, processing instructions and the DOCTYPE are not kept.
+/// siblings. The DOCTYPE is not kept.
 ///
 /// Past its budget an element is only a name in `over` (its handle `OVER + index`), which
 /// keeps `html5ever`'s stack and formatting list consistent while it finishes the piece of
@@ -903,10 +912,6 @@ impl Sink {
         let r = dom.root;
         let attrs = html_attrs(&mut dom, &nodes[html].kind, &declared);
         dom.el_mut(r).attrs = attrs;
-        dom.root_ends_in_comment = children(html)
-            .filter(|&c| !matches!(nodes[c].kind, Kind::Text(_)))
-            .last()
-            .is_some_and(|c| matches!(nodes[c].kind, Kind::Dropped { .. }));
         let mut stack = vec![(html, r, 0usize)];
         while let Some((s, d, depth)) = stack.pop() {
             for c in children(s) {
@@ -922,8 +927,11 @@ impl Sink {
                         dom.attach(d, id);
                         stack.push((c, id, depth + 1));
                     }
-                    Kind::Dropped { content: true } => dom.note_comment(d),
-                    Kind::Document | Kind::Dropped { .. } => {}
+                    Kind::Comment(t) => {
+                        let id = dom.alloc_comment(t);
+                        dom.attach(d, id);
+                    }
+                    Kind::Document => {}
                 }
             }
         }
@@ -1036,18 +1044,16 @@ impl TreeSink for Sink {
     }
 
     fn create_comment(&self, text: StrTendril) -> usize {
-        let content = !calibre_isspace(&text);
         self.push(
             QualName::new(None, ns!(), local_name!("")),
-            Kind::Dropped { content },
+            Kind::Comment(text.to_string()),
         )
     }
 
     fn create_pi(&self, _target: StrTendril, data: StrTendril) -> usize {
-        let content = !calibre_isspace(&data);
         self.push(
             QualName::new(None, ns!(), local_name!("")),
-            Kind::Dropped { content },
+            Kind::Comment(data.to_string()),
         )
     }
 

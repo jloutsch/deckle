@@ -5,14 +5,18 @@
 //!
 //! [`parse`] decodes the bytes ([`Error`] when it cannot), reads them as XML and, when they are
 //! not well-formed, as HTML with `html5ever`, then cleans the tree as Calibre does. The tree is
-//! lxml's model: elements only, each with the text before its first child (`text`) and the text
-//! after it (`tail`); comments and processing instructions are dropped, their neighbours' text
-//! joined. Names (tags, attribute names, namespaces) are stored once each in a table. Element names are kept as Calibre keeps them (as written on the XML path, in lower
-//! case on the HTML one), attributes by their qualified name (`epub:type`).
+//! lxml's model: elements, and comments and processing instructions as child nodes (both
+//! [`Dom::is_comment`]), each node with the text before its first child (`text`, a comment's
+//! own text) and the text after it (`tail`). [`Dom::children`] and the siblings count every
+//! child node, as lxml's `len(elem)` and `getnext()` do; [`Dom::descendants`], [`Dom::path`]
+//! and [`Dom::index_in_parent`] count elements only. Names (tags, attribute names, namespaces)
+//! are stored once each in a table. Element names are kept as Calibre keeps them (as written on
+//! the XML path, in lower case on the HTML one), attributes by their qualified name
+//! (`epub:type`).
 //!
-//! Hostile input: every walk is a loop over the arena, never recursion; the tree is never
-//! deeper than [`MAX_DEPTH`] below its root; the HTML parser stops at a node budget linear in
-//! the input.
+//! Hostile input: every walk is a loop over the arena, never recursion; no element is deeper
+//! than [`MAX_DEPTH`] below the root (a comment, which has no children, can be one level below
+//! the deepest); the HTML parser stops at a node budget linear in the input, comments counted.
 
 mod clean;
 mod parse;
@@ -25,6 +29,7 @@ pub(crate) use parse::{from_xml, py_space};
 pub use structure::{generated_toc, mark_chapters};
 pub use write::to_xhtml;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use deckle_limits::MAX_DEPTH;
@@ -59,11 +64,25 @@ pub enum Error {
     TooDeep,
     /// The entities its DOCTYPE defines expand to more than
     /// [`deckle_limits::MAX_ENTITY_TEXT`] of text (DIVERGENCES.md, "Entities a file defines").
-    #[error("this file's own entities make {0} of text")]
-    EntityText(deckle_limits::TooLarge),
+    #[error("this file's own entities make more than {} MiB of text", .0 >> 20)]
+    EntityText(u64),
+    /// Read as XML, its DOCTYPE declares more than [`deckle_limits::MAX_ENTITY_DECLS`]
+    /// entities.
+    #[error("this file declares more than {0} entities")]
+    TooManyEntities(usize),
+    /// The conversion's deadline passed while the file was read as HTML ([`crate::cancel`]).
+    #[error("this book took too long to convert")]
+    TimedOut,
 }
 
-/// An element of a [`Dom`].
+impl From<crate::cancel::TimedOut> for Error {
+    fn from(_: crate::cancel::TimedOut) -> Error {
+        Error::TimedOut
+    }
+}
+
+/// A node of a [`Dom`]: an element, or a comment or processing instruction
+/// ([`Dom::is_comment`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(u32);
 
@@ -98,16 +117,17 @@ struct Element {
     children: Vec<NodeId>,
     /// Its index in its parent's `children`.
     pos: u32,
-    /// Where a comment or processing instruction with content stood, which the tree does not
-    /// keep: [`IN_TEXT`], [`IN_TAIL`] (read by `structure.rs`).
-    notes: u8,
+    /// How many elements come before it in its parent's `children`: an element's index among
+    /// its element siblings.
+    epos: u32,
+    /// A comment or processing instruction: no name, no attributes, no children; `text` is its
+    /// content (a processing instruction's value).
+    comment: bool,
+    /// Named `span` for one extraction ([`Dom::walk_as_span`]).
+    span: Cell<bool>,
+    /// Unwrapped, but still in the tree: [`Dom::parent`] passes over it ([`Dom::pass_over`]).
+    passed: Cell<bool>,
 }
-
-/// [`Element::notes`]: a comment or processing instruction whose text is not blank
-/// (`structure.py` `isspace`) stood in the element's text, before its first child.
-const IN_TEXT: u8 = 1;
-/// [`Element::notes`]: one stood in the element's tail.
-const IN_TAIL: u8 = 2;
 
 /// An element tree in an arena. Removed elements stay in the arena, detached.
 #[derive(Debug, Clone)]
@@ -116,9 +136,6 @@ pub struct Dom {
     root: NodeId,
     names: Vec<Box<str>>,
     name_ids: BTreeMap<Box<str>, Name>,
-    /// The root's last child node is a comment or processing instruction, which the tree does
-    /// not keep (lxml's `root[-1]`, read by [`clean`]).
-    root_ends_in_comment: bool,
 }
 
 impl Dom {
@@ -129,7 +146,6 @@ impl Dom {
             root: NodeId(0),
             names: Vec::new(),
             name_ids: BTreeMap::new(),
-            root_ends_in_comment: false,
         };
         dom.intern("");
         dom.root = dom.alloc(tag, ns, Vec::new());
@@ -178,9 +194,21 @@ impl Dom {
             parent: None,
             children: Vec::new(),
             pos: 0,
-            notes: 0,
+            epos: 0,
+            comment: false,
+            span: Cell::new(false),
+            passed: Cell::new(false),
         });
         id
+    }
+
+    /// A new comment (or processing instruction) holding `text`, with no parent.
+    fn alloc_comment(&mut self, text: &str) -> NodeId {
+        let n = self.alloc("", None, Vec::new());
+        let e = self.el_mut(n);
+        e.comment = true;
+        text.clone_into(&mut e.text);
+        n
     }
 
     fn el(&self, n: NodeId) -> &Element {
@@ -196,14 +224,43 @@ impl Dom {
         self.root
     }
 
-    /// The element's local name, as Calibre keeps it (see the module documentation).
+    /// Whether `n` is a comment or processing instruction, not an element.
+    pub fn is_comment(&self, n: NodeId) -> bool {
+        self.el(n).comment
+    }
+
+    /// The element's local name, as Calibre keeps it (see the module documentation); empty for
+    /// a comment.
     pub fn tag(&self, n: NodeId) -> &str {
-        self.name(self.el(n).tag)
+        let e = self.el(n);
+        if e.span.get() {
+            "span"
+        } else {
+            self.name(e.tag)
+        }
+    }
+
+    /// Names `n` `span`, in its own namespace, or gives it back its own name: kfxgen renames a
+    /// block drawn inline for one extraction and puts its tag back after (`62ea586`), and every
+    /// reader of the tree in between sees a `<span>`. Through a shared tree, as the walk and
+    /// the style resolver both hold it.
+    pub(crate) fn walk_as_span(&self, n: NodeId, span: bool) {
+        self.el(n).span.set(span);
+    }
+
+    /// Whether `n` is named `span` for now by [`Dom::walk_as_span`].
+    pub(crate) fn walked_as_span(&self, n: NodeId) -> bool {
+        self.el(n).span.get()
     }
 
     /// The element's namespace URI; None for an element in no namespace.
     pub fn namespace(&self, n: NodeId) -> Option<&str> {
         self.ns_name(self.el(n).ns)
+    }
+
+    /// lxml's `QName(elem)`: (namespace URI, local name), what Clark notation `{ns}tag` names.
+    pub fn qualified(&self, n: NodeId) -> (Option<&str>, &str) {
+        (self.namespace(n), self.tag(n))
     }
 
     fn set_namespace(&mut self, n: NodeId, ns: Option<&str>) {
@@ -218,6 +275,25 @@ impl Dom {
             .attrs
             .iter()
             .find(|a| a.name == id)
+            .map(|a| a.value.as_str())
+    }
+
+    /// lxml's `elem.get('{namespace_uri}local')`: the value of the attribute in that namespace
+    /// with that local name, whatever prefix the file gave it; `namespace_uri` empty for an
+    /// attribute in no namespace.
+    pub fn attr_ns(&self, n: NodeId, namespace_uri: &str, local: &str) -> Option<&str> {
+        let ns = *self.name_ids.get(namespace_uri)?;
+        self.el(n)
+            .attrs
+            .iter()
+            .find(|a| {
+                let name = self.name(a.name);
+                let name = match a.ns {
+                    NO_NS => name,
+                    _ => name.split_once(':').map_or(name, |(_, l)| l),
+                };
+                a.ns == ns && name == local
+            })
             .map(|a| a.value.as_str())
     }
 
@@ -249,33 +325,134 @@ impl Dom {
         }
     }
 
-    /// The parent element; None for the root and for a removed element.
+    /// The parent element; None for the root and for a removed node. An element marked
+    /// [`Dom::pass_over`] is passed over: its parent is given in its place.
     pub fn parent(&self, n: NodeId) -> Option<NodeId> {
-        self.el(n).parent
+        let mut p = self.el(n).parent;
+        while let Some(q) = p.filter(|&q| self.el(q).passed.get()) {
+            p = self.el(q).parent;
+        }
+        p
     }
 
-    /// The child elements, in order.
+    /// Marks `n` as unwrapped while it is still in the tree, or clears the mark. kfxgen
+    /// unwraps a deep file's wrappers one by one, reading each next one's style through the
+    /// parents left (`_flatten_deep_nesting`); the port decides them all with one resolver,
+    /// which holds the tree, then takes them out ([`Dom::unwrap`]). Through a shared tree, as
+    /// [`Dom::walk_as_span`].
+    pub(crate) fn pass_over(&self, n: NodeId, passed: bool) {
+        self.el(n).passed.set(passed);
+    }
+
+    /// kfxgen's `_unwrap(elem)` (`converter.py`, 3641f3d): `n`'s text and child nodes put in
+    /// its place, its tail after them, `n` taken out. An id it has stays as an empty `<a id>`
+    /// in its namespace, first among them, holding its text as tail, so links to it still
+    /// land. The root and a removed node are left as they are. Clears [`Dom::pass_over`].
+    pub(crate) fn unwrap(&mut self, n: NodeId) {
+        self.el(n).passed.set(false);
+        let Some(p) = self.el(n).parent else {
+            return;
+        };
+        let mut kids = std::mem::take(&mut self.el_mut(n).children);
+        let mut text = std::mem::take(&mut self.el_mut(n).text);
+        if let Some(id) = self.attr(n, "id").filter(|id| !id.is_empty()) {
+            let id = id.to_owned();
+            let attr = self.new_attr("id", None, id);
+            let mark = self.alloc("a", None, vec![attr]);
+            let ns = self.el(n).ns;
+            let m = self.el_mut(mark);
+            m.ns = ns;
+            m.tail = std::mem::take(&mut text);
+            kids.insert(0, mark);
+        }
+        let pos = self.el(n).pos as usize;
+        // `prev`: the node before `n`, or none, where its text and (with no children) its
+        // tail go.
+        let prev = pos.checked_sub(1).map(|i| self.el(p).children[i]);
+        self.add_text(p, prev, &text);
+        let tail = std::mem::take(&mut self.el_mut(n).tail);
+        let last = kids.last().copied().or(prev);
+        for &k in &kids {
+            self.el_mut(k).parent = Some(p);
+        }
+        self.el_mut(p).children.splice(pos..=pos, kids);
+        self.el_mut(n).parent = None;
+        self.renumber(p, pos);
+        self.add_text(p, last, &tail);
+    }
+
+    /// `_unwrap`'s `add_text`: `s` after `after`'s tail, or after `parent`'s text when None.
+    fn add_text(&mut self, parent: NodeId, after: Option<NodeId>, s: &str) {
+        match after {
+            Some(a) => self.el_mut(a).tail.push_str(s),
+            None => self.el_mut(parent).text.push_str(s),
+        }
+    }
+
+    /// lxml's `iterancestors()`: the parent, its parent, and so on up to the root.
+    pub fn ancestors(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::successors(self.el(n).parent, |&p| self.el(p).parent)
+    }
+
+    /// The child nodes, comments included, in order: lxml's `list(elem)`.
     pub fn children(&self, n: NodeId) -> &[NodeId] {
         &self.el(n).children
     }
 
-    /// The element's index among its parent's child elements; 0 for the root and for a
-    /// removed element.
+    /// The child elements, comments left out, in order.
+    pub(crate) fn child_elements(&self, n: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + '_ {
+        self.el(n)
+            .children
+            .iter()
+            .copied()
+            .filter(|&c| !self.el(c).comment)
+    }
+
+    /// How many child elements `n` has, comments left out.
+    pub(crate) fn element_count(&self, n: NodeId) -> usize {
+        self.el(n).children.last().map_or(0, |&c| {
+            self.el(c).epos as usize + usize::from(!self.el(c).comment)
+        })
+    }
+
+    /// `css_selectors` `is_empty`: no child element, no text, and no child (a comment) with a
+    /// tail.
+    pub(crate) fn is_empty(&self, n: NodeId) -> bool {
+        let e = self.el(n);
+        e.text.is_empty()
+            && e.children
+                .iter()
+                .all(|&c| self.el(c).comment && self.el(c).tail.is_empty())
+    }
+
+    /// The element's index among its parent's child elements, comments left out; 0 for the
+    /// root and for a removed element.
     pub fn index_in_parent(&self, n: NodeId) -> usize {
+        match self.el(n).parent {
+            Some(_) => self.el(n).epos as usize,
+            None => 0,
+        }
+    }
+
+    /// lxml's `parent.index(n)`: `n`'s index among all its parent's child nodes, comments
+    /// counted; 0 for the root and for a removed node.
+    pub(crate) fn node_index(&self, n: NodeId) -> usize {
         match self.el(n).parent {
             Some(_) => self.el(n).pos as usize,
             None => 0,
         }
     }
 
-    /// The child element of the same parent just before `n`.
+    /// The child node of the same parent just before `n`, a comment or an element: lxml's
+    /// `getprevious()`.
     pub fn prev_sibling(&self, n: NodeId) -> Option<NodeId> {
         let p = self.el(n).parent?;
         let i = (self.el(n).pos as usize).checked_sub(1)?;
         self.el(p).children.get(i).copied()
     }
 
-    /// The child element of the same parent just after `n`.
+    /// The child node of the same parent just after `n`, a comment or an element: lxml's
+    /// `getnext()`.
     pub fn next_sibling(&self, n: NodeId) -> Option<NodeId> {
         let p = self.el(n).parent?;
         self.el(p)
@@ -284,12 +461,30 @@ impl Dom {
             .copied()
     }
 
-    /// lxml's `text`: the text before the first child element.
+    /// The element of the same parent just before `n`, comments passed over.
+    pub(crate) fn prev_element(&self, n: NodeId) -> Option<NodeId> {
+        let mut at = self.prev_sibling(n)?;
+        while self.el(at).comment {
+            at = self.prev_sibling(at)?;
+        }
+        Some(at)
+    }
+
+    /// The element of the same parent just after `n`, comments passed over.
+    pub(crate) fn next_element(&self, n: NodeId) -> Option<NodeId> {
+        let mut at = self.next_sibling(n)?;
+        while self.el(at).comment {
+            at = self.next_sibling(at)?;
+        }
+        Some(at)
+    }
+
+    /// lxml's `text`: the text before the first child node; a comment's own text.
     pub fn text(&self, n: NodeId) -> &str {
         &self.el(n).text
     }
 
-    /// lxml's `tail`: the text after the element's end tag, before its next sibling.
+    /// lxml's `tail`: the text after the node, before its next sibling.
     pub fn tail(&self, n: NodeId) -> &str {
         &self.el(n).tail
     }
@@ -364,12 +559,11 @@ impl Dom {
                 }
                 kids.push(c);
             }
-            for (i, &c) in kids.iter().enumerate() {
-                let e = self.el_mut(c);
-                e.parent = Some(p);
-                e.pos = u32::try_from(i).unwrap_or(u32::MAX);
+            for &c in &kids {
+                self.el_mut(c).parent = Some(p);
             }
             self.el_mut(p).children = kids;
+            self.renumber(p, 0);
         }
         made
     }
@@ -379,11 +573,11 @@ impl Dom {
         self.remove_many(&[n]);
     }
 
-    /// Takes each of `nodes` and everything under it out of the tree. A removed element's tail
-    /// stays where it was: it joins the tail of the nearest earlier sibling not removed, or the
-    /// parent's text (`parse_utils.py` `parse_html`'s `remove_elem`, applied in document order).
-    /// The root, an element already removed and a repeat are passed over. Each parent's
-    /// children are compacted once, however many go.
+    /// Takes each of `nodes` and everything under it out of the tree. A removed node's tail
+    /// stays where it was: it joins the tail of the nearest earlier sibling (a comment or an
+    /// element) not removed, or the parent's text (`parse_utils.py` `parse_html`'s
+    /// `remove_elem`, applied in document order). The root, an element already removed and a
+    /// repeat are passed over. Each parent's children are compacted once, however many go.
     pub fn remove_many(&mut self, nodes: &[NodeId]) {
         // One: shift the siblings after it, not rebuild them all.
         if let [n] = nodes {
@@ -393,16 +587,9 @@ impl Dom {
             };
             let pos = self.el(n).pos as usize;
             let tail = std::mem::take(&mut self.el_mut(n).tail);
-            let note = self.take_tail_note(n);
             match pos.checked_sub(1).map(|i| self.el(p).children[i]) {
-                Some(prev) => {
-                    self.el_mut(prev).tail.push_str(&tail);
-                    self.el_mut(prev).notes |= note * IN_TAIL;
-                }
-                None => {
-                    self.el_mut(p).text.push_str(&tail);
-                    self.el_mut(p).notes |= note * IN_TEXT;
-                }
+                Some(prev) => self.el_mut(prev).tail.push_str(&tail),
+                None => self.el_mut(p).text.push_str(&tail),
             }
             self.el_mut(p).children.remove(pos);
             self.renumber(p, pos);
@@ -430,16 +617,9 @@ impl Dom {
             });
             prev_kept.insert(n, prev);
             let tail = std::mem::take(&mut self.el_mut(n).tail);
-            let note = self.take_tail_note(n);
             match prev {
-                Some(s) => {
-                    self.el_mut(s).tail.push_str(&tail);
-                    self.el_mut(s).notes |= note * IN_TAIL;
-                }
-                None => {
-                    self.el_mut(p).text.push_str(&tail);
-                    self.el_mut(p).notes |= note * IN_TEXT;
-                }
+                Some(s) => self.el_mut(s).tail.push_str(&tail),
+                None => self.el_mut(p).text.push_str(&tail),
             }
         }
         let mut last = None;
@@ -450,10 +630,8 @@ impl Dom {
             last = Some(p);
             let mut kids = std::mem::take(&mut self.el_mut(p).children);
             kids.retain(|c| !removed.contains(c));
-            for (i, &c) in kids.iter().enumerate() {
-                self.el_mut(c).pos = u32::try_from(i).unwrap_or(u32::MAX);
-            }
             self.el_mut(p).children = kids;
+            self.renumber(p, 0);
         }
         for n in removed {
             self.el_mut(n).parent = None;
@@ -465,7 +643,6 @@ impl Dom {
     pub(crate) fn remove_many_with_tails(&mut self, nodes: &[NodeId]) {
         for &n in nodes {
             self.el_mut(n).tail.clear();
-            self.el_mut(n).notes &= !IN_TAIL;
         }
         self.remove_many(nodes);
     }
@@ -483,30 +660,109 @@ impl Dom {
         let mut path = Vec::new();
         let mut at = n;
         while let Some(p) = self.el(at).parent {
-            path.push(self.el(at).pos);
+            path.push(self.el(at).epos);
             at = p;
         }
         path.reverse();
         path
     }
 
-    /// The root and every element under it, in document order.
+    /// The root and every element under it, in document order; comments left out.
     pub fn descendants(&self) -> impl Iterator<Item = NodeId> + '_ {
         let mut stack = vec![self.root];
         std::iter::from_fn(move || {
             let n = stack.pop()?;
-            stack.extend(self.el(n).children.iter().rev());
+            stack.extend(self.child_elements(n).rev());
             Some(n)
         })
+    }
+
+    /// lxml's `elem.iter()`: `n`, then every node under it in document order, comments and
+    /// processing instructions included.
+    pub fn subtree(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let mut stack = vec![n];
+        std::iter::from_fn(move || {
+            let m = stack.pop()?;
+            stack.extend(self.el(m).children.iter().rev());
+            Some(m)
+        })
+    }
+
+    /// lxml's `''.join(elem.itertext())`: `n`'s text, then the text and tail of each element
+    /// under it and the tail of each comment under it, in document order. A comment's own text
+    /// is left out, and `n`'s tail; a comment's `itertext` is empty.
+    pub fn itertext(&self, n: NodeId) -> String {
+        self.itertext_except(n, |_| false)
+    }
+
+    /// [`Self::itertext`] without the text inside each element under `n` that `skip` names
+    /// (its own text and everything under it); its tail is kept, as it follows the element.
+    pub fn itertext_except(&self, n: NodeId, skip: impl Fn(NodeId) -> bool) -> String {
+        let mut out = String::new();
+        if self.el(n).comment {
+            return out;
+        }
+        // (node, entering): an element's text and children on entering, its tail on leaving.
+        let mut stack = vec![(n, true)];
+        while let Some((m, entering)) = stack.pop() {
+            let e = self.el(m);
+            if !entering || e.comment {
+                out.push_str(&e.tail);
+                continue;
+            }
+            if m != n {
+                stack.push((m, false));
+                if skip(m) {
+                    continue;
+                }
+            }
+            out.push_str(&e.text);
+            stack.extend(e.children.iter().rev().map(|&c| (c, true)));
+        }
+        out
+    }
+
+    /// The bytes of text the tree holds: every node's text and tail (a comment's or processing
+    /// instruction's content among them) and every attribute's value, detached nodes too.
+    pub fn held_text_len(&self) -> usize {
+        (self.nodes.iter())
+            .map(|e| {
+                (e.attrs.iter()).map(|a| a.value.len()).fold(
+                    e.text.len().saturating_add(e.tail.len()),
+                    usize::saturating_add,
+                )
+            })
+            .fold(0, usize::saturating_add)
+    }
+
+    /// The bytes [`Dom::itertext`] of `n` would hold, counted without copying them.
+    pub fn itertext_len(&self, n: NodeId) -> usize {
+        if self.el(n).comment {
+            return 0;
+        }
+        let mut len = 0usize;
+        let mut stack = vec![(n, true)];
+        while let Some((m, entering)) = stack.pop() {
+            let e = self.el(m);
+            if !entering || e.comment {
+                len = len.saturating_add(e.tail.len());
+                continue;
+            }
+            len = len.saturating_add(e.text.len());
+            if m != n {
+                stack.push((m, false));
+            }
+            stack.extend(e.children.iter().rev().map(|&c| (c, true)));
+        }
+        len
     }
 
     /// Appends `child`, which has no parent, as the last child of `parent`.
     fn attach(&mut self, parent: NodeId, child: NodeId) {
         let pos = self.el(parent).children.len();
         self.el_mut(parent).children.push(child);
-        let c = self.el_mut(child);
-        c.parent = Some(parent);
-        c.pos = u32::try_from(pos).unwrap_or(u32::MAX);
+        self.el_mut(child).parent = Some(parent);
+        self.renumber(parent, pos);
     }
 
     /// Makes `child`, which has no parent, `parent`'s first child.
@@ -516,11 +772,21 @@ impl Dom {
         self.renumber(parent, 0);
     }
 
-    /// Sets `pos` for `parent`'s children from index `from` on.
+    /// Sets `pos` and `epos` for `parent`'s children from index `from` on.
     fn renumber(&mut self, parent: NodeId, from: usize) {
+        let mut elements = match from.checked_sub(1) {
+            Some(i) => {
+                let before = self.el(self.el(parent).children[i]);
+                before.epos + u32::from(!before.comment)
+            }
+            None => 0,
+        };
         for i in from..self.el(parent).children.len() {
             let c = self.el(parent).children[i];
-            self.el_mut(c).pos = u32::try_from(i).unwrap_or(u32::MAX);
+            let e = self.el_mut(c);
+            e.pos = u32::try_from(i).unwrap_or(u32::MAX);
+            e.epos = elements;
+            elements = elements.saturating_add(u32::from(!e.comment));
         }
     }
 
@@ -537,29 +803,11 @@ impl Dom {
     /// `remove_elem`).
     fn detach_with_tail(&mut self, n: NodeId) {
         self.el_mut(n).tail.clear();
-        self.el_mut(n).notes &= !IN_TAIL;
         self.remove(n);
     }
 
-    /// 1 if a comment with content stood in `n`'s tail, which then moves elsewhere; else 0.
-    fn take_tail_note(&mut self, n: NodeId) -> u8 {
-        let e = self.el_mut(n);
-        let note = u8::from(e.notes & IN_TAIL != 0);
-        e.notes &= !IN_TAIL;
-        note
-    }
-
-    /// Records a comment or processing instruction with content where text after `parent`'s
-    /// last child goes ([`Dom::append_text`]).
-    fn note_comment(&mut self, parent: NodeId) {
-        match self.el(parent).children.last() {
-            Some(&last) => self.el_mut(last).notes |= IN_TAIL,
-            None => self.el_mut(parent).notes |= IN_TEXT,
-        }
-    }
-
-    /// The number of elements the arena holds, removed ones included: one more than the
-    /// largest [`NodeId`] index.
+    /// The number of nodes (elements and comments) the arena holds, removed ones included: one
+    /// more than the largest [`NodeId`] index.
     pub(crate) fn node_count(&self) -> usize {
         self.nodes.len()
     }

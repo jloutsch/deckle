@@ -42,8 +42,8 @@ Each line is `"key": "text"`. Find the line by searching for words you saw in th
   fit your sentence.
 - **Names stay as they are:** Deckle, Kindle, Kindle Scribe, Kobo, PocketBook, reMarkable, Ollama,
   X-Ray, Word Wise, EPUB, PDF. So do the names of things the app still shows in English: the tabs
-  (Daily, Books, Cookbook, Puzzles, Kindle), Delivery, the Send button, and the bookmarklets
-  *Save to paper* and *Save recipe*.
+  (Daily, Books, Cookbook, Puzzles, Kindle), Delivery, the Send button, Settings and its pages
+  (Settings → Sending, Settings → AI, …), and the bookmarklets *Save to paper* and *Save recipe*.
 
 If a brace or tag goes missing, the checks on the pull request say which line.
 

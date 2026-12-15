@@ -349,19 +349,46 @@ fn ensure_ascii(s: &str) -> String {
 
 /// Serializes a document as a monolithic KFX, byte-identical to kfxlib for the same input.
 pub fn write_kfx(doc: &KfxDoc, opts: &WriteOptions) -> Result<Vec<u8>, ContainerError> {
-    let symtab = &doc.symtab;
+    let head = container_head(doc)?;
+    let mut entities = Vec::new();
+    for f in doc.fragments.iter().filter(|f| is_entity(f)) {
+        entities.push((entity_ids(f, &doc.symtab)?, write_entity(f, &doc.symtab)?));
+    }
+    assemble(&doc.symtab, head, entities, opts)
+}
+
+/// [`write_kfx`], `doc` handed over: each fragment is let go once its entity is written, and a
+/// raw one's bytes (a picture, a font) become its entity without being copied, so the
+/// fragments and the KFX are not both held whole. The same bytes.
+pub fn write_kfx_owned(doc: KfxDoc, opts: &WriteOptions) -> Result<Vec<u8>, ContainerError> {
+    let head = container_head(&doc)?;
+    let KfxDoc {
+        symtab, fragments, ..
+    } = doc;
+    let mut entities = Vec::new();
+    for f in fragments.0.into_iter().filter(is_entity) {
+        let ids = entity_ids(&f, &symtab)?;
+        entities.push((ids, write_entity_owned(f, &symtab)?));
+    }
+    assemble(&symtab, head, entities, opts)
+}
+
+/// The document's symbol table and format capabilities as the container writes them, once the
+/// container fragments are checked: one each of `$270`, `$419` and the symbol table, at most
+/// one `$593`.
+fn container_head(doc: &KfxDoc) -> Result<(Option<Value>, Option<Value>), ContainerError> {
     let mut n270 = 0;
     let mut n593 = 0;
     let mut nsym = 0;
     let mut n419 = 0;
     let mut doc_symbols: Option<Value> = None;
-    let mut format_caps: Option<&Fragment> = None;
+    let mut format_caps: Option<Value> = None;
     for f in doc.fragments.iter() {
         match f.ftype.as_str() {
             "$270" => n270 += 1,
             "$593" => {
                 n593 += 1;
-                format_caps = Some(f);
+                format_caps = Some(f.value.clone());
             }
             "$ion_symbol_table" => {
                 nsym += 1;
@@ -392,30 +419,48 @@ pub fn write_kfx(doc: &KfxDoc, opts: &WriteOptions) -> Result<Vec<u8>, Container
         )));
     }
 
-    // entities
+    Ok((doc_symbols, format_caps))
+}
+
+/// Whether `f` is written as an entity: every fragment but the container's own, `$419` aside.
+fn is_entity(f: &Fragment) -> bool {
+    let is_container_level = CONTAINER_FRAGMENT_TYPES.contains(&f.ftype.as_str());
+    !is_container_level || f.ftype.as_str() == "$419"
+}
+
+/// The symbol ids of `f`'s id and type.
+fn entity_ids(f: &Fragment, symtab: &SymbolTable) -> Result<(u32, u32), ContainerError> {
+    let id_sym = match &f.fid {
+        Some(fid) => fid.clone(),
+        None => Sym::new(SINGLETON_ID),
+    };
+    let id_idnum = symtab
+        .id_of(&id_sym)
+        .ok_or_else(|| ContainerError::UndefinedSymbol(id_sym.0.clone()))?;
+    let type_idnum = symtab
+        .id_of(&f.ftype)
+        .ok_or_else(|| ContainerError::UndefinedSymbol(f.ftype.0.clone()))?;
+    Ok((id_idnum, type_idnum))
+}
+
+/// The container: its header (`head` the symbol table and format capabilities) and the
+/// `entities`, each with its id and type, in order. Each entity is let go once copied.
+fn assemble(
+    symtab: &SymbolTable,
+    (doc_symbols, format_caps): (Option<Value>, Option<Value>),
+    entities: Vec<((u32, u32), Vec<u8>)>,
+    opts: &WriteOptions,
+) -> Result<Vec<u8>, ContainerError> {
     let mut entity_table = Vec::new();
-    let mut entity_data = Vec::new();
-    for f in doc.fragments.iter() {
-        let is_container_level = CONTAINER_FRAGMENT_TYPES.contains(&f.ftype.as_str());
-        if is_container_level && f.ftype.as_str() != "$419" {
-            continue;
-        }
-        let id_sym = match &f.fid {
-            Some(fid) => fid.clone(),
-            None => Sym::new(SINGLETON_ID),
-        };
-        let id_idnum = symtab
-            .id_of(&id_sym)
-            .ok_or_else(|| ContainerError::UndefinedSymbol(id_sym.0.clone()))?;
-        let type_idnum = symtab
-            .id_of(&f.ftype)
-            .ok_or_else(|| ContainerError::UndefinedSymbol(f.ftype.0.clone()))?;
-        let ent = write_entity(f, symtab)?;
+    let mut entity_len = 0u64;
+    let mut sha = Sha1::new();
+    for ((id_idnum, type_idnum), ent) in &entities {
         entity_table.extend_from_slice(&id_idnum.to_le_bytes());
         entity_table.extend_from_slice(&type_idnum.to_le_bytes());
-        entity_table.extend_from_slice(&(entity_data.len() as u64).to_le_bytes());
+        entity_table.extend_from_slice(&entity_len.to_le_bytes());
         entity_table.extend_from_slice(&(ent.len() as u64).to_le_bytes());
-        entity_data.extend_from_slice(&ent);
+        entity_len += ent.len() as u64;
+        sha.update(ent);
     }
 
     let mut out = Vec::new();
@@ -452,10 +497,10 @@ pub fn write_kfx(doc: &KfxDoc, opts: &WriteOptions) -> Result<Vec<u8>, Container
     cinfo.insert("$412", Value::Int(DEFAULT_CHUNK_SIZE));
 
     let fc_data = match format_caps {
-        Some(f) => encode_single(
+        Some(value) => encode_single(
             &Value::Annotated {
                 annots: vec![Sym::new("$593")],
-                value: Box::new(f.value.clone()),
+                value: Box::new(value),
             },
             symtab,
         )?,
@@ -473,7 +518,7 @@ pub fn write_kfx(doc: &KfxDoc, opts: &WriteOptions) -> Result<Vec<u8>, Container
     out[cinfo_off_pos..cinfo_off_pos + 4].copy_from_slice(&cinfo_off.to_le_bytes());
     out.extend_from_slice(&cinfo_data);
 
-    let sha = Sha1::digest(&entity_data);
+    let sha = sha.finalize();
     let sha_hex: String = sha.iter().map(|b| format!("{b:02x}")).collect();
     out.extend_from_slice(&kfxgen_info_trailer(
         &opts.package_version,
@@ -483,11 +528,30 @@ pub fn write_kfx(doc: &KfxDoc, opts: &WriteOptions) -> Result<Vec<u8>, Container
     ));
     let header_len = out.len() as u32;
     out[header_len_pos..header_len_pos + 4].copy_from_slice(&header_len.to_le_bytes());
-    out.extend_from_slice(&entity_data);
+    out.reserve_exact(usize::try_from(entity_len).unwrap_or(usize::MAX));
+    for (_, ent) in entities {
+        out.extend_from_slice(&ent);
+    }
     Ok(out)
 }
 
-fn write_entity(f: &Fragment, symtab: &SymbolTable) -> Result<Vec<u8>, ContainerError> {
+/// [`write_entity`] of `f`, handed over: a raw fragment's bytes are its entity's, the
+/// entity's header put in front of them.
+fn write_entity_owned(f: Fragment, symtab: &SymbolTable) -> Result<Vec<u8>, ContainerError> {
+    match f.value {
+        Value::Blob(mut data) if is_raw_type(f.ftype.as_str()) => {
+            let head = entity_head(symtab)?;
+            // Exact: `splice` alone would double the capacity of a picture to put a few bytes in.
+            data.reserve_exact(head.len());
+            data.splice(0..0, head);
+            Ok(data)
+        }
+        value => write_entity(&Fragment { value, ..f }, symtab),
+    }
+}
+
+/// An entity's signature, version and info, before its value.
+fn entity_head(symtab: &SymbolTable) -> Result<Vec<u8>, ContainerError> {
     let mut ent = Vec::new();
     ent.extend_from_slice(ENTITY_SIGNATURE);
     ent.extend_from_slice(&ENTITY_VERSION.to_le_bytes());
@@ -499,6 +563,11 @@ fn write_entity(f: &Fragment, symtab: &SymbolTable) -> Result<Vec<u8>, Container
     ent.extend_from_slice(&encode_single(&Value::Struct(info), symtab)?);
     let header_len = ent.len() as u32;
     ent[header_len_pos..header_len_pos + 4].copy_from_slice(&header_len.to_le_bytes());
+    Ok(ent)
+}
+
+fn write_entity(f: &Fragment, symtab: &SymbolTable) -> Result<Vec<u8>, ContainerError> {
+    let mut ent = entity_head(symtab)?;
     if is_raw_type(f.ftype.as_str()) {
         match &f.value {
             Value::Blob(b) => ent.extend_from_slice(b),

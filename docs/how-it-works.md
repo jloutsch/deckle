@@ -8,6 +8,15 @@ jhowell's kfxlib (GPL-3, part of the KFX Input calibre plugin) has the complete 
 Deckle's KFX writer is a Rust port of it, tested byte for byte against kfxlib's output, so no
 Python is involved. Page numbers come from the same port (1,850 positions per page).
 
+**EPUB → KFX without Previewer.** The built-in converter (beta), `crates/deckle-kfxgen`, is a
+Rust port of jloutsch's kfxgen, checked against kfxgen's own output on test books and nine
+Project Gutenberg books. It runs on its own thread with a 300-second limit and the size limits in
+[books.md](books.md#size-limits), and turns any book it can't do into a refusal with a reason.
+Deckle cleans the EPUB first exactly as it does for Previewer (the cover, wide pictures, a
+contents page when the book has none, and pop-up notes reach the built-in book, each checked by
+a test), then finishes the KFX the converter makes with the same steps it uses on a KPF:
+metadata, page numbers, the cover thumbnail, X-Ray and Word Wise.
+
 **Covers vs. features.** X-Ray and Word Wise only load for books marked **EBOK** with an ASIN.
 An EBOK whose ASIN the store doesn't know shows a grey cover, and Amazon overwrites any cover
 thumbnail with a "no image" file once the Kindle goes online. **PDOC** books always show their

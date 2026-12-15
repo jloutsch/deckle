@@ -98,9 +98,9 @@ impl PyValue {
         Ok(match v {
             J::Null => PyValue::None,
             J::Bool(b) => PyValue::Bool(*b),
-            J::Number(n) => match (n.as_i64(), n.is_f64()) {
+            J::Number(n) => match (n.as_i64(), n.as_f64()) {
                 (Some(i), _) => PyValue::Int(i),
-                (None, true) => PyValue::Float(n.as_f64().unwrap()),
+                (None, Some(f)) if n.is_f64() => PyValue::Float(f),
                 _ => return Err(shape("an int that fits in 64 bits")),
             },
             J::String(s) => PyValue::Str(s.clone()),

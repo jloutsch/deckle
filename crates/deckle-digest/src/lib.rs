@@ -216,6 +216,21 @@ impl Gathered {
             .retain(|s| !sources::nudges::is_nudge(&s.key));
         g
     }
+
+    /// The paper as the built-in Kindle converter takes it: the weather strip a line a day
+    /// ([`sources::weather::strip_lines`]). Kindle Previewer, the other readers, the exports and
+    /// email get the paper as gathered.
+    pub fn for_built_in_converter(&self) -> Gathered {
+        let mut g = self.clone();
+        for s in &mut g.edition.sections {
+            if let (Some(data), Some(first)) = (&s.weather, s.articles.first_mut())
+                && let Some(body) = sources::weather::with_strip_lines(&first.body, data)
+            {
+                first.body = body;
+            }
+        }
+        g
+    }
 }
 
 impl Edition {

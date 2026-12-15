@@ -20,7 +20,7 @@ use crate::previewer;
 use crate::wordwise::{WordWiseOptions, WordWiseOutput, WordWiseSummary};
 use crate::xray::{LlmConfig, XRayOptions, XRaySummary};
 pub use deckle_cover::Template as CoverTemplate;
-use deckle_kfx::convert::{CdeType, ConvertOptions, ConvertOutput, kpf_to_kfx};
+use deckle_kfx::convert::{CdeType, ConvertOptions, ConvertOutput, kfx_to_kfx, kpf_to_kfx};
 use deckle_kfx::metadata::{fix_language, generate_asin};
 
 /// Which cover a book goes out with (the Books tab's cover picker, Books and Kindle §8).
@@ -82,6 +82,8 @@ pub struct RunOptions {
     /// Where each copy `replaces` removes is kept first, file and `.sdr` (an upgrade, Books and
     /// Kindle design §6). A copy that can't be kept stays on the Kindle.
     pub originals: Option<PathBuf>,
+    /// What makes a Kindle book of an EPUB: see [`route`].
+    pub kindle_converter: KindleConverter,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +93,52 @@ pub enum XRayMode {
     Off,
     /// Build one whenever the book ships as EBOK.
     Auto,
+}
+
+/// The Kindle converter setting (native KFX design, "Integration (phase 4)"). A fixed-layout
+/// book always goes to Kindle Previewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KindleConverter {
+    /// Kindle Previewer when it is found, else the built-in converter.
+    Previewer,
+    /// The built-in converter, never Previewer, for a reflowable book.
+    Native,
+    /// The built-in converter, and Previewer, when found, for a book it can't convert. The
+    /// default when nothing is set.
+    #[default]
+    Auto,
+}
+
+/// The warning on a book the built-in converter made because Kindle Previewer isn't installed,
+/// under the `previewer` setting (once per book; not under `native` or `auto`).
+pub const MADE_BY_BUILT_IN: &str =
+    "convert: made by the built-in converter (beta); Kindle Previewer is not installed";
+
+/// What converts one book, as [`route`] picks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    Native,
+    Previewer,
+}
+
+/// What converts a book under the setting `c`: Previewer for a fixed-layout book, and today's
+/// "not installed" error when it isn't found; for a reflowable book, Previewer only when the
+/// setting asks for it and it is found, else the built-in converter.
+pub fn route(
+    c: KindleConverter,
+    fixed_layout: bool,
+    previewer_found: bool,
+) -> Result<Route, String> {
+    match (fixed_layout, previewer_found) {
+        (true, true) => Ok(Route::Previewer),
+        (true, false) => Err(previewer::ConvertError::PreviewerMissing {
+            download_url: previewer::PREVIEWER_DOWNLOAD_URL,
+        }
+        .to_string()),
+        (false, true) if c == KindleConverter::Previewer => Ok(Route::Previewer),
+        (false, _) => Ok(Route::Native),
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -201,14 +249,26 @@ impl Wishes {
     }
 }
 
-/// A book converted up to the KPF: everything before the device matters (inspect, normalize,
-/// Previewer). [`finish`] does the rest for a given Kindle.
+/// What a [`Prepared`] book file is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BookKind {
+    /// Previewer's KPF (or the MOBI it makes of a fixed-layout book, or a fixed-layout AZW3 as
+    /// it came).
+    Kpf,
+    /// The built-in converter's KFX, not yet finished for a Kindle.
+    Kfx,
+}
+
+/// A book converted up to the KPF or the built-in converter's KFX: everything before the
+/// device matters (inspect, normalize, convert). [`finish`] does the rest for a given Kindle.
 #[derive(Debug)]
 pub struct Prepared {
     /// The report so far: input, book info, normalize, KPF, work dir, warnings, timings.
     pub report: RunReport,
-    /// Previewer's KPF: in the work dir, or `book.kpf` in a queued entry.
-    pub kpf: PathBuf,
+    /// The converted book: in the work dir, or `book.kpf` (Previewer's) or `book.kfx` (the
+    /// built-in converter's) in a queued entry.
+    pub book: PathBuf,
+    pub kind: BookKind,
     pub wishes: Wishes,
     /// The device file name; `None` uses `<Author sort> - <Title>.kfx`.
     pub name: Option<String>,
@@ -217,7 +277,8 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// A book prepared earlier (a queued entry): its KPF, info and wishes.
+    /// A book prepared earlier (a queued entry): its KPF, info and wishes. A built-in
+    /// converter's book sets `kind` to [`BookKind::Kfx`] after.
     pub fn from_parts(
         input: PathBuf,
         info: BookInfo,
@@ -232,7 +293,8 @@ impl Prepared {
                 info,
                 ..Default::default()
             },
-            kpf,
+            book: kpf,
+            kind: BookKind::Kpf,
             wishes,
             name,
             _work: None,
@@ -279,7 +341,8 @@ pub fn run_with_progress(
 }
 
 /// The device-independent stages: (import) → inspect → (fill) → normalize → convert (Previewer
-/// → KPF). `Err` carries the report with the failing stage in `error`.
+/// → KPF, or the built-in converter → KFX, as [`route`] picks). `Err` carries the report with
+/// the failing stage in `error`.
 pub fn prepare(
     epub: &Path,
     opts: &RunOptions,
@@ -301,13 +364,6 @@ pub fn prepare_with(
     let mut report = RunReport {
         input: epub.to_path_buf(),
         ..Default::default()
-    };
-    let previewer = match previewer::locate(opts.previewer.as_deref()) {
-        Ok(p) => p,
-        Err(e) => {
-            report.error = Some(format!("previewer: {e}"));
-            return Err(Box::new(report));
-        }
     };
     let work = match tempfile::Builder::new().prefix("deckle-").tempdir() {
         Ok(d) => d,
@@ -346,6 +402,27 @@ pub fn prepare_with(
         inspect(&source),
         Err(Box::new(report))
     );
+    // Previewer is looked for once the book is known to be fixed layout or not (before the
+    // network lookup and normalize). Only "not installed" counts as not found: a Previewer that
+    // is there but won't start is an error whenever the book would have gone to it.
+    let located = previewer::locate(opts.previewer.as_deref());
+    let missing = matches!(
+        located,
+        Err(previewer::ConvertError::PreviewerMissing { .. })
+    );
+    let route = match route(opts.kindle_converter, info.fixed_layout, !missing) {
+        Ok(r) => r,
+        Err(e) => {
+            report.error = Some(format!("previewer: {e}"));
+            return Err(Box::new(report));
+        }
+    };
+    if route == Route::Previewer
+        && let Err(e) = &located
+    {
+        report.error = Some(format!("previewer: {e}"));
+        return Err(Box::new(report));
+    }
     // Fill-empty only: the book's own metadata always wins; a failed lookup is a warning.
     let fill = if opts.metadata_fill {
         on_stage("fill");
@@ -401,31 +478,221 @@ pub fn prepare_with(
         add_recaps(&normalized, opts, &mut report, on_stage);
     }
 
-    let kpf = stage!(
+    let (book, kind) = stage!(
         report,
         on_stage,
         "convert",
-        previewer::convert_as(
-            &previewer,
+        convert(
             &normalized,
-            &work_path.join("previewer"),
-            info.fixed_layout
+            &work_path,
+            route,
+            &located,
+            opts.kindle_converter,
+            info.fixed_layout,
+            &mut report.warnings
         ),
         Err(Box::new(report))
     );
-    report.kpf = Some(kpf.kpf.clone());
-    for issue in kpf.log_issues.iter().filter(|i| i.should_surface()) {
-        report
-            .warnings
-            .push(format!("previewer: {}", issue.message));
+    // The built-in converter stood in for a missing Previewer under `previewer`: the book's
+    // row says so.
+    if missing && kind == BookKind::Kfx && opts.kindle_converter == KindleConverter::Previewer {
+        report.warnings.push(MADE_BY_BUILT_IN.to_owned());
     }
+    report.kpf = Some(book.clone());
     Ok(Prepared {
         report,
-        kpf: kpf.kpf,
+        book,
+        kind,
         wishes: Wishes::of(opts),
         name: None,
         _work: work,
     })
+}
+
+/// The convert stage: the built-in converter's `converted.kfx` in `work` (not `book.kfx`, the
+/// name [`finish`] keeps the finished book under), or Previewer's KPF in `work/previewer`, as
+/// `route` says. Under `auto`, a book the built-in converter refuses goes to the Previewer
+/// `located`, when there is one. With no Previewer and a setting other than `native`, a book it
+/// refuses for something [`deckle_kfxgen::AS_TEXT`] names (math, say) is converted again with
+/// that written as its text. Each converter's warnings land in `warnings`, its name first.
+fn convert(
+    normalized: &Path,
+    work: &Path,
+    route: Route,
+    located: &Result<previewer::Previewer, previewer::ConvertError>,
+    converter: KindleConverter,
+    fixed_layout: bool,
+    warnings: &mut Vec<String>,
+) -> Result<(PathBuf, BookKind), String> {
+    let auto = converter == KindleConverter::Auto;
+    if route == Route::Native {
+        let kfx = work.join("converted.kfx");
+        let failure = match built_in(
+            normalized,
+            &kfx,
+            &deckle_kfxgen::convert::ConvertOptions::default(),
+        ) {
+            Ok(said) => {
+                warnings.extend(converter_notes(&said));
+                return Ok((kfx, BookKind::Kfx));
+            }
+            Err(f) => f,
+        };
+        // The second run is a whole conversion of the same book, so its notes replace the first's.
+        if matches!(
+            located,
+            Err(previewer::ConvertError::PreviewerMissing { .. })
+        ) && converter != KindleConverter::Native
+            && can_be_text(&failure.refusal)
+        {
+            let as_text = deckle_kfxgen::convert::ConvertOptions {
+                unsupported_as_text: true,
+                ..Default::default()
+            };
+            return match built_in(normalized, &kfx, &as_text) {
+                Ok(said) => {
+                    warnings.extend(converter_notes(&said));
+                    Ok((kfx, BookKind::Kfx))
+                }
+                Err(again) => {
+                    warnings.extend(converter_notes(&again.warnings));
+                    Err(again.refusal.to_string())
+                }
+            };
+        }
+        warnings.extend(converter_notes(&failure.warnings));
+        match located {
+            Ok(_) if auto => warnings.push(trying_previewer(&failure.refusal)),
+            Err(e) if auto && !matches!(e, previewer::ConvertError::PreviewerMissing { .. }) => {
+                warnings.push(format!(
+                    "convert: couldn't fall back to Kindle Previewer: {e}"
+                ));
+                return Err(failure.refusal.to_string());
+            }
+            _ => return Err(failure.refusal.to_string()),
+        }
+    }
+    // `prepare_with` stops before this stage when `route` is `Previewer` and it wasn't located.
+    let previewer = located.as_ref().map_err(ToString::to_string)?;
+    let kpf = previewer::convert_as(previewer, normalized, &work.join("previewer"), fixed_layout)
+        .map_err(|e| e.to_string())?;
+    warnings.extend(
+        kpf.log_issues
+            .iter()
+            .filter(|i| i.should_surface())
+            .map(|i| format!("previewer: {}", i.message)),
+    );
+    Ok((kpf.kpf, BookKind::Kpf))
+}
+
+/// The built-in converter's KFX of `normalized`, written to `out`: its warnings, or why it made
+/// none. One runs at a time in this process ([`one_at_a_time`]), and its bytes are written and
+/// dropped before the next starts: a conversion can use about 1 GiB of working memory.
+fn built_in(
+    normalized: &Path,
+    out: &Path,
+    opts: &deckle_kfxgen::convert::ConvertOptions,
+) -> Result<Vec<String>, deckle_kfxgen::Failure> {
+    one_at_a_time(|| {
+        let deckle_kfxgen::Native { bytes, warnings } =
+            deckle_kfxgen::epub_to_kfx(normalized, opts)?;
+        match std::fs::write(out, bytes) {
+            Ok(()) => Ok(warnings),
+            Err(e) => Err(deckle_kfxgen::Failure {
+                refusal: deckle_kfxgen::Refusal::Invalid(format!("couldn't write the KFX: {e}")),
+                warnings,
+            }),
+        }
+    })
+}
+
+/// Runs `f` while no other built-in conversion runs in this process: the app, `watch` and a
+/// server can each start several books at once, and each conversion can use about 1 GiB.
+/// Process-wide on purpose: two processes may each run one.
+fn one_at_a_time<T>(f: impl FnOnce() -> T) -> T {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(test)]
+    TURNS_TAKEN.with(|n| n.set(n.get() + 1));
+    f()
+}
+
+// How many times this thread took `one_at_a_time`'s turn (tests).
+#[cfg(test)]
+thread_local! {
+    static TURNS_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The most of the built-in converter's warnings a run keeps; the rest are counted.
+const CONVERTER_NOTES: usize = 20;
+
+/// The built-in converter's warnings `said`, as run warnings: the first [`CONVERTER_NOTES`],
+/// then one line counting the rest, with what the converter's own last line counted.
+fn converter_notes(said: &[String]) -> Vec<String> {
+    // The converter keeps `MAX_WARNINGS` lines at most, the last one "  and N more warnings".
+    let (said, uncounted) = match said.split_last() {
+        Some((last, kept)) if said.len() == deckle_limits::MAX_WARNINGS => {
+            match last
+                .trim_start()
+                .strip_prefix("and ")
+                .and_then(|rest| rest.split(' ').next())
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                Some(n) => (kept, n),
+                None => (said, 0),
+            }
+        }
+        _ => (said, 0),
+    };
+    let mut notes: Vec<String> = said
+        .iter()
+        .take(CONVERTER_NOTES)
+        .map(|w| said_by_converter(w))
+        .collect();
+    let more = said.len().saturating_sub(CONVERTER_NOTES) + uncounted;
+    if more > 0 {
+        let s = if more == 1 { "" } else { "s" };
+        notes.push(format!(
+            "convert: and {more} more note{s} from the built-in converter"
+        ));
+    }
+    notes
+}
+
+/// A warning the built-in converter gave, as a run warning.
+fn said_by_converter(w: &str) -> String {
+    format!("convert: {}", w.trim_start())
+}
+
+/// Whether `refusal` is for content the built-in converter can write as its text when asked
+/// ([`deckle_kfxgen::AS_TEXT`]).
+fn can_be_text(refusal: &deckle_kfxgen::Refusal) -> bool {
+    matches!(refusal, deckle_kfxgen::Refusal::Unsupported { feature, .. }
+        if deckle_kfxgen::AS_TEXT.contains(&feature.as_str()))
+}
+
+/// The warning, at the point of falling back, that Previewer is tried for a book the built-in
+/// converter refused, and why.
+fn trying_previewer(refusal: &deckle_kfxgen::Refusal) -> String {
+    let reason = match refusal {
+        deckle_kfxgen::Refusal::Unsupported { feature, .. } => format!("can't do {feature} yet"),
+        other => format!("couldn't convert this book ({other})"),
+    };
+    format!("convert: the built-in converter {reason}; trying Kindle Previewer")
+}
+
+/// A run's `error` is the built-in converter refusing content it can't do yet (math, say), which
+/// Kindle Previewer converts. Not its other refusals: an empty book, a limit, a timeout, or a book
+/// it couldn't read or write. The words come from the refusal itself, as [`convert`] reports it.
+pub fn previewer_could_convert(error: &str) -> bool {
+    let unsupported = deckle_kfxgen::Refusal::Unsupported {
+        feature: String::new(),
+        file: String::new(),
+    }
+    .to_string();
+    error.starts_with("convert: ") && error.ends_with(&unsupported)
 }
 
 /// Chapter recaps and the book summary written into the normalized EPUB when asked for (AI
@@ -538,7 +805,8 @@ fn prepare_kindle_fixed_layout(
     report.kpf = Some(path.to_path_buf());
     Some(Ok(Prepared {
         report,
-        kpf: path.to_path_buf(),
+        book: path.to_path_buf(),
+        kind: BookKind::Kpf,
         wishes: Wishes::of(opts),
         name: None,
         _work: None,
@@ -733,7 +1001,7 @@ pub fn finish_with(
 ) -> RunReport {
     let mut report = prepared.report.clone();
     let info = prepared.report.info.clone();
-    let kpf = &prepared.kpf;
+    let book = &prepared.book;
     let work_keep = report.work_dir.is_some();
     let work_path = report.work_dir.clone().unwrap_or_default();
 
@@ -803,7 +1071,8 @@ pub fn finish_with(
     };
     let cde_type = decision.cde;
     report.decision = Some(decision.clone());
-    if is_mobi(kpf) {
+    // Only Previewer makes a MOBI: a built-in book that reads as one is damaged, and fails below.
+    if prepared.kind == BookKind::Kpf && is_mobi(book) {
         return finish_fixed_layout(prepared, conn, opts, on_stage, report, &decision, &asin);
     }
     // WordDumb does the same: the Kindle hides Word Wise hints unless the language is `en`.
@@ -833,7 +1102,10 @@ pub fn finish_with(
         report,
         on_stage,
         "repackage",
-        kpf_to_kfx(kpf, &convert_opts),
+        match prepared.kind {
+            BookKind::Kpf => kpf_to_kfx(book, &convert_opts).map_err(|e| e.to_string()),
+            BookKind::Kfx => finish_built_in(book, &convert_opts),
+        },
         report
     );
     report.pages = out.pages;
@@ -969,6 +1241,13 @@ pub fn finish_with(
     report
 }
 
+/// Finishes the built-in converter's KFX at `path`. Its bytes live only for the call (which
+/// needs about twice as much again while it works): the finished book is what stays.
+fn finish_built_in(path: &Path, opts: &ConvertOptions) -> Result<ConvertOutput, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    kfx_to_kfx(&bytes, opts).map_err(|e| e.to_string())
+}
+
 /// Previewer's output is a MOBI, what it makes for a fixed-layout book (fixed-layout spec §4).
 /// Read from the file, not its name: a queued entry keeps it as `book.kpf`.
 fn is_mobi(path: &Path) -> bool {
@@ -1005,13 +1284,14 @@ fn finish_fixed_layout(
     decision: &Decision,
     asin: &str,
 ) -> RunReport {
+    debug_assert_eq!(prepared.kind, BookKind::Kpf, "only Previewer makes a MOBI");
     let info = &prepared.report.info;
     let cde_type = decision.cde;
     let azw3 = stage!(
         report,
         on_stage,
         "repackage",
-        std::fs::read(&prepared.kpf)
+        std::fs::read(&prepared.book)
             .map_err(|e| e.to_string())
             .and_then(|joint| {
                 deckle_mobi::azw3::kf8_only(
@@ -1128,6 +1408,7 @@ pub fn fallback_kfx(prepared: &Prepared) -> Result<Vec<u8>, String> {
     let dir = tempfile::tempdir().map_err(|e| format!("workdir: {e}"))?;
     let target = Target::Folder(dir.path().to_path_buf());
     let opts = RunOptions {
+        kindle_converter: Default::default(),
         recaps: None,
         preset: None,
         cover: Default::default(),
@@ -1251,6 +1532,211 @@ mod tests {
     use deckle_transport::usb::MtpInfo;
 
     use super::*;
+
+    #[test]
+    fn built_in_conversions_run_one_at_a_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static INSIDE: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    one_at_a_time(|| {
+                        let now = INSIDE.fetch_add(1, Ordering::SeqCst) + 1;
+                        MOST.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        INSIDE.fetch_sub(1, Ordering::SeqCst);
+                    })
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(MOST.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_built_in_converter_waits_its_turn() {
+        let epub =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kfxgen/sources/links.epub");
+        let dir = tempfile::tempdir().unwrap();
+        let before = TURNS_TAKEN.with(std::cell::Cell::get);
+        let opts = deckle_kfxgen::convert::ConvertOptions::default();
+        built_in(&epub, &dir.path().join("converted.kfx"), &opts).unwrap();
+        assert_eq!(TURNS_TAKEN.with(std::cell::Cell::get), before + 1);
+    }
+
+    /// A book refused for SVG, or for a `data:` picture in an SVG, is not written as text, so a
+    /// second conversion would only refuse it again: it takes one turn, and the first refusal is
+    /// what comes back.
+    #[test]
+    fn a_book_refused_for_svg_is_not_converted_twice() {
+        let shapes = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>"#;
+        let data = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image href="data:image/png;base64,AAAA"/></svg>"#;
+        for (svg, refusal) in [
+            (shapes, "SVG pictures cannot be converted"),
+            (
+                data,
+                "pictures embedded as data: URIs in SVG or CSS cannot be converted",
+            ),
+        ] {
+            refused_once(svg, refusal);
+        }
+    }
+
+    /// Converts a one-chapter book holding `svg` under `auto` and `previewer` with no Previewer:
+    /// refused with `refusal`, in one turn.
+    fn refused_once(svg: &str, refusal: &str) {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let epub = dir.path().join("shapes.epub");
+        let page = format!(
+            r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>One</h1><p>Shapes.</p>{svg}</body></html>"#
+        );
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, text) in [
+            ("mimetype", "application/epub+zip"),
+            (
+                "META-INF/container.xml",
+                r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/content.opf",
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:svg-test</dc:identifier><dc:title>Shapes</dc:title><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/><item id="c0" href="c0.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c0"/></spine></package>"#,
+            ),
+            (
+                "OEBPS/nav.xhtml",
+                r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol><li><a href="c0.xhtml">One</a></li></ol></nav></body></html>"#,
+            ),
+            ("OEBPS/c0.xhtml", page.as_str()),
+        ] {
+            z.start_file(name, stored).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        std::fs::write(&epub, z.finish().unwrap().into_inner()).unwrap();
+        let missing = Err(previewer::ConvertError::PreviewerMissing {
+            download_url: previewer::PREVIEWER_DOWNLOAD_URL,
+        });
+        for setting in [KindleConverter::Auto, KindleConverter::Previewer] {
+            let before = TURNS_TAKEN.with(std::cell::Cell::get);
+            let mut warnings = Vec::new();
+            let refused = convert(
+                &epub,
+                dir.path(),
+                Route::Native,
+                &missing,
+                setting,
+                false,
+                &mut warnings,
+            )
+            .unwrap_err();
+            assert!(refused.ends_with(refusal), "{refused}");
+            assert_eq!(
+                TURNS_TAKEN.with(std::cell::Cell::get),
+                before + 1,
+                "{setting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_converters_notes_are_cut_at_twenty_with_an_exact_count() {
+        let said = |n: usize| (0..n).map(|i| format!("  note {i}")).collect::<Vec<_>>();
+        let twenty = converter_notes(&said(20));
+        assert_eq!(twenty.len(), 20);
+        assert_eq!(twenty[0], "convert: note 0");
+        assert_eq!(twenty[19], "convert: note 19");
+        let more = |n: usize| format!("convert: and {n} more notes from the built-in converter");
+        let one_more = converter_notes(&said(21));
+        assert_eq!(one_more.len(), 21);
+        assert_eq!(one_more[19], "convert: note 19");
+        assert_eq!(
+            one_more[20],
+            "convert: and 1 more note from the built-in converter"
+        );
+        let full = converter_notes(&said(1_000));
+        assert_eq!(full.len(), 21);
+        assert_eq!(full[20], more(980));
+        // The converter's own last line counts what it didn't keep.
+        let mut counted = said(deckle_limits::MAX_WARNINGS - 1);
+        counted.push("  and 5 more warnings".into());
+        assert_eq!(converter_notes(&counted)[20], more(999 - 20 + 5));
+        assert!(converter_notes(&[]).is_empty());
+    }
+
+    #[test]
+    fn each_refusal_names_its_reason_when_previewer_is_tried() {
+        use deckle_kfxgen::Refusal;
+        let cases = [
+            (
+                Refusal::Unsupported {
+                    feature: "math".into(),
+                    file: "c0.xhtml".into(),
+                },
+                "can't do math yet",
+            ),
+            (
+                Refusal::TooLarge {
+                    what: "c0.xhtml: too deep".into(),
+                },
+                "couldn't convert this book (c0.xhtml: too deep)",
+            ),
+            (
+                Refusal::TimedOut,
+                "couldn't convert this book (this book took longer than 300 seconds to convert)",
+            ),
+            (
+                Refusal::NoContent,
+                "couldn't convert this book (the book shows nothing)",
+            ),
+            (
+                Refusal::Invalid("it broke".into()),
+                "couldn't convert this book (it broke)",
+            ),
+        ];
+        for (refusal, reason) in cases {
+            assert_eq!(
+                trying_previewer(&refusal),
+                format!("convert: the built-in converter {reason}; trying Kindle Previewer")
+            );
+        }
+    }
+
+    #[test]
+    fn previewer_could_convert_only_content_the_built_in_converter_cant_do_yet() {
+        use deckle_kfxgen::Refusal;
+        let error = |r: Refusal| format!("convert: {r}");
+        for unsupported in [
+            Refusal::Unsupported {
+                feature: "math".into(),
+                file: "OEBPS/c0.xhtml".into(),
+            },
+            Refusal::Unsupported {
+                feature: "a vertical writing mode".into(),
+                file: String::new(),
+            },
+        ] {
+            assert!(previewer_could_convert(&error(unsupported)));
+        }
+        for other in [
+            Refusal::NoContent,
+            Refusal::TooLarge {
+                what: "OEBPS/c0.xhtml: more than 200,000 elements".into(),
+            },
+            Refusal::TimedOut,
+            Refusal::Invalid("couldn't write the KFX".into()),
+            Refusal::Invalid("this book could not be converted by the built-in converter".into()),
+        ] {
+            assert!(!previewer_could_convert(&error(other)));
+        }
+        // Another stage's error, even in the same words.
+        assert!(!previewer_could_convert(
+            "previewer: math cannot be converted"
+        ));
+    }
 
     /// Answers GetDeviceInfo with a Scribe on firmware 5.18.1.0.1 and everything else with OK.
     struct Scribe(Vec<Vec<u8>>);

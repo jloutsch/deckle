@@ -25,10 +25,10 @@ fn read_book_matches_every_dump() {
         check_book(&book, &Dump::fixture(name), &mut tally);
     }
     tally.assert_clean(&allowed());
-    assert_eq!(tally.books.len(), 13);
+    assert_eq!(tally.books.len(), 26);
     assert_eq!(
         (tally.files, tally.rules, tally.font_faces),
-        (49, 306, 3),
+        (100, 573, 3),
         "files, book rules, @font-face rules"
     );
     assert!(tally.marks >= 3, "{} marks", tally.marks);
@@ -134,7 +134,7 @@ fn a_file_that_is_not_an_epub_is_an_error() {
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
 
 /// The stored zip of an EPUB with `opf` at `content.opf` and `files`.
-fn zip_of(opf: &[u8], files: &[(&str, &[u8])]) -> Vec<u8> {
+pub(crate) fn zip_of(opf: &[u8], files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut entries: Vec<(&str, &[u8], u64)> = vec![
         ("mimetype", b"application/epub+zip", 20),
         ("META-INF/container.xml", CONTAINER, CONTAINER.len() as u64),
@@ -764,4 +764,150 @@ fn content_files_count_against_the_book_size_limit() {
     let file = epub_of(opf_with_xml(&refs).as_bytes(), &entries);
     let what = too_large(&file);
     assert!(what.starts_with("this book's files "), "{what}");
+}
+
+/// A sheet one file reads within the CSS limits is refused in a later file whose own
+/// `<style>` leaves it too little room, with the message reading it again gave (commit
+/// dc5fffbf): past `MAX_STYLE_RULES`, and past `MAX_STYLE_DECLS`.
+#[test]
+fn a_sheet_over_one_files_budget_is_still_refused_in_that_file() {
+    use deckle_kfxgen::css;
+    use deckle_limits::{MAX_STYLE_DECLS, MAX_STYLE_RULES};
+    // 30,000 rules and 25,000 more; one rule of 100,000 declarations and one of 60,000.
+    let rules =
+        |name: &str, n: usize| -> String { (0..n).map(|_| format!("{name}{{a:1}}")).collect() };
+    let decls = |n: usize| -> String {
+        let body: String = (0..n).map(|i| format!("a{i}:1;")).collect();
+        format!("x-none{{{body}}}")
+    };
+    let cases = [
+        (rules("x-a", 30_000), rules("x-b", 25_000), MAX_STYLE_RULES),
+        (decls(100_000), decls(60_000), MAX_STYLE_DECLS),
+    ];
+    for (sheet, style, limit) in cases {
+        let opf = opf_of_files(1, r#"<item id="a" href="a.css" media-type="text/css"/>"#);
+        let link = r#"<link rel="stylesheet" href="a.css"/>"#;
+        let first = page_with(link);
+        let later = page_with(&format!("<style>{style}</style>{link}"));
+        let file = epub_of(
+            opf.as_bytes(),
+            &[
+                ("c.xhtml", first.as_bytes()),
+                ("f0.xhtml", later.as_bytes()),
+                ("a.css", sheet.as_bytes()),
+            ],
+        );
+        let want = format!("f0.xhtml: {}", css::Error::TooLarge(limit));
+        assert_eq!(too_large(&file), want);
+    }
+}
+
+/// The time of reading a book of 2,000 files each linking one 9 MB stylesheet that is a single
+/// comment (phase 2 outcome, open item 3: 22.5 s when each link read the sheet again). Only the
+/// time is asserted; its peak memory is checked by hand (`/usr/bin/time -l`). Release build: `cargo test --release -p deckle-kfxgen --test it --
+/// --ignored --test-threads=1 --exact book::two_thousand_files_linking_a_9_mb_sheet_cost
+/// --nocapture`.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn two_thousand_files_linking_a_9_mb_sheet_cost() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+    const FILES: usize = 2_000;
+    let sheet = format!("/*{}*/", "x".repeat(9_000_000));
+    // `c.xhtml` and 1,999 more.
+    let opf = opf_of_files(
+        FILES - 1,
+        r#"<item id="a" href="a.css" media-type="text/css"/>"#,
+    );
+    let page = page_with(r#"<link rel="stylesheet" href="a.css"/>"#);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let mut zip = ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let container = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    let names: Vec<String> = (0..FILES - 1).map(|i| format!("f{i}.xhtml")).collect();
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        ("META-INF/container.xml", container.as_bytes()),
+        ("content.opf", opf.as_bytes()),
+        ("c.xhtml", page.as_bytes()),
+        ("a.css", sheet.as_bytes()),
+    ];
+    entries.extend(names.iter().map(|n| (n.as_str(), page.as_bytes())));
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(b"application/epub+zip").unwrap();
+    for (name, data) in entries {
+        zip.start_file(name, deflated).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+    let start = std::time::Instant::now();
+    let book = read_book(&path).unwrap();
+    let took = start.elapsed();
+    assert_eq!(book.files.len(), FILES);
+    eprintln!(
+        "{} files linking a 9 MB sheet ({} byte EPUB): {took:?}",
+        book.files.len(),
+        std::fs::metadata(&path).unwrap().len()
+    );
+    assert!(took < std::time::Duration::from_secs(3), "{took:?}");
+}
+
+/// A book of `files` spine files, `c.xhtml` then `f0.xhtml` …, each linking a sheet of its own of
+/// `rules` rules that match nothing, `.c{i}-{j} {a: 1}`.
+fn book_of_distinct_sheets(path: &std::path::Path, files: usize, rules: usize) {
+    let names: Vec<(String, String)> = (0..files)
+        .map(|i| {
+            let page = if i == 0 {
+                "c".to_owned()
+            } else {
+                format!("f{}", i - 1)
+            };
+            (format!("{page}.xhtml"), format!("s{i}.css"))
+        })
+        .collect();
+    let sheets: String = (0..files)
+        .map(|i| format!(r#"<item id="s{i}" href="s{i}.css" media-type="text/css"/>"#))
+        .collect();
+    let opf = opf_of_files(files - 1, &sheets);
+    let pages: Vec<String> = (names.iter())
+        .map(|(_, sheet)| page_with(&format!(r#"<link rel="stylesheet" href="{sheet}"/>"#)))
+        .collect();
+    let css: Vec<String> = (0..files)
+        .map(|i| (0..rules).map(|j| format!(".c{i}-{j}{{a:1}}\n")).collect())
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = Vec::new();
+    for (i, (page, sheet)) in names.iter().enumerate() {
+        entries.push((page.as_str(), pages[i].as_bytes()));
+        entries.push((sheet.as_str(), css[i].as_bytes()));
+    }
+    std::fs::write(path, zip_of(opf.as_bytes(), &entries)).unwrap();
+}
+
+/// The worst book for the linked sheets `read_book` keeps: 30 files each linking a sheet of its
+/// own of 49,000 rules, just under `MAX_STYLE_RULES` in each file and `MAX_BOOK_CASCADE_DECLS`
+/// for the book (2,954,010 units; 31 files are refused). No sheet is read twice, and each
+/// parsed takes about 18 MB from 0.7 MB of text, so only the first three are kept.
+/// Maximum resident set size (`/usr/bin/time -l`, release build, 3 runs each): 685-690 MB at
+/// commit dc5fffbf, 740-742 MB with the sheets kept, 1,220 MB when the cap counted the sheets'
+/// text (64 MiB of it held all 30). Release build: `cargo test --release -p deckle-kfxgen --test
+/// it -- --ignored --test-threads=1 --exact
+/// book::many_files_each_linking_a_large_sheet_of_its_own_cost --nocapture`.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn many_files_each_linking_a_large_sheet_of_its_own_cost() {
+    const FILES: usize = 30;
+    const RULES: usize = 49_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    book_of_distinct_sheets(&path, FILES, RULES);
+    let start = std::time::Instant::now();
+    let book = read_book(&path).unwrap();
+    eprintln!(
+        "{FILES} files of {RULES} rules: {:?}, {} units",
+        start.elapsed(),
+        book.style_units
+    );
+    assert!(book.style_units > MAX_BOOK_CASCADE_DECLS / 100 * 98);
 }

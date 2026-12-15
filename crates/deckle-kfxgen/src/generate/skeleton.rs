@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use deckle_kfx::container::{KfxDoc, WriteOptions, read_kfx, write_kfx};
+use deckle_kfx::container::{KfxDoc, WriteOptions, read_kfx, write_kfx_owned};
 use deckle_kfx::fragment::{Fragment, FragmentList};
 use deckle_kfx::ion::{Decimal, Value};
 use deckle_kfx::symtab::SymbolTable;
@@ -26,7 +26,9 @@ use super::positions::{
 use super::standard_symbols::YJ_SYMBOLS_MAX_ID;
 use super::text::build_chapter_content;
 use super::writing;
-use super::{GenerateError, GenerateOutput, Generator, measure, model_err, py, st, sym};
+use super::{
+    GenerateError, GenerateOutput, Generator, ion_struct, measure, model_err, py, st, sym,
+};
 use super::{table_chunks, tables};
 use crate::pyvalue::{PyValue, truthy};
 
@@ -75,7 +77,48 @@ fn required_str<'a>(args: &'a PyValue, key: &str) -> Result<&'a str, GenerateErr
     str_arg(args, key, None)?.ok_or_else(|| model_err(format!("args.{key}: a string")))
 }
 
+/// The arguments that hold the book's text, pictures and fonts, taken out of the model so
+/// that the generator lets each go once it has read it: they are copied into the fragments,
+/// and holding them to the end held the book twice.
+#[derive(Default)]
+pub(crate) struct Taken {
+    chapters: Option<PyValue>,
+    images: Option<PyValue>,
+    cover_image: Option<PyValue>,
+    font_table: Option<PyValue>,
+}
+
+impl Taken {
+    /// The four out of `args`, each left `None` there.
+    fn from(args: &mut PyValue) -> Taken {
+        let mut take = |key: &str| match args {
+            PyValue::Dict(pairs) => (pairs.iter_mut())
+                .find(|(k, _)| k.as_str() == Some(key))
+                .map(|(_, v)| std::mem::replace(v, PyValue::None)),
+            _ => None,
+        };
+        Taken {
+            chapters: take("chapters"),
+            images: take("images"),
+            cover_image: take("cover_image"),
+            font_table: take("font_table"),
+        }
+    }
+}
+
+/// [`generate_full_book`], the model's arguments handed over: its chapters, pictures and fonts
+/// are let go as the generator reads them.
+pub(crate) fn generate_full_book_owned(mut args: PyValue) -> Result<GenerateOutput, GenerateError> {
+    let taken = Taken::from(&mut args);
+    full_book(&args, taken)
+}
+
 pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, GenerateError> {
+    full_book(args, Taken::default())
+}
+
+/// `generate_full_book`, its `taken` arguments read from `taken` when there, else from `args`.
+fn full_book(args: &PyValue, mut taken: Taken) -> Result<GenerateOutput, GenerateError> {
     let PyValue::Dict(pairs) = args else {
         return Err(model_err("args: a dict"));
     };
@@ -97,8 +140,8 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
     let issue_date = str_arg(args, "issue_date", None)?;
     let description = str_arg(args, "description", None)?;
     let writing_mode = str_arg(args, "writing_mode", Some("horizontal-tb"))?;
-    let chapters_arg = args
-        .get("chapters")
+    let chapters_arg = (taken.chapters.as_ref())
+        .or_else(|| args.get("chapters"))
         .ok_or_else(|| model_err("args.chapters: a list"))?;
     let chapter_count = chapters_arg
         .as_list()
@@ -141,13 +184,19 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
 
     let mut g = Generator::new();
     let mut chapters = read_chapters(chapters_arg)?;
+    taken.chapters = None;
     let footnote_keys = notes::read_footnote_keys(args.get("footnote_keys"))?;
     let table_version =
         tables::feature_version(chapters.iter().flat_map(|c| c.blocks.iter().flatten()));
     let f = build_fragment_585(&mut g, table_version);
     g.push(f);
-    let mut images = images::build_resources(&mut g, args)?;
-    let fonts = FontTable::read(args.get("font_table"))?;
+    let pictures = (taken.images.as_ref()).or_else(|| args.get("images"));
+    let cover = (taken.cover_image.as_ref()).or_else(|| args.get("cover_image"));
+    let mut images = images::build_resources(&mut g, args, pictures, cover)?;
+    (taken.images, taken.cover_image) = (None, None);
+    let mut fonts =
+        FontTable::read((taken.font_table.as_ref()).or_else(|| args.get("font_table")))?;
+    taken.font_table = None;
     fonts.build_fragments(&mut g);
     let override_kindle_font = !fonts.is_empty();
     g.fonts = fonts;
@@ -177,6 +226,7 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         images::add_cover_page(&mut chapters, &images);
     }
     let data = build_chapter_content(&mut g, &chapters, &images, &footnote_keys, vertical)?;
+    crate::cancel::check_now()?;
     // Pictures no entry shows are dropped (#102).
     let shown: Vec<&str> = data
         .chunks
@@ -205,6 +255,7 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         section_names.push(name);
     }
     let pos = build_position_data(&section_names, &data);
+    crate::cancel::check_now()?;
     let f = build_fragment_538(&mut g, &section_names, rtl, writing_mode);
     g.push(f);
     declare_writing_mode_features(&mut g, writing_mode, &chapters, base_language == "ja");
@@ -367,6 +418,8 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         symtab.import_fragment(),
     ));
     g.fragments.sort_preferred();
+    // The book is written and read back whole from here: no check divides either.
+    crate::cancel::check_now()?;
     // The fragments hold the book now: what they were built from is not kept while they
     // are written and read back.
     drop((chapters, data, pos));
@@ -378,8 +431,9 @@ pub(crate) fn generate_full_book(args: &PyValue) -> Result<GenerateOutput, Gener
         creator: String::new(),
         package_version: String::new(),
     };
-    let bytes = write_kfx(&doc, &WriteOptions::from_doc(&doc))?;
-    drop(doc);
+    let opts = WriteOptions::from_doc(&doc);
+    // Each fragment goes as it is written: the fragments and the KFX are not both held whole.
+    let bytes = write_kfx_owned(doc, &opts)?;
     let fragments: FragmentList = read_kfx(&bytes)?.fragments;
     Ok(GenerateOutput {
         bytes,
@@ -510,7 +564,7 @@ fn build_fragment_538(
         g.local(name);
     }
     let vertical = writing_mode == Some("vertical-rl");
-    let Value::Struct(mut value) = st([
+    let mut value = ion_struct([
         (
             "$560",
             sym(writing::writing_mode_symbol(writing_mode).unwrap_or("$557")),
@@ -532,9 +586,7 @@ fn build_fragment_538(
         ("$436", sym("$441")),
         ("max_id", Value::Int(0)),
         ("$42", measure(py::decimal("1.2"), "$308")),
-    ]) else {
-        unreachable!()
-    };
+    ]);
     if !vertical {
         // Previewer writes no $477 in a vertical book (P247a).
         value.insert("$477", sym("$56"));
@@ -634,13 +686,12 @@ fn symbols_used(fragments: &FragmentList) -> BTreeSet<String> {
 
 /// `_SHORT_ID` (:115): a Kindle Previewer short id, its digits captured.
 static SHORT_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
+    crate::fixed_regex(concat!(
         r"^(?:resource/rsrc|resource/e|rsrc|[a-z])([0-9A-HJKMNPR-Z]{1,6})",
         r"(?:(?:-hd|-first-frame|-thumb)?(?:-resized-[0-9]+-[0-9]+|-hd-tile-[0-9]+-[0-9]+)?|",
         r"-ad|-spm|_thumbnail|-transcoded|(?:_thumb)?\.jpg|\.ttf|\.otf|\.woff|\.woff2|\.eot|",
         r"\.dfont|\.bin)?$",
     ))
-    .unwrap()
 });
 
 /// `_ID_DIGITS` (:110): Previewer's base-32 digits.

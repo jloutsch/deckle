@@ -15,23 +15,24 @@ use super::chunks::{
 };
 use super::images::{IMG_TOKEN, Images, SIZE_HINT, picture_link};
 use super::inline::{Anchors, Span};
+use super::inline_picture_entries::number_of;
 use super::page_scale::column_px;
 use super::styles::LINE_EM;
 use super::{GenerateError, py};
-
-use GenerateError::Unsupported;
 
 /// Python's truth of a number from the model.
 fn nonzero(n: Option<f64>) -> Option<f64> {
     n.filter(|&n| n != 0.0)
 }
 
-/// `_is_frame` (:726): a floated paragraph's frame, a horizontal block in vertical text with
-/// no border or fill (#247), or a wrapper's width round a picture with no border, fill or
-/// float (#382).
+/// `_is_frame` (a8b9683): a floated paragraph's frame, a horizontal block in vertical text or
+/// a vertical block in that with no border or fill (#247), or a wrapper's width round a
+/// picture with no border, fill or float (#382).
 pub(crate) fn is_frame(b: &BoxSpec) -> bool {
+    // Also a list with no markers (#768, 7511ea5): Previewer's `$269` round its items.
     b.float_wrapper
-        || b.horizontal && !(b.border.is_some() || b.background.is_some())
+        || b.plain
+        || (b.horizontal || b.vertical) && !(b.border.is_some() || b.background.is_some())
         || nonzero(b.width).is_some()
             && !(b.border.is_some()
                 || b.background.is_some()
@@ -68,16 +69,13 @@ fn size_in_box(
     if &m[1] != "w" || unit == "%" {
         return Ok(hint.to_owned());
     }
-    if !m[2].is_ascii() {
-        return Err(Unsupported("a picture size in other than ASCII digits"));
-    }
     // `_CSS_PX_PER_UNIT` (:60).
     let per_unit = match unit {
         "em" => 16.0,
         "pt" => 4.0 / 3.0,
         _ => 1.0,
     };
-    let px = m[2].parse::<f64>().unwrap() * per_unit;
+    let px = number_of(&m[2])? * per_unit;
     let pct = match nonzero(width_px) {
         Some(box_px) => px / box_px * 100.0,
         None => px / column_px() * 100.0 / width * 100.0,
@@ -88,7 +86,7 @@ fn size_in_box(
 /// A token's float side, and no link covering it: the Voyage drops a floated picture's link
 /// (#378), so a linked one stays in the words.
 fn floats(text: &str, m: &Captures, spans: &[Span]) -> bool {
-    let whole = m.get(0).unwrap();
+    let whole = m.get_match();
     m.get(4).is_some_and(|f| !f.as_str().is_empty())
         && picture_link(spans, py::len(&text[..whole.start()]) as i64).is_none()
 }
@@ -117,7 +115,7 @@ pub(crate) fn emit_floated_paragraph(
     let text = &block.text;
     let mut lead = 0;
     for m in IMG_TOKEN.captures_iter(text) {
-        let whole = m.get(0).unwrap();
+        let whole = m.get_match();
         if !floats(text, &m, &block.spans)
             || !text[lead..whole.start()]
                 .trim_matches(ASCII_SPACE)
@@ -147,6 +145,7 @@ pub(crate) fn emit_floated_paragraph(
     };
     let frame = BoxSpec {
         float_wrapper: true,
+        clear: block.clear, // (#381)
         ..BoxSpec::default()
     };
     chunks.push(Chunk::marker(Marker::Open(Node::Box(Box::new(BoxOpen {
@@ -160,6 +159,7 @@ pub(crate) fn emit_floated_paragraph(
         margin_above: None,
         margin_below: 0.0,
         space_above: 0.0,
+        clear: None,
         ..block.clone()
     };
     let mut unplaced = Vec::new();

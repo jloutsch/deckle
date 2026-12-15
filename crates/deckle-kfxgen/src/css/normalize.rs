@@ -344,7 +344,7 @@ fn simple_composition(
 
 /// A css_parser profile pattern, matched whole and without regard to case.
 fn pattern(body: &str) -> Regex {
-    Regex::new(&format!("(?i)^(?:{body})$")).expect("profile pattern")
+    crate::fixed_regex(&format!("(?i)^(?:{body})$"))
 }
 
 /// css_parser 1.1.1's macros, as its `profile` object holds them (`_TOKEN_MACROS`, the CSS

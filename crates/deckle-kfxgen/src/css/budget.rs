@@ -36,6 +36,18 @@ impl Budget {
         self.charge(0, len / TEXT_UNIT)
     }
 
+    /// The rules and declaration units charged so far.
+    pub(crate) fn spent(&self) -> (usize, usize) {
+        (self.rules.get(), self.decls.get())
+    }
+
+    /// Whether `rules` rules and `decls` declaration units more leave both counts within
+    /// their limits.
+    pub(crate) fn has_room(&self, rules: usize, decls: usize) -> bool {
+        self.rules.get().saturating_add(rules) <= MAX_STYLE_RULES
+            && self.decls.get().saturating_add(decls) <= MAX_STYLE_DECLS
+    }
+
     pub(crate) fn over(&self) -> bool {
         self.rules.get() > MAX_STYLE_RULES || self.decls.get() > MAX_STYLE_DECLS
     }

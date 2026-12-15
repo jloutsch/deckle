@@ -29,8 +29,7 @@ const MAX_IMPORT_DEPTH: usize = 8;
 /// `panose-`, `text-underline`, `tab-interval`) after the start of a line, a `;` or a `{`.
 /// Python's `re.MULTILINE | re.IGNORECASE`, `.` not matching a line feed.
 static MS_PAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?mi)(^|;|\{)\s*(?:mso-|panose-|text-underline|tab-interval).+?($|;|\})")
-        .expect("MS_PAT")
+    crate::fixed_regex(r"(?mi)(^|;|\{)\s*(?:mso-|panose-|text-underline|tab-interval).+?($|;|\})")
 });
 
 /// `CSSPreProcessor.__call__` with `add_namespace` off, as both the Stylizer (a `<style>`

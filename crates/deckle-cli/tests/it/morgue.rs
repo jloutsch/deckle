@@ -289,6 +289,29 @@ fn send_queues_kept_kfx() {
     assert_eq!(std::fs::read(queued).unwrap(), b"KFX BYTES");
 }
 
+/// A kept edition with no kept KFX is converted from its EPUB: with no Previewer, by the
+/// built-in converter (no up-front check).
+#[test]
+fn send_converts_the_kept_epub_without_previewer() {
+    let home = setup("");
+    seed(home.path(), "2026-10-21", "The Deckle Daily", "A story");
+    std::fs::copy(
+        deckle_kfx::fixtures::kfxgen("sources/links.epub"),
+        morgue(home.path()).join("2026/2026-10-21.epub"),
+    )
+    .unwrap();
+    let out = deckle(home.path())
+        .env("DECKLE_PREVIEWER", home.path().join("no-previewer"))
+        .env_remove("DECKLE_KINDLE_CONVERTER")
+        .args(["--json", "digest", "morgue", "send", "2026-10-21"])
+        .assert()
+        .success();
+    let v: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(v["queued"], "deckle-daily-2026-10-21.kfx");
+    let queued = cache_dir(home.path()).join("outbox/deckle-daily-2026-10-21.kfx");
+    assert!(std::fs::read(queued).unwrap().starts_with(b"CONT"));
+}
+
 // ---- sent again, and what a connection teaches the Morgue (Task 6) ----
 
 use deckle_morgue::state::{MorgueState, Resent};

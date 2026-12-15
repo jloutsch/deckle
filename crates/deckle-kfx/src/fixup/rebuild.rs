@@ -292,13 +292,12 @@ pub fn rebuild(book: &mut Book, container_id: &str, creator: &str) -> Result<(),
         let next_visits: BTreeSet<Key> = discovered.difference(&visited).cloned().collect();
         discovered.clear();
         let mut found: HashSet<Key> = HashSet::new();
-        let snapshot: Vec<Fragment> = book
+        let snapshot: Vec<&Fragment> = book
             .fragments
             .iter()
             .filter(|f| next_visits.contains(&Key::of(f)))
-            .cloned()
             .collect();
-        for f in &snapshot {
+        for f in snapshot {
             let key = Key::of(f);
             let (m, o) = walk_fragment(book, f);
             visited.insert(key.clone());
@@ -321,25 +320,29 @@ pub fn rebuild(book: &mut Book, container_id: &str, creator: &str) -> Result<(),
         ));
     }
 
-    // 2. Keep referenced fragments (dedupe identical duplicates), drop the rest.
-    let mut referenced: Vec<Fragment> = Vec::new();
-    let mut seen: BTreeMap<Key, Value> = BTreeMap::new();
-    for f in book.fragments.iter() {
+    // 2. Keep referenced fragments (dedupe identical duplicates), drop the rest. Which to keep
+    // is decided here and the kept ones are moved out after step 3, so the book's data (its
+    // pictures and fonts) is never copied.
+    let mut keep: Vec<bool> = Vec::with_capacity(book.fragments.len());
+    let mut seen: BTreeMap<Key, usize> = BTreeMap::new();
+    for (i, f) in book.fragments.iter().enumerate() {
         let key = Key::of(f);
         if f.ftype.as_str() != "$262" && f.ftype.as_str() != "$387" {
-            if let Some(prev) = seen.get(&key) {
-                if f.ftype.as_str() == "$270" || f.ftype.as_str() == "$593" || *prev == f.value {
+            if let Some(&prev) = seen.get(&key) {
+                if f.ftype.as_str() == "$270"
+                    || f.ftype.as_str() == "$593"
+                    || book.fragments.0[prev].value == f.value
+                {
+                    keep.push(false);
                     continue;
                 }
                 return Err(FixupError::Malformed(format!(
                     "duplicate fragment key with different content: {key:?}"
                 )));
             }
-            seen.insert(key.clone(), f.value.clone());
+            seen.insert(key.clone(), i);
         }
-        if visited.contains(&key) {
-            referenced.push(f.clone());
-        }
+        keep.push(visited.contains(&key));
     }
 
     // 3. Fresh `$270`.
@@ -374,6 +377,11 @@ pub fn rebuild(book: &mut Book, container_id: &str, creator: &str) -> Result<(),
             }
         }
     }
+    let mut keep = keep.into_iter();
+    let mut referenced: Vec<Fragment> = std::mem::take(&mut book.fragments.0)
+        .into_iter()
+        .filter(|_| keep.next().unwrap_or(false))
+        .collect();
     referenced.retain(|f| f.ftype.as_str() != "$270");
     let container_id = if existing_ids.len() == 1 {
         existing_ids.into_iter().next().unwrap()

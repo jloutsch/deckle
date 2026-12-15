@@ -63,6 +63,59 @@ impl Book {
         }
     }
 
+    /// A finished KFX, such as the built-in converter's, read back to be finished again: its
+    /// structure, positions and navigation are a KFX's already, so none of the KPF fix-ups
+    /// apply. It takes `container_id` as its own: the old `$270` goes, so the rebuild writes a
+    /// new one with this id, and an `asset_id` that named the old container names the new one,
+    /// as a KPF's book gets its container id as its `asset_id`.
+    pub fn from_kfx(
+        bytes: &[u8],
+        container_id: &str,
+    ) -> Result<Self, crate::container::ContainerError> {
+        let doc = crate::container::read_kfx(bytes)?;
+        let mut fragments = doc.fragments;
+        fragments.retain(|f| f.ftype.as_str() != "$270");
+        let mut book = Book {
+            fragments,
+            symtab: doc.symtab,
+            kcb: serde_json::Value::Object(Default::default()),
+            source_epub: None,
+            container_id: container_id.to_owned(),
+            is_prepub: false,
+            warnings: Vec::new(),
+        };
+        book.replace_title_metadata("asset_id", &doc.container_id, container_id);
+        Ok(book)
+    }
+
+    /// Sets `kindle_title_metadata`'s `name` to `new` where it is the string `old`.
+    fn replace_title_metadata(&mut self, name: &str, old: &str, new: &str) {
+        let Some(cats) = self
+            .fragments
+            .get_single_mut(&Sym::new("$490"))
+            .and_then(|md| md.value.as_struct_mut())
+            .and_then(|s| s.get_mut("$491"))
+            .and_then(Value::as_list_mut)
+        else {
+            return;
+        };
+        for cat in cats.iter_mut().filter_map(Value::as_struct_mut) {
+            if cat.get("$495").and_then(Value::as_str) != Some("kindle_title_metadata") {
+                continue;
+            }
+            let Some(kvs) = cat.get_mut("$258").and_then(Value::as_list_mut) else {
+                continue;
+            };
+            for kv in kvs.iter_mut().filter_map(Value::as_struct_mut) {
+                if kv.get("$492").and_then(Value::as_str) == Some(name)
+                    && kv.get("$307").and_then(Value::as_str) == Some(old)
+                {
+                    kv.insert("$307", Value::String(new.to_owned()));
+                }
+            }
+        }
+    }
+
     pub fn warn(&mut self, msg: impl Into<String>) {
         self.warnings.push(msg.into());
     }

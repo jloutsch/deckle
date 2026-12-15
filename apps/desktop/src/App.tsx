@@ -21,6 +21,7 @@ import type { Incoming } from "./CookbookAdd";
 import DailyView from "./DailyView";
 import PuzzlesView from "./PuzzlesView";
 import Welcome from "./Welcome";
+import ConverterOffer from "./ConverterOffer";
 import type { Room } from "./dailyRooms";
 import Icon from "./Icon";
 import KindleView from "./KindleView";
@@ -34,12 +35,14 @@ import { readsRtl, withDirection } from "./comicDirection";
 import Login from "./web/Login";
 import Unavailable from "./web/Unavailable";
 import { NO_DEVICE_REASON, PREVIEWER_REASON } from "./web/gates";
+import { offerConverter, previewerMissingFor, previewerPill } from "./converter";
 import type { BookRow, BookState, CatalogView, CoverChoice, BookEdit, DeviceRow, LibraryStatus, ReaderRow, PlanRow, PreviewerStatus, RunTarget, Settings, UpgradeOf } from "./types";
 
 const DEFAULT_SETTINGS: Settings = {
   book_presets: {},
   book_directions: {},
   previewer_path: null,
+  kindle_converter: "auto",
   cde: "auto",
   pages_auto: true,
   llm_provider: "off",
@@ -61,6 +64,7 @@ const DEFAULT_SETTINGS: Settings = {
   popup_notes: false,
   // True until the file is read, so the welcome never flashes on a settled install.
   welcome_seen: true,
+  converter_offer_seen: true,
 };
 
 /** Link files and saved pages become articles (web-article design); everything else is a book. */
@@ -515,18 +519,8 @@ function Deckle() {
 
   const start = async (target: RunTarget) => {
     if (runnable.length === 0 || busy) return;
-    // A finished KFX is copied as is; only EPUBs need Kindle Previewer. A reMarkable gets EPUB
-    // or an image PDF, never KFX, so it needs no Previewer either.
-    if (!previewer?.found && target.kind !== "remarkable" && runnable.some((b) => b.mode !== "ready")) {
-      // No Previewer to download on the server: say why, nothing to open.
-      if (caps.web) {
-        setNotice(PREVIEWER_REASON);
-        return;
-      }
-      setNotice("Kindle Previewer is not installed. Open Settings to download it or point Deckle at it.");
-      openSettings("sending");
-      return;
-    }
+    // Nothing waits for Kindle Previewer: the built-in converter makes the other books, and a
+    // fixed-layout book fails on its own row, saying it needs Previewer.
     setNotice(null);
     setBusy(true);
     setBooks((prev) =>
@@ -679,7 +673,7 @@ function Deckle() {
               Devices
             </button>
           </div>
-          {!previewer?.found && previewer && !caps.web && (
+          {previewerPill(previewer, books, caps.web) && (
             <button className="pill warn" onClick={() => openSettings("sending")}>
               Kindle Previewer not found
             </button>
@@ -893,7 +887,7 @@ function Deckle() {
           )}
           </div>
           <div className="send-foot">
-            {caps.web && previewer && !previewer.found && <Unavailable reason={PREVIEWER_REASON} />}
+            {caps.web && previewerMissingFor(previewer, books) && <Unavailable reason={PREVIEWER_REASON} />}
             {deviceControl}
             <button className="primary send" onClick={sendToKindle} disabled={busy || !device || runnable.length === 0}>
               {busy ? "Working…" : runnable.length === 0 ? "Send to Kindle" : `Send ${runnable.length === 1 ? "1 book" : `${runnable.length} books`} to Kindle`}
@@ -940,6 +934,7 @@ function Deckle() {
         {!settingsPage && noticeBar}
 
       </div>
+      {!welcomeOpen && offerConverter(settings, previewer) && <ConverterOffer settings={settings} onSave={saveSettings} />}
       {welcomeOpen && <Welcome onDone={finishWelcome} onNotice={setNotice} onSettings={openSettings} />}
     </div>
   );

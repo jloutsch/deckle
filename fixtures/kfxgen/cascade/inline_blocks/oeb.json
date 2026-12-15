@@ -1,0 +1,68 @@
+{
+ "spine": [
+  {
+   "href": "OEBPS/loose.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/nested.xhtml",
+   "linear": true
+  }
+ ],
+ "page_progression_direction": null,
+ "manifest": [
+  {
+   "id": "i1",
+   "href": "OEBPS/loose.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i2",
+   "href": "OEBPS/nested.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "page_css",
+   "href": "page_styles.css",
+   "media_type": "text/css"
+  },
+  {
+   "id": "css",
+   "href": "stylesheet.css",
+   "media_type": "text/css"
+  }
+ ],
+ "toc": [
+  {
+   "title": "Loose",
+   "href": "OEBPS/loose.xhtml",
+   "children": []
+  },
+  {
+   "title": "Nested",
+   "href": "OEBPS/nested.xhtml",
+   "children": []
+  }
+ ],
+ "auto_generated_toc": false,
+ "guide": [],
+ "metadata": {
+  "title": [
+   "Inline Blocks"
+  ],
+  "creator": [
+   "Fixture Author"
+  ],
+  "description": [],
+  "language": [
+   "eng"
+  ],
+  "publisher": [],
+  "date": [],
+  "cover": []
+ },
+ "raw": {
+  "opfname": "OEBPS/content.opf",
+  "sha256": "5345fbe9b587fd070b20f602ebffc6a39af29591e183b9f5bb22ab4b0c6eb53e"
+ }
+}

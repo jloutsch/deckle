@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use super::block_styles::{BlockStyle, number, read_block_style};
-use super::chapters::Block;
+use super::chapters::{Block, ems, known_keys};
 use super::images;
 use super::inline::{Anchors, Span, read_spans};
 use super::inline_pictures::cut_after_picture_lines;
@@ -88,6 +88,10 @@ pub(crate) struct Paragraph {
     pub spans: Vec<Span>,
     pub anchors: Anchors,
     pub heading: bool,
+    pub style: Option<Box<BlockStyle>>,
+    /// Its margins in ems, written on its entry (#655).
+    pub space_above: Option<f64>,
+    pub space_below: Option<f64>,
 }
 
 /// An optional model value: None when absent or None, else `read` of it or `err`.
@@ -156,12 +160,69 @@ fn read_keys(d: &PyValue, at: &str) -> Result<Vec<String>, GenerateError> {
     Ok(Anchors::read(d, at)?.keys)
 }
 
+/// Every key of a table, a row and a cell that their readers read.
+const TABLE_KEYS: [&str; 8] = [
+    "rows",
+    "column_widths",
+    "border",
+    "width",
+    "bidi",
+    "horizontal",
+    "anchor_keys",
+    "anchor_offsets",
+];
+const ROW_KEYS: [&str; 9] = [
+    "group",
+    "cells",
+    "border",
+    "group_border",
+    "bidi",
+    "group_bidi",
+    "anchor_keys",
+    "anchor_offsets",
+    "source_order",
+];
+const CELL_KEYS: [&str; 16] = [
+    "text",
+    "spans",
+    "paragraphs",
+    "header",
+    "not_bold",
+    "heading",
+    "colspan",
+    "rowspan",
+    "valign",
+    "border",
+    "width_set",
+    "padding",
+    "background",
+    "block_style",
+    "anchor_keys",
+    "anchor_offsets",
+];
+/// Every key of a cell paragraph that `read_paragraph` reads, and three it ignores.
+const PARAGRAPH_KEYS: [&str; 13] = [
+    "type",
+    "text",
+    "spans",
+    "block_style",
+    "margin_above",
+    "space_above",
+    "margin_below",
+    "heading",
+    "anchor_keys",
+    "anchor_offsets",
+    // kfxgen's generator does not read these three on a text cell paragraph (the text entry
+    // `_emit_table_chunks` writes for one, d43b54f); `tight` is the converter's mark on a line
+    // of a run of short ones (#331).
+    "heading_level",
+    "preformatted",
+    "tight",
+];
+
 /// A block of type "table".
 pub(crate) fn read_table_block(b: &PyValue, at: &str) -> Result<Block, GenerateError> {
-    // Read by `_emit_table_chunks` (#381, #680) and `page_bidi`, and not ported.
-    if truthy(b.get("clear")) {
-        return Err(Unsupported("clearing floats"));
-    }
+    // Read by `_emit_table_chunks` (#680) and `page_bidi`, and not ported.
     if truthy(b.get("trailing_space")) {
         return Err(Unsupported("spacers"));
     }
@@ -183,6 +244,7 @@ pub(crate) fn read_table_block(b: &PyValue, at: &str) -> Result<Block, GenerateE
         .get("table")
         .ok_or_else(|| model_err(format!("{at}.table: a dict")))?;
     let at_t = format!("{at}.table");
+    known_keys(t, &TABLE_KEYS, &at_t)?;
     let bidi = Bidi::read(t.get("bidi"), &format!("{at_t}.bidi"))?;
     let rows = t
         .get("rows")
@@ -235,12 +297,14 @@ pub(crate) fn read_table_block(b: &PyValue, at: &str) -> Result<Block, GenerateE
     }
     Ok(Block {
         anchors: Anchors::read(b, at)?,
+        clear: super::styles::read_clear(b.get("clear"), at)?,
         table: Some(Box::new(table)),
         ..Block::plain(text)
     })
 }
 
 fn read_row(r: &PyValue, at: &str) -> Result<Row, GenerateError> {
+    known_keys(r, &ROW_KEYS, at)?;
     let group = match r.get("group").and_then(PyValue::as_str) {
         Some("head") => "head",
         Some("body") => "body",
@@ -275,6 +339,7 @@ fn read_row(r: &PyValue, at: &str) -> Result<Row, GenerateError> {
 }
 
 fn read_cell(c: &PyValue, at: &str) -> Result<Cell, GenerateError> {
+    known_keys(c, &CELL_KEYS, at)?;
     let text = match c.get("text") {
         Some(PyValue::None) => String::new(),
         Some(PyValue::Str(s)) => s.clone(),
@@ -343,16 +408,9 @@ fn read_cell_spans(v: Option<&PyValue>, text: &str, at: &str) -> Result<Vec<Span
 }
 
 fn read_paragraph(p: &PyValue, at: &str) -> Result<Paragraph, GenerateError> {
+    known_keys(p, &PARAGRAPH_KEYS, at)?;
     if p.get("type").and_then(PyValue::as_str) == Some("box") {
         return Err(Unsupported("boxes"));
-    }
-    if truthy(p.get("block_style")) {
-        return Err(Unsupported("block styles"));
-    }
-    // Its margins, written on its entry (#655).
-    let above = p.get("margin_above").or(p.get("space_above"));
-    if above.is_some_and(|v| !matches!(v, PyValue::None)) || truthy(p.get("margin_below")) {
-        return Err(Unsupported("block margins"));
     }
     let text = match p.get("text") {
         Some(PyValue::Str(s)) => s.clone(),
@@ -361,10 +419,19 @@ fn read_paragraph(p: &PyValue, at: &str) -> Result<Paragraph, GenerateError> {
     if images::has_picture(&text) {
         return Err(Unsupported("pictures in a table cell"));
     }
+    // `para.get("margin_above", para.get("space_above"))`: a None margin_above is kept.
+    let above = if p.get("margin_above").is_some() {
+        "margin_above"
+    } else {
+        "space_above"
+    };
     Ok(Paragraph {
         spans: read_cell_spans(p.get("spans"), &text, at)?,
         anchors: Anchors::read(p, at)?,
         heading: truthy(p.get("heading")),
+        style: read_block_style(p.get("block_style"), at)?,
+        space_above: ems(p, above, at)?,
+        space_below: ems(p, "margin_below", at)?,
         text,
     })
 }

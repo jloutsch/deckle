@@ -1,0 +1,93 @@
+{
+ "spine": [
+  {
+   "href": "OEBPS/c0.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/c1.xhtml",
+   "linear": true
+  },
+  {
+   "href": "OEBPS/c2.xhtml",
+   "linear": true
+  }
+ ],
+ "page_progression_direction": null,
+ "manifest": [
+  {
+   "id": "i1",
+   "href": "OEBPS/c0.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i2",
+   "href": "OEBPS/c1.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "i3",
+   "href": "OEBPS/c2.xhtml",
+   "media_type": "application/xhtml+xml"
+  },
+  {
+   "id": "page_css",
+   "href": "page_styles.css",
+   "media_type": "text/css"
+  },
+  {
+   "id": "css",
+   "href": "stylesheet.css",
+   "media_type": "text/css"
+  }
+ ],
+ "toc": [
+  {
+   "title": "C0 Breads",
+   "href": "OEBPS/c0.xhtml",
+   "children": []
+  },
+  {
+   "title": "CONTENTS.",
+   "href": "OEBPS/c1.xhtml#toc",
+   "children": [
+    {
+     "title": "BREADS.",
+     "href": "OEBPS/c1.xhtml#s1",
+     "children": []
+    },
+    {
+     "title": "EGGS.",
+     "href": "OEBPS/c1.xhtml#s2",
+     "children": []
+    }
+   ]
+  },
+  {
+   "title": "C2 License",
+   "href": "OEBPS/c2.xhtml",
+   "children": []
+  }
+ ],
+ "auto_generated_toc": false,
+ "guide": [],
+ "metadata": {
+  "title": [
+   "Contents Under Entries"
+  ],
+  "creator": [
+   "Fixture Author"
+  ],
+  "description": [],
+  "language": [
+   "eng"
+  ],
+  "publisher": [],
+  "date": [],
+  "cover": []
+ },
+ "raw": {
+  "opfname": "OEBPS/content.opf",
+  "sha256": "7d6bb7466328c5ce6e3b0ee2e2ddd88a983641ac270345d3ed5f46aaffa5b265"
+ }
+}
