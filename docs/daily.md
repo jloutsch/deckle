@@ -524,7 +524,9 @@ and **Words you looked up this week**.
 - **It's as of the last plug-in.** The page says which Kindle and when ("Taken from your Kindle
   (Scribe) when it was last plugged in, Wednesday"). Deckle reads the Kindle when it connects
   (`watch`, `push`, or the Devices tab) and keeps one snapshot per Kindle in `shelf.json` next to
-  `digest.toml`. A snapshot older than 30 days isn't printed.
+  `digest.toml`. A snapshot older than 30 days isn't printed. A Kindle plugged in while an
+  edition is being made waits for the edition to finish with `shelf.json` (a moment), so neither
+  loses what the other wrote.
 - **KFX, MOBI and AZW3 books, up to three folders down.** A book Deckle can't open (over MTP,
   or a MOBI) shows a title read from its file name, and a percent from the Kindle's own
   progress ("about 15%"). PDFs and text files have no reading position and don't appear.

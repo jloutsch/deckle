@@ -453,6 +453,12 @@ one-time purchase, never a subscription:
 Everything else, including what's in the workshop, is at [casavargas.app](https://casavargas.app/).
 The same card is in the app under **Settings → About**.
 
+Also free and open source from Casa Vargas: [Nimbus](https://github.com/CasaVargas/Nimbus), every cloud you use in
+one Mac window and in Finder, built on rclone; [DebridDownloader](https://github.com/CasaVargas/DebridDownloader),
+a desktop client for Real-Debrid, TorBox, Premiumize and AllDebrid; and
+[Unanchored](https://github.com/CasaVargas/Unanchored), which keeps a stock AnkerMake M5 3D printer usable
+without the vendor's servers (experimental).
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE). One crate, `crates/deckle-kfxgen`, is GPL-3.0-only,
