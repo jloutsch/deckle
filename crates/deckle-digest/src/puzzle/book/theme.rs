@@ -316,6 +316,7 @@ mod tests {
                 rows: None,
                 clues: Vec::new(),
                 ladder: None,
+                sunday_ladder: None,
                 search: None,
             },
             headlines: words

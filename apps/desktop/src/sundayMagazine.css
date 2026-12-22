@@ -1,0 +1,22 @@
+.mag-grid { display:grid; grid-template-columns:minmax(0, 4fr) minmax(0, 5fr); gap:clamp(22px,4vw,56px); align-items:start; padding:28px 0; }
+.mag-grid h3 { font:600 26px/1.1 var(--serif); margin:0 0 12px; }
+.mag-grid p { line-height:1.55; }
+.mag-cover { box-sizing:border-box; width:100%; background:#f9f5e9; color:#262720; padding:6%; text-align:center; box-shadow:0 5px 18px #21190f21; border:1px solid #332d201f; container-type:inline-size; overflow-wrap:anywhere; }
+.mag-cover small { display:block; border-block:1px solid; padding:6px 0; font:600 11px system-ui; letter-spacing:.15em; text-transform:uppercase; color:#823621; }
+.mag-cover h3 { font:900 11.5cqw/.95 var(--serif); letter-spacing:-.055em; margin:5% 0; }
+.mag-cover strong { display:block; margin-top:5%; font:italic 600 8cqw/1.04 var(--serif); }
+.mag-cover p { white-space:pre-line; font:500 4.6cqw/1.4 var(--serif); margin:4% 0 0; }
+.mag-type { background:repeating-radial-gradient(circle at 50% 120%,#a43e28 0 9px,#b54933 10px 12px); color:#f9f5e9; font:italic bold 62cqw/1 var(--serif); padding-right:6%; }
+.mag-edit button { width:100%; margin-top:16px; }
+.mag-story { display:flex; gap:6px; align-items:center; padding:12px 0; border-top:1px solid var(--line); }
+.mag-story button:first-child { text-align:left; flex:1; display:block; background:none; border:0; white-space:normal; overflow-wrap:anywhere; min-width:0; padding:6px; }
+.mag-story button:first-child:hover { background:color-mix(in srgb,var(--accent) 7%,transparent); }
+.mag-story strong { display:block; font:600 22px/1.15 var(--serif); margin:4px 0; }
+.mag-add { padding:18px 0; border-top:3px double var(--line); }
+.mag-dialog.pen-dialog { width:min(960px,96vw); height:fit-content; max-height:94dvh; padding:24px; }
+.mag-dialog .mag-grid { padding:0; overflow:auto; }
+.mag-dialog fieldset { min-width:0; border:none; padding:4px; }
+.mag-dialog label { display:block; margin:18px 0; }
+.mag-dialog input,.mag-dialog textarea { display:block; width:100%; box-sizing:border-box; margin-top:6px; border:1px solid var(--line); background:var(--panel); color:var(--fg); padding:9px; font:inherit; border-radius:6px; }
+@container (max-width: 600px) { .mag-grid { grid-template-columns:1fr; } }
+@media (max-width: 680px) { .mag-dialog .mag-grid { grid-template-columns:1fr; } }

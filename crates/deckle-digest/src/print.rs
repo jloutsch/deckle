@@ -80,7 +80,14 @@ pub fn print_plan(g: &Gathered, front: &FrontPlan) -> PrintPlan {
     let mut whole = None;
     if let Some((s, a)) = front.lead {
         let art = &e.sections[s].articles[a];
-        if let Some((opening, rest)) = split_opening(&art.body, OPENING_WORDS) {
+        if let Some((opening, rest)) = split_opening(
+            &art.body,
+            if crate::newspaper::sunday(e.date) {
+                180
+            } else {
+                OPENING_WORDS
+            },
+        ) {
             if has_paragraph_text(&rest) {
                 jump = Some(Jump {
                     section: s,
@@ -100,7 +107,7 @@ pub fn print_plan(g: &Gathered, front: &FrontPlan) -> PrintPlan {
             continue;
         }
         for (j, art) in s.articles.iter().enumerate() {
-            if whole == Some((i, j)) {
+            if e.design.quotes == crate::design::Quotes::Off || whole == Some((i, j)) {
                 continue;
             }
             let body = match &jump {
@@ -124,10 +131,12 @@ pub fn print_plan(g: &Gathered, front: &FrontPlan) -> PrintPlan {
 /// Whether a section's stories are news (Local, feeds, interests, subscribed papers) rather
 /// than the back of the book.
 pub fn is_news(key: &str) -> bool {
-    key == "local"
-        || ["local:", "feeds:", "interests:", "subscribed:"]
-            .iter()
-            .any(|p| key.starts_with(p))
+    matches!(
+        key,
+        "local" | crate::next::pen::LETTER | crate::next::pen::ARTICLES
+    ) || ["local:", "feeds:", "interests:", "subscribed:"]
+        .iter()
+        .any(|p| key.starts_with(p))
 }
 
 /// Books are runs in page-plan order (spec §2.1): the front page opens A, the first section
@@ -137,6 +146,10 @@ pub fn books(sections: &[Section]) -> Vec<Option<char>> {
     let mut letter = b'A';
     let mut kind: Option<bool> = None;
     for s in sections {
+        if s.key.starts_with("magazine:") {
+            out.push(Some('M'));
+            continue;
+        }
         if is_nudge(&s.key) {
             out.push(None);
             continue;
@@ -349,7 +362,7 @@ fn decode(s: &str) -> String {
     out
 }
 
-fn words(xhtml: &str) -> usize {
+pub(crate) fn words(xhtml: &str) -> usize {
     plain(xhtml).split_whitespace().count()
 }
 
@@ -401,10 +414,39 @@ pub fn take_lead_figure(rest: &str) -> (Option<String>, String) {
     }
 }
 
+/// Mark a single opening before rendering. Keep all source text, inline markup,
+/// caption paragraphs and metadata intact. Continuations skip this step.
+pub(crate) fn story_opening<'a>(
+    body: &'a str,
+    key: &str,
+    mode: crate::design::Opening,
+) -> std::borrow::Cow<'a, str> {
+    use crate::design::Opening;
+    if mode == Opening::Plain || !(is_news(key) || key == "reading") {
+        return body.into();
+    }
+    let class = if mode == Opening::Dropcap {
+        "deckle-cap"
+    } else {
+        "deckle-strong"
+    };
+    for e in top_level(body).into_iter().filter(|e| e.para) {
+        let p = &body[e.start..e.end];
+        if !p.starts_with("<p>") || !plain(p).chars().any(char::is_alphabetic) {
+            continue;
+        }
+        let mut marked = body.to_owned();
+        marked.insert_str(e.start + 2, &format!(" class=\"{class}\""));
+        return marked.into();
+    }
+    body.into()
+}
+
 fn has_paragraph_text(body: &str) -> bool {
-    top_level(body)
-        .iter()
-        .any(|e| e.para && !plain(&body[e.start..e.end]).is_empty())
+    top_level(body).iter().any(|e| {
+        let paragraph = &body[e.start..e.end];
+        e.para && !paragraph.starts_with("<p class=\"source\">") && !plain(paragraph).is_empty()
+    })
 }
 
 /// The body's top-level paragraphs, as byte ranges.
@@ -492,11 +534,117 @@ mod tests {
                 date: NaiveDate::from_ymd_opt(2026, 10, 26).unwrap(),
                 place: String::new(),
                 weather_line: None,
+                design: Default::default(),
                 masthead: Default::default(),
                 sections,
                 assets: Vec::new(),
             },
         }
+    }
+
+    #[test]
+    fn a_source_credit_alone_never_gets_a_continuation_link() {
+        let body = format!("{}<p class=\"source\">Source: Gazette</p>", p(185, "story"));
+        let g = gathered(vec![section("local", &[&body])]);
+        let plan = print_plan(&g, &crate::front::front_plan(&g));
+        assert_eq!(plan.whole, Some((0, 0)));
+        assert!(plan.jump.is_none());
+    }
+
+    #[test]
+    fn sunday_feature_preserves_the_lead_and_links() {
+        let mut g = gathered(vec![
+            section("local", &[&p(60, "one").repeat(5), &p(340, "two")]),
+            section("reading", &[&p(720, "long")]),
+        ]);
+        g.reading = Some(1);
+        g.edition.sections[0].articles[0].extra.chosen_lead = true;
+        let weekday = crate::front::front_plan(&g);
+        assert_eq!(weekday.feature_minutes, Some(2));
+        assert_eq!(weekday.tiles, [(0, 1)]);
+        assert_eq!(words(&print_plan(&g, &weekday).jump.unwrap().opening), 120);
+        g.edition.date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let plan = crate::front::front_plan(&g);
+        assert_eq!(plan.lead, Some((0, 0)));
+        assert_eq!(plan.tiles, [(1, 0), (0, 1)]);
+        assert_eq!(plan.feature_minutes, Some(4));
+        assert_eq!(words(&print_plan(&g, &plan).jump.unwrap().opening), 180);
+        let files = crate::render::render(&g, vec![]);
+        let front = files
+            .iter()
+            .find(|(p, _)| p.ends_with("front.xhtml"))
+            .unwrap();
+        let html = std::str::from_utf8(&front.1).unwrap();
+        assert!(html.contains("Sunday reading") && html.contains("4 min read"));
+        assert_eq!(html.matches("id=\"t1-0\"").count(), 1);
+        assert!(html.contains("#a1\">reading story 0</a>"));
+    }
+
+    #[test]
+    fn earlier_coverage_and_sunday_review_obey_dates_sections_and_edits() {
+        use crate::newspaper::{EarlierStory, compose};
+        use crate::next::edits::{Edits, Story};
+        let mut g = gathered(vec![section("local", &["", ""])]);
+        let e = &mut g.edition;
+        e.date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let current = "Pinehurst council approves library expansion";
+        e.sections[0].articles[0].title = current.into();
+        e.sections[0].articles[0].meta = Some("Gazette".into());
+        e.sections[0].articles[1].title = "Pinehurst council opens playground".into();
+        let old = |age, section: &str, title: &str, lead| EarlierStory {
+            teaser: None,
+            date: e.date - chrono::Days::new(age),
+            section: section.into(),
+            title: title.into(),
+            lead,
+        };
+        let prior = "Pinehurst council debates library expansion";
+        let history = [
+            old(
+                0,
+                "local",
+                "Pinehurst council tables library expansion",
+                true,
+            ),
+            old(
+                1,
+                "feeds:other",
+                "Pinehurst council blocks library expansion",
+                true,
+            ),
+            old(
+                1,
+                "local",
+                "Pinehurst council delays library expansion",
+                true,
+            ),
+            old(1, "local", current, true),
+            old(2, "local", "Secondary", false),
+            old(2, "local", prior, true),
+            old(6, "local", "News & <more>", false),
+            old(7, "local", "Previous Sunday", true),
+            old(8, "local", "Pinehurst council opens playground gates", true),
+        ];
+        let edits = Edits {
+            omitted: vec![Story::news("local", &history[2].title)],
+            ..Default::default()
+        };
+        let mut weekday = e.clone();
+        weekday.date -= chrono::TimeDelta::days(1);
+        compose(&mut weekday, &history, &edits);
+        assert_eq!(weekday.sections.len(), 1);
+        assert!(weekday.sections[0].articles[1].extra.earlier.is_some());
+        compose(e, &history, &edits);
+        let stories = &e.sections[0].articles;
+        assert_eq!(
+            stories[0].extra.earlier.as_deref(),
+            Some("Earlier coverage · Fri Dec 18 — Pinehurst council debates library expansion")
+        );
+        assert_eq!(stories[0].meta.as_deref(), Some("Gazette"));
+        assert!(stories[1].extra.earlier.is_none());
+        let review = &e.sections[1].articles[0].body;
+        assert_eq!(review.matches("<h3").count(), 2);
+        assert!(review.find("News &amp; &lt;more&gt;").unwrap() < review.find(prior).unwrap());
     }
 
     fn keys(keys: &[&str]) -> Vec<Section> {
@@ -534,6 +682,19 @@ mod tests {
         );
         assert_eq!(plain("<p>  a\n  b </p>"), "a b");
         assert_eq!(plain("AT&T & co"), "AT&T & co");
+    }
+
+    #[test]
+    fn opening_skips_metadata_and_preserves_inline_markup() {
+        use crate::design::Opening;
+        let body = r#"<div class="figure"><p>Caption</p></div><p class="source">News</p><p><em>First</em> &amp; last.</p><p>Next.</p>"#;
+        let marked = story_opening(body, "local", Opening::Strong);
+        assert_eq!(
+            marked,
+            body.replace("<p><em>", "<p class=\"deckle-strong\"><em>")
+        );
+        assert_eq!(story_opening(body, "puzzle", Opening::Dropcap), body);
+        assert_eq!(story_opening(body, "reading", Opening::Plain), body);
     }
 
     #[test]

@@ -296,9 +296,13 @@ fn build_job(path: &Path, mut job: JobDescriptor, net: &dyn Net) -> Result<(), S
             {
                 // A section left out (a damaged state file, a source down) has no place in the
                 // result the requester reads, so it is logged here.
-                let (artifact, notes) =
-                    build_fresh_noted(&job.config, &context, net, &crate::gather_options())
-                        .map_err(|e| e.to_string())?;
+                let date = context
+                    .started_at
+                    .with_timezone(&deckle_digest::tz::local_tz())
+                    .date_naive();
+                let options = crate::gather_options(&job.config, date);
+                let (artifact, notes) = build_fresh_noted(&job.config, &context, net, &options)
+                    .map_err(|e| e.to_string())?;
                 for n in notes {
                     eprintln!(
                         "press: {} {}: {n}",

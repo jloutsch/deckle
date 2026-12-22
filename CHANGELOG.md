@@ -37,42 +37,61 @@
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under
   **Kindle Previewer when installed** with no Previewer, a book the built-in converter makes says
   so on its row: "made by the built-in converter (beta); Kindle Previewer is not installed".
-- **A settings file that doesn't read is kept, not replaced.** A `settings.json` cut short by a
-  crash, or changed by hand with a stray comma, used to load as the defaults, and the next save
-  wrote the defaults over your API keys and per-book presets. Deckle now keeps a copy beside it
-  (`settings.json.damaged-<time>`), says so at the top of Settings, and saves nothing until the
-  file is fixed or removed. Settings are written to a temporary file and renamed into place, and
-  are always private to you (0600), also when an older copy was readable by others. The
-  message names the line and column that didn't read, never what is written there, so a key
-  can't show up in it.
-- **The same for From Your Shelf and the Morgue.** A `shelf.json` (every Kindle's snapshot and
-  the highlights already printed) or `morgue.json` (the editions sent again) that doesn't read
-  is kept with a copy beside it and not replaced. The paper prints without From Your Shelf and
-  says why, a Kindle connection skips the shelf and still delivers, the shelf card on the
-  Daily tab shows the message, and `digest morgue send` stops with it.
-- **And for the library's own files.** `library.json`, `upgrades.json`, the calibre shelves
-  and write-back settings, the reading log and the watched folder's list of files already tried
-  are kept the same way. Settings → Library says when `library.json` doesn't read, the Books tab
-  lists it with its warnings, and a watched folder whose list doesn't read stops (rather than
-  adding every EPUB in it again) and says so beside the folder in Settings and once in the app.
-- **And for your Kindles, highlights and reading.** `devices.json` (your choices per Kindle),
-  `koreader-documents.json`, `highlights.json`, `readership.json` and `interests.json` are kept
-  the same way. Settings → Highlights and the Readership card show the message; a Kindle
-  connection still delivers and skips only what needs the file.
-- **And for puzzles, the bookmarklet and the reader server.** A damaged `puzzles.json` leaves
-  the puzzle page out of the paper with a note. A `bookmarklet.token` that isn't a token is no
-  longer replaced by a new one (which broke every installed bookmarklet); the message says that
-  deleting it makes a new token and the bookmarklets then need installing again. A new token is
-  private to you (0600), and an older one readable by others is made private. KOReader's sync
-  positions and `wireless.json` are kept the same way (`wireless.json` always 0600), and the
-  wireless server doesn't start, saying why. A reMarkable host-key pin that doesn't read stops
-  the SSH connection instead of trusting whatever key answers. A fresh paper built for a reader
-  app logs the sections it left out.
+- **Sunday Magazine in the Daily.** Design a cover, arrange features, photo
+  essays and recurring columns, and include the supplement in a Sunday’s PDF
+  and EPUB with its own page numbers.
+
+## 0.17.0 — write, design and proof your own newspaper
+
+- **Photo Desk in the Daily.** Add up to three photos to an article or letter,
+  choose crops and print widths, and check credits, descriptions and image
+  resolution in Press Room.
+
+- **Editor’s Pen in the Daily.** Write articles and one editor’s letter per
+  issue, preview the text as you type and keep drafts for each paper. Choose
+  an edition date to include your writing in the EPUB and PDF.
+
+- **Story typography in Design studio.** Open stories with a drop cap or bold text.
+  Set pull quotes between rules, show them in bold or turn them off. Separate stories
+  with a line, three dots or white space. Give Sunday its own settings.
+
+- **Press Room in the Daily.** Review every page of the PDF before delivery.
+  Change the paper size, zoom in and jump to missing photos, repeated stories,
+  unavailable sources or awkward page breaks. Review a locked edition offline.
+
+- **Editorial desk in the Daily.** See how much reading each issue holds, follow
+  topics, set a time target and balance sections. Merge copies, group related stories
+  and compare headlines or opening text with yesterday’s edition. Each paper has
+  its own rules.
+
+- **Design studio in the Daily.** Choose from five newspaper designs, then change the
+  masthead, type, spacing, headline columns, dividers and story photos. Try the sample
+  or open a live preview. Each paper can have a separate Sunday design.
+
+- **Lay out and lock the Daily.** Drag front-page stories into order, rewrite headlines,
+  choose story sizes and a lead photo, and rearrange sections. Undo a change or save a
+  layout for another day. Lock the issue to deliver the stories you previewed, even if
+  the feeds change before morning.
+
+- **Live preview in the Daily.** Read the next edition as you edit it. Follow a headline
+  to its story, turn pages or switch reader sizes. Changes use the stories already loaded.
+  The old Preview button is now **Build preview file**.
+- **Development server security.** Updated Vite to 8.3.7 to fix a remote code execution
+  vulnerability when the development server is exposed to the network (CVE-2026-140097).
+- **More room for stories in the Daily.** The front page sets a longer story across the
+  page with its reading time. Related news carries an earlier headline from your archive.
+  Sunday's paper gives the lead more room, looks back at the week and adds a harder word
+  ladder when ladders are on.
+- **Edit one edition of the Daily.** The new front page lets you choose the lead, leave out a
+  story or limit the news for one issue. The page estimate updates as you go. Preview builds
+  the date on the page, including when your paper only prints on certain days.
 - **Files Deckle can rebuild start empty, with a line saying so.** The forecast and frost caches,
   the watcher's `daemon.json`, KOReader plugin sources, the shelves Deckle made on a reader, the
   readers seen and the wireless readers list and shelf rules keep a copy of a damaged file and
-  start again; one that can't be read at all is never replaced. See
-  [how it works](docs/how-it-works.md).
+  start again; one that can't be read at all is never replaced.
+
+## 0.16.2 — safer settings, library recovery and daily paper retries
+
 - **Security updates in the libraries Deckle uses.** lettre (0.11.26), which sends email to a
   Kindle, fixes five flaws, among them line breaks that could inject mail commands or headers.
   The P-521 code used for SSH keys (0.14.1) no longer can leak a private key.
@@ -112,6 +131,21 @@
   needs the file and still delivers, the shelf card on the Daily tab and the Readership card
   show the message, and `digest morgue send` stops with it. A fresh paper built for a reader
   app logs the sections it left out. See [how it works](docs/how-it-works.md).
+- **And for the library's own files.** `library.json`, `upgrades.json`, the calibre shelves
+  and write-back settings, the reading log and the watched folder's list of files already tried
+  are kept the same way. Settings → Library says when `library.json` doesn't read, the Books tab
+  lists it with its warnings, and a watched folder whose list doesn't read stops (rather than
+  adding every EPUB in it again) and says so beside the folder in Settings and once in the app.
+- **And for your Kindles and highlights.** `devices.json` (your choices per Kindle),
+  `koreader-documents.json` and `highlights.json` are kept the same way. Settings → Highlights
+  shows the message; a Kindle connection still delivers and skips only what needs the file.
+- **And for the bookmarklet, the reader server and the reMarkable.** A `bookmarklet.token` that
+  isn't a token is no longer replaced by a new one (which broke every installed bookmarklet);
+  the message says that deleting it makes a new token and the bookmarklets then need installing
+  again. A new token is private to you (0600), and an older one readable by others is made
+  private. KOReader's sync positions and `wireless.json` are kept the same way (`wireless.json`
+  always 0600), and the wireless server doesn't start, saying why. A reMarkable host-key pin
+  that doesn't read stops the SSH connection instead of trusting whatever key answers.
 - **A Kindle plugged in during a build keeps its snapshot.** The app recording a Kindle's
   snapshot and an edition marking the highlights it printed both load, change and save
   `shelf.json`; when both ran at once, the one that saved last wrote over the other's change. They

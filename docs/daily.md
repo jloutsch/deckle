@@ -3,7 +3,7 @@
 A morning paper built on your machine and delivered to your Kindle. This page holds the full
 reference; the README has the overview.
 
-In the app: the **Daily** tab shows tomorrow's paper as it stands (below), sets up the paper
+In the app: the **Daily** tab shows the next edition as it stands (below), sets up the paper
 (name, place, feeds), saves links to Your Reading, copies the bookmarklet, sets the press time, and
 builds or sends an edition on demand. Everything below is the same thing from the command line; both edit the same
 `digest.toml`, and your own comments in it are kept.
@@ -27,13 +27,303 @@ deckle digest morgue search mill    # every kept edition: list, search, show, se
 deckle digest watch                 # keep running; deliver whenever a Kindle connects
 deckle digest schedule --at 05:30   # both, automatically: the paper daily, the watcher from login
 deckle digest schedule --off        # and gone again
-deckle digest next [--fetch]        # tomorrow's paper so far (--fetch checks the feeds first)
+deckle digest next [--fetch]        # next edition so far (--fetch checks the feeds first)
 deckle digest stop [--undo]         # skip the next scheduled paper, once (or restart the presses)
 ```
 
 `schedule` installs two LaunchAgents on macOS (or two Task Scheduler tasks on Windows) that run the
 `deckle` you scheduled from, so schedule from a stable one: `cargo install --path crates/deckle-cli`.
 A Mac asleep at 5:30 builds the paper when it wakes. Logs: `~/Library/Logs/Deckle/`.
+
+## Press Room
+
+Open **Daily → Press Room**, pick a PDF size and choose **Review PDF**. Deckle
+lays out the next edition with the same renderer it uses for PDF exports. The
+overview shows every page in order, with its printed label and section. A label
+like B1 marks the start of a new part of the paper. The viewer also shows your
+position in the full PDF.
+
+Open a page and use the arrows to turn pages. **Zoom in** lets you scroll through
+the type at a larger size. **Fit page** returns to the whole sheet. When the
+whole page is visible, the left and right arrow keys turn pages. Esc closes it.
+These are images of the PDF pages rendered locally with PDFium. Reflowable
+editions have different page breaks. Use **Next edition → Live preview** for EPUB.
+
+**Publication checks** flag unavailable or empty sections, an issue without
+content, repeated news headlines or links, missing or unreadable photo references,
+blank pages and a front page that runs onto another sheet. A short continuation
+means a section ends with text confined to the top fifth of a new page. Select a
+warning to inspect the page. These checks are advisory. A short page can be
+intentional, and a clean report cannot guarantee that every source is complete.
+Source notes appear separately. Return to **Next edition** to make changes or
+lock an issue.
+
+Changing size reuses the loaded stories and leaves delivery settings alone.
+The options cover A5, iPad, Kindle Scribe and the three reMarkable sizes.
+For photos, a matching enabled reMarkable takes priority, followed by the first
+matching PDF output and then the screen default. The review uses the next issue’s
+edits and editorial rules and skips the optional AI editor. Unlocked deliveries
+can change when sources update. **Review locked PDF** uses the locked stories
+without a new gather.
+
+Deckle keeps one proof in memory. Opening another preview replaces it. Reload
+sources if the review expires. Reviewing sends nothing, leaves saved reading in
+place and does not add a copy to the archive.
+
+## Sunday Magazine
+
+Choose **Daily → Sunday Magazine**. The arrows move one week at a time, starting
+with the Sunday on or after the next edition. Each paper keeps its own drafts.
+
+- Add a **Feature** for a large headline, a **Photo essay** for full-width
+  pictures, or a **Column** for a named series. On a later Sunday, **Reuse a
+  column** starts with its last byline and an empty manuscript.
+- Open a story to write or add up to three images in **Photo Desk**. Use the
+  arrows to reorder stories. The first story’s first image goes on the cover.
+  **Edit cover** changes the magazine name, headline and cover lines. Leave
+  the headline blank to follow the lead story. The cover preview is a sketch.
+  Check final pagination in **Press Room** when Sunday is the next edition.
+- Choose **Include in edition** when each story has a headline and text and
+  each photo essay has a picture. The supplement starts at M1 in that Sunday’s
+  paper. Sunday picture settings apply. Saving changes to an included issue
+  updates the supplement. **Move to drafts** keeps it out of the paper.
+
+Locking the edition freezes its magazine too. Including a supplement does
+not add a delivery day. It travels with the paper when you build that date.
+The web app saves manuscripts and pictures on your Deckle server in the
+same private writing file as Editor’s Pen.
+
+## Editor’s Pen
+
+Choose a paper in **Daily → Editor’s Pen**, then **New article** or **New letter**.
+Give it a headline, add a byline if you like and write in the space below.
+Separate paragraphs with a blank line. Select words for bold or italic, or
+use the toolbar to add a subhead or quotation. The preview updates as you
+type. On a narrow screen, switch between **Edit** and **Preview**.
+
+**Save draft** keeps the piece out of the paper. Select it and choose **Edit**
+to keep writing. **Include in edition** adds it to the date shown, initially
+the next issue. Choose a date when your paper runs. Each issue can have one
+letter and several original articles. They sit outside the automatic news
+limit. Check placement in **Next edition** and review the PDF in **Press Room**.
+
+Use **Update edition** to revise or reschedule a piece. **Move to drafts**
+withdraws it. Unlock a locked issue before changing its contents, or use
+**Copy to draft** to start another piece from it.
+
+Deckle stores each paper’s Markdown and dates in `editors-pen.json` beside
+its edition edits. The web app previews and saves on your Deckle server.
+Markdown links and image URLs keep only their text. The writer fetches no media and the
+AI editor skips original copy. Included writing travels with the paper to
+the destinations you set up.
+
+## Photo Desk
+
+Open an article or letter in **Editor’s Pen → Photo Desk**. Choose **Add photos**
+or drop images into the editor. Each piece can hold three JPEG, PNG or WebP
+files of up to 24 MB each. Deckle stores resized JPEG copies without camera
+metadata in the manuscript. Keep the originals for other uses. In the web
+app the copies go to your Deckle server when you save.
+
+The first photo leads. Use **Move earlier** or **Move later** to change the
+order. Other photos appear between paragraphs. Choose a wide, square or
+portrait crop and adjust its position. **Original** restores the whole frame.
+Add a caption, photo credit and alt text for readers who can’t see the image.
+Switch between **Color** and **E-ink** to preview without changing delivery.
+
+**Design studio → Photo Desk · default width** sets full width, column
+(half width) or inset (one third) for regular and Sunday issues. A photo’s
+**Print width** can override this. Hiding story photos also hides their
+captions and credits in the edition. Your draft keeps the pictures.
+
+In **Press Room**, a check points to the PDF page for each missing credit,
+missing alt text or small crop (under 600 pixels wide or 250 high).
+Choose **Photo Desk** under a check to edit that photo, update the edition
+and review the PDF again. Unlock a locked edition before changing it.
+
+## Editorial desk
+
+Choose a paper in **Daily → Editorial desk**. **Review stories** loads the same
+sources as a live preview. Change a rule to see the revised selection without
+downloading the stories again. Reload sources to start fresh. The initial headlines
+in Next edition come from the cache. Use the review or live preview to see the
+selection based on the articles themselves.
+
+Rules save automatically for this paper, including Sunday. They start off.
+A locked issue keeps its stories and comparisons. Changes apply to future issues.
+**Reset rules** keeps your followed topics. Use **Unfollow** to remove one.
+
+- **News reading time** targets 10, 20, 30 or 60 minutes at 220 words a minute.
+  Saved reading and extras are separate. The first story stays even if it runs
+  long. Other stories that won't fit are skipped. A story count limit still applies.
+- **Balance sections** takes turns across sections. Your chosen lead and explicitly
+  placed stories get first choice, followed by topics you follow. Enter a phrase
+  or follow a headline to favor similar headlines from your existing sources.
+- **Group related stories** merges copies with the same article URL (ignoring
+  common tracking tags) or identical text of at least 35 words. Related articles
+  share a front-page headline but remain separate inside. A match needs at least
+  three significant headline words in common and 60% overlap with the longer set.
+  Similar headlines can cover different events. Turn grouping off to separate them.
+- **Compare with yesterday** shows wording from yesterday’s local archive next
+  to today’s headline, or compares opening excerpts if the headline is unchanged.
+  This only compares text. It cannot verify a change of fact. Without yesterday’s
+  archive there is nothing to compare.
+
+These rules run locally without an AI service. The optional AI editor can still
+change the final unlocked issue. Example settings in `digest.toml` (zero minutes
+means no time limit) follow.
+
+```toml
+[desk]
+minutes = 20
+balanced = true
+group = true
+updates = true
+following = ["town council", "winter concert"]
+```
+
+## Design studio
+
+Open **Daily → Design studio** and choose the paper you want to change. Try
+**Broadsheet**, **Morning Brief**, **Sunday Review**, **Financial** or **Local**.
+Each sets a starting point. Changes save automatically for this paper. **Reset design**
+returns to the original look. To change one issue’s stories, use [Next edition](#edit-one-edition).
+
+**Sample** uses a local illustration and example stories. **Live preview** loads the
+next issue’s sources once and shows the selected design on those pages. Change the
+design without fetching the stories again. The date stays the same when you switch
+between **Regular edition** and **Sunday**. You can try a Sunday design on Tuesday’s
+stories without moving press time.
+
+Sunday follows the regular design until you change something under **Sunday**.
+**Use regular design** removes that override. Choosing Sunday Review as the regular
+design applies it throughout the week. The issue date still determines when the
+Sunday features appear. A locked issue keeps its studio settings.
+
+The EPUB uses the chosen type, spacing, headline columns and dividers. **Mixed** pairs
+serif text with sans serif headlines. Large print limits headlines to two columns
+and keeps at least regular spacing. A bundled face selected here goes into the EPUB
+and appears on the cover and PDF. **Paper’s own face** keeps the existing
+[masthead setting](#the-titles-typeface). A custom font file stays on your machine.
+Reader font settings can override the EPUB. PDFs use their own typesetting and
+page layout with the selected spacing and story photo treatment.
+
+Under **Story typography**, choose how the articles look in the EPUB and PDF.
+The sample shows the settings even when the next edition has no matching stories.
+
+- **Story opening** leaves the first paragraph plain, makes it bold or starts it
+  with a drop cap. PDF and large print raise the initial above the line. An opening
+  printed on the front page gets the treatment once, never on its continuation.
+- **Pull quotes** sets a passage from a longer story between thin rules or in
+  bold. **Off** removes the extra copy and keeps the quotation in the article.
+  A story without a suitable quotation gets no pull quote.
+- **Between stories** uses a line, a three-dot ornament or white space. The rules
+  under the masthead and section titles are independent.
+
+Choose **Sunday Review** to try drop caps, bold quotes and ornaments together.
+**Morning Brief** uses bold openings and white space and leaves out pull quotes.
+Existing saved papers keep their settings until you make a change.
+
+**Story photos** controls how the paper prints photos from news, original writing and saved stories.
+It leaves source fetching, separate books, weather icons and puzzles alone.
+**As fetched** respects the reader’s color settings. Turning photos off at the
+source still takes precedence.
+
+For a hand-edited `digest.toml`, use `[design]` and optionally `[sunday_design]`.
+Each is a complete design. Omit the Sunday table to follow the regular one.
+
+```toml
+[design]
+face = "caslon"          # a bundled masthead key, omit to keep the paper’s own
+photo_width = "full"     # full, column, inset
+typography = "mixed"     # serif, mixed, sans
+density = "compact"      # compact, regular, airy
+columns = "three"        # one, two, three
+rules = "fine"           # fine, double, bold, none
+pictures = "mono"        # original, mono, none
+
+[sunday_design]
+face = "bodoni"
+density = "airy"
+columns = "one"
+rules = "none"
+```
+
+## Edit one edition
+
+Open **Daily → Next edition**. The date under the masthead is the next scheduled morning
+on your chosen days, or today without a schedule. **Build preview file** builds that date using the
+stories available now. **Send today’s paper** always builds today, even when the draft is
+for a later day.
+
+- Select a headline and choose **Make lead story**. If the headline changes or falls out
+  of the feed before press time, Deckle picks the lead as usual. You can also switch back
+  to automatic selection yourself.
+- **Leave out of this issue** removes a story after the usual section limits. Saved reading
+  stays in the queue. **Restore** makes it eligible again.
+- Enter a **News story limit** and choose **Apply**. The news fills in section order, keeping
+  a spot for a chosen news lead. Clear the field and apply to go back to the section limits.
+  Saved reading, weather and puzzles are separate. The length is an estimate in Paperwhite pages.
+- **Reset edition** clears those choices and this issue’s layout. To change every issue, use **Sections**.
+
+Open **More headlines** below the front page to edit stories from inside the paper.
+Use **Keep as lead** to hold the current lead even if a newer story arrives.
+Deckle keeps choices by date in `edition-edits.json` beside `digest.toml` or in the extra
+paper’s own state folder. Rebuilding the same date uses the same choices. News matches by
+section and exact headline, saved reading by queue entry. These edits require no network call.
+
+### Live preview
+
+In **Daily → Next edition**, choose **Live preview**. Deckle loads the issue’s sources
+once, including saved links and candidates left out of the issue so you can restore
+them. Use **Reload sources** for newer stories. The headlines list can differ from the
+preview when a feed changes or a page won’t load.
+
+Open a headline to read the story and select it for editing. You can also choose a
+story in the editor. Promote it, leave it out, restore it or apply a news limit and
+the front page updates without fetching the sources again. Use the arrows to turn
+pages or jump to a section from the menu. Switch to **Headlines** for the shorter view.
+
+The preview uses the EPUB layout. Paperwhite and Scribe show grayscale pages. The
+iPad view keeps available color. The device sizes are approximate and the counter is
+for the current section. Fonts and page breaks can differ on your reader.
+
+Deckle keeps one open preview in memory. Opening a new one replaces it. The preview skips
+the AI editor and leaves your reading queue, puzzles and delivery schedule alone.
+For an unlocked edition, **Build preview file** still uses the usual settings and current sources.
+
+### Lay out the issue
+
+Choose **Edit headlines** in Live preview. Click a front-page headline, type a new one
+and press Enter to save or Esc to cancel. Drag a headline onto another to move it.
+**Read** turns the links back on. The list beside the page also has up and down buttons.
+The first story leads. Reordering pins the lead and the order for this issue.
+
+Select a story in the list or the story menu. Give a front-page tile a headline alone,
+a brief or a standard opening, or a wide feature. The lead has its own opening. If the
+lead has photos, choose one by number and keep the original shape or crop the center
+to a square or wide picture. The EPUB preview shows the result. Other formats can
+lay out the same stories differently.
+
+Move a news story to another news section with **Section**. Saved reading stays in
+Your Reading. Use **Section order** to move whole sections. **Undo** and **Redo**
+work while the editor stays open. **Layout templates** saves section order and tile
+sizes by position on this device or browser. Choose a saved name to apply it to the
+current stories. Templates leave headlines and photos with the original edition.
+
+### Lock edition
+
+Choose **Lock edition** when the preview is ready. Deckle keeps the stories, photos,
+weather and puzzles shown for that paper and date. Check for missing stories first.
+Locking does not send anything. Builds and scheduled delivery for that date use the
+saved issue, skipping fresh source gathering and the AI editor. **Send today’s paper**
+still uses today’s date. Locking tomorrow’s issue won’t change today’s.
+
+**Unlock edition** discards the snapshot and reloads sources with your dated edits.
+The snapshot is a compressed JSON file named `edition-YYYY-MM-DD.json.gz` beside
+`edition-edits.json`. It can include private reading and subscription content. It stays
+on the machine that builds the paper until unlocked or removed. A damaged snapshot
+stops the build. A missing snapshot means the issue is unlocked.
 
 **Save to tomorrow's paper.** Anything you save during the day prints in the next edition as
 *Your Reading*, whole and with its photos; pieces over 4,000 words become their own book that rides
@@ -123,25 +413,22 @@ gray one shows the color photos in gray, as it would have anyway. `photos = "col
 `"gray"` under `[sync]` settles it for every Kindle, for a Colorsoft Deckle doesn't recognize or
 a house without one any more.
 
-### Tomorrow's paper, so far
+### Next edition
 
-The Daily tab is in rooms, listed down its left side, each with a line on what's in it: **Today**
-(tonight's paper), **Editions** (every edition and how far you read), **Reading** (Your Reading and
-From Your Shelf), **Delivery** (where the paper goes) and **The paper** (its settings and Your
-Day). It opens on Today, the **next** edition, not the last one:
+Daily opens on [Next edition](#edit-one-edition). Use the paper’s name to switch papers
+or open its settings. **Sections** sets the order and sources, **Reading** holds saved
+stories, **Editions** shows past issues and **Delivery** sets where they go.
 
 - **The press bar** says when the paper goes to press ("Goes to press at 05:30 · in 14 h 22 m"),
   with the time and the switch for the morning schedule.
-- **Stop the presses** skips the next scheduled paper, once (`deckle digest stop`). The stop is a
+- **Skip the next paper** skips the next scheduled paper, once (`deckle digest stop`). The stop is a
   date in `press.json` next to `digest.toml`: it lapses by itself after that morning, and
   **Restart the presses** (`deckle digest stop --undo`) lifts it before. A Mac asleep through
-  press time still skips it. **Send now** always sends (`deckle digest run --force`).
-- **Tomorrow's paper, so far** is a sketch of the front page: the masthead with the next
-  edition's number and date, the lead with one line saying why it leads, then a tile per saved
-  article and section in page-plan order. Saved articles appear at once. Your feeds' headlines
-  appear once fetched: their RSS only, each feed at most twice an hour, and only while the tab is
-  on screen. Weather, the lottery, the horoscope and On This Day fill in at press time.
-- **The lead rule** is the press's own: local news leads when there is some; otherwise the first
+  press time still skips it. **Send today’s paper** overrides a stop (`deckle digest run --force`).
+- **The front page** shows the date, lead and a selection of headlines. Saved articles appear
+  at once. Deckle checks RSS headlines when you open the tab or bring it to the front, at most
+  twice an hour per feed. Weather, the lottery, the horoscope and On This Day fill in at press time.
+- **Automatic lead selection** gives local news first choice, then the first
   section in your page plan with a story, saved articles included.
 - **The page plan** lists the sections in order with their budgets. Drag a row (or use the
   arrows) to reorder; pick how many stories Your Reading, Local and each feed print. Each edit
@@ -255,8 +542,10 @@ the Kindle, come in later increments (`docs/superpowers/specs/2026-10-25-interes
 
 ### The front page and section fronts
 
-The first page is laid out like a paper's front: the lead story, then a two-column table of
-headlines from the sections, then **Inside today** linking to each section. A section with two or
+After the lead, the first front-page story of at least 300 words gets a wide slot with
+its reading time, estimated at 220 words per minute. The EPUB shows its first photo when
+there is one. The remaining headlines sit in two columns in the EPUB, followed by
+**Inside today** with links to each section. A section with two or
 more stories opens with **In this section**, a list of its stories. Every story ends with
 **↩ <Section> · ↩ Front page** links back to the section's front and the paper's front page.
 
@@ -264,6 +553,30 @@ Caveats: the ↩ glyph may not render in every Kindle font (it needs a fallback;
 The look on e-ink hasn't been checked on a device yet (see `docs/devices.md`). And since the
 Kindle records the furthest position you reached, jumping from the front page to a late section
 counts every earlier section as reached in *How far you read* (see below).
+
+### Earlier coverage
+
+Deckle checks the previous seven dates in this paper's [Morgue](#the-morgue). When two
+headlines in the same news section share at least three significant words and most of
+their wording, **Earlier coverage** prints the earlier date and headline under today's
+headline. You can compare the two yourself. A match can be wrong, and a renamed story
+can slip through. Repeated headlines and recurring features are skipped. Only local
+archive files are used, after the optional AI editor has finished.
+
+### The Sunday edition
+
+A paper dated Sunday gets a longer opening on the front page, roughly 180 words instead
+of 110. The longest eligible story among the other front-page headlines and the articles
+in Your Reading gets the wide slot. Your chosen lead stays in place.
+
+**The week in review** prints up to one headline per day from Monday through Saturday,
+favoring each day's lead. Only sections still in the paper count. Missing dates, stories
+you left out and headlines already in Sunday's news are skipped. With no eligible
+headlines the review stays out. If you play the word ladder, look for the six- or
+seven-step **Sunday challenge** on the puzzle page and its answer on Monday.
+
+The date on the paper decides this, including in Live preview. Your delivery schedule stays
+the same.
 
 ### Other places
 

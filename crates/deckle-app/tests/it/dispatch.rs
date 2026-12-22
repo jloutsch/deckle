@@ -234,6 +234,21 @@ fn web_mode_schedule_shows_as_on_everywhere() {
     assert_eq!(dispatch(&ctx, "schedule_get", Value::Null).unwrap(), v);
     let next = dispatch(&ctx, "daily_next", Value::Null).unwrap();
     assert_eq!(next["press"]["at"], json!("06:15"));
+    let edit = |date: &Value, change: Value| {
+        dispatch(&ctx, "daily_edit", json!({"date":date,"change":change}))
+    };
+    assert!(edit(&json!("2000-01-01"), json!("reset")).is_err());
+    assert!(edit(&next["date"], json!({"limit":0})).is_err());
+    let limited = edit(&next["date"], json!({"limit":5})).unwrap();
+    assert_eq!(limited["edits"]["limit"], 5);
+    assert_eq!(
+        dispatch(&ctx, "daily_next", Value::Null).unwrap()["edits"],
+        limited["edits"]
+    );
+    assert_eq!(
+        edit(&next["date"], json!("reset")).unwrap()["edits"],
+        next["edits"]
+    );
     let papers = dispatch(&ctx, "papers_list", Value::Null).unwrap();
     assert_eq!(papers["papers"][0]["installed"], json!(true), "{papers}");
     let stopped = dispatch(&ctx, "press_stop", json!({"on": true})).unwrap();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // When the paper goes to press (Daily tab redesign §3): the press line, the switch, the time and
 // the days, where it goes, and Send now / Preview / Skip the next paper.
+import { useT } from "./i18n";
 import { useCapabilities } from "./capabilities";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -12,6 +13,7 @@ import type { Day, Press } from "./types";
 const DAY_NAMES: Record<Day, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
 
 export default function PressCard({
+  editing,
   press,
   time,
   days,
@@ -26,6 +28,7 @@ export default function PressCard({
   onDelivery,
   children,
 }: {
+  editing: boolean;
   press: Press | null;
   time: string;
   days: Day[];
@@ -42,6 +45,7 @@ export default function PressCard({
   /** The last run's result, and the last-built line. */
   children?: ReactNode;
 }) {
+  const t = useT();
   const caps = useCapabilities();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -82,11 +86,11 @@ export default function PressCard({
         </button>
       </p>
       <div className="paper-actions">
-        <button className="primary" disabled={!!running} onClick={() => onRun(true)}>
-          {running === "send" ? "Building and sending…" : "Send now"}
+        <button className="primary" disabled={editing || !!running} onClick={() => onRun(true)}>
+          {running === "send" ? "Building and sending…" : t("edition.send")}
         </button>
-        <button className="ghost" disabled={!!running} onClick={() => onRun(false)}>
-          {running === "preview" ? "Building preview…" : "Preview"}
+        <button className="ghost" disabled={editing || !!running} onClick={() => onRun(false)}>
+          {t(running === "preview" ? "proof.building" : "proof.build")}
         </button>
         {press?.stopped ? (
           <button className="quiet" onClick={onRestart}>
@@ -94,7 +98,7 @@ export default function PressCard({
           </button>
         ) : (
           press?.next && (
-            <button className="quiet" disabled={!!running} onClick={onStop}>
+            <button className="quiet" disabled={editing || !!running} onClick={onStop}>
               Skip the next paper
             </button>
           )

@@ -155,3 +155,30 @@ fn at_most_three() {
     let g = gather(&config(true, true), nudges);
     assert_eq!(g.edition.sections.len(), 1 + 3 * 2);
 }
+
+#[test]
+fn sunday_review_precedes_nudges_without_changing_their_links() {
+    let mut cfg = config(true, true);
+    cfg.sections = vec![SectionKind::Local];
+    let opts = GatherOptions {
+        nudges: vec![nudge("local arts", "Local arts")],
+        history: vec![deckle_digest::newspaper::EarlierStory {
+            teaser: None,
+            date: "2026-12-18".parse().unwrap(),
+            section: "local".into(),
+            title: "Winter festival".into(),
+            lead: true,
+        }],
+        ..Default::default()
+    };
+    let g = deckle_digest::gather_with(
+        &cfg,
+        "2026-12-20".parse().unwrap(),
+        "2026-12-20T10:00:00Z".parse().unwrap(),
+        &Offline,
+        &opts,
+    );
+    assert!(file(&g, "s2.xhtml").contains("Winter festival"));
+    assert!(file(&g, "s3.xhtml").contains("href=\"s4.xhtml\""));
+    assert_eq!(g.without_nudges().edition.sections.len(), 2);
+}

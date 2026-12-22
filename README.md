@@ -5,8 +5,8 @@
 <h1 align="center">Deckle</h1>
 
 <p align="center">
-  <strong>A morning paper for your e-ink reader, set on your own computer.</strong><br>
-  And the books you own, finished like the store's.
+  <strong>Your morning paper, printed on e-ink.</strong><br>
+  Make tomorrow's edition, prepare books and manage your readers from one desktop app.
 </p>
 
 <p align="center">
@@ -23,18 +23,20 @@
   &nbsp;·&nbsp;
   <a href="https://casavargas.app/deckle/">Website</a>
   &nbsp;·&nbsp;
+  <a href="https://casavargas.app/deckle/whats-new/">What's new</a>
+  &nbsp;·&nbsp;
   <a href="#docs">Docs</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/readme/hero.jpg" alt="Deckle's Daily tab, showing tomorrow's paper so far, with the front page it printed standing in front of it on an e-reader. Shown with a fictional town.">
+  <img src="docs/screenshots/readme/hero.jpg" width="960" alt="Daily’s Next edition with a selected headline, Make lead story, a 30-page estimate and a 5:30 am press time. Fictional edition.">
 </p>
 
-Every morning Deckle builds a real newspaper from your town's news and weather, your RSS feeds,
-the topics you follow and the articles you saved, and has it waiting on your Kindle, Kobo,
-PocketBook or reMarkable before you're up. It also turns the EPUBs, Word documents, PDFs and notes
-you own into Kindle books that behave like store books: Enhanced Typesetting, a cover that stays,
-real page numbers, X-Ray and Word Wise.
+Choose your town, feeds and interests. Save an article during the day and see it on tomorrow's
+front page. Deckle puts the edition on your Kindle, Kobo, PocketBook or reMarkable while you sleep.
+
+[Browse your library](#books), [make a puzzle book](#puzzle-books) or [check what's on a reader](#your-devices).
+The screenshots use sample data and public-domain books.
 
 - **Local.** There's no Deckle server. The paper is fetched, set and kept on your machine. No
   account, no subscription, no telemetry, and [every network call is listed](#what-goes-online).
@@ -65,6 +67,33 @@ finish. Deckle sets one each morning:
 
 - **The front page is the cover.** Masthead, date, weather and the lead headlines, so your
   reader's library tile is today's paper. Ten masthead faces to choose from.
+- **[Press Room](docs/daily.md#press-room).** See every page of the PDF, open one
+  to check the type and follow warnings straight to the page that needs a look.
+- **[Sunday Magazine](docs/daily.md#sunday-magazine).** Make a cover, write features
+  and photo essays, and bring a column back each week with fresh copy.
+- **[Photo Desk](docs/daily.md#photo-desk).** Illustrate an article or letter,
+  crop photos and check how they’ll look in color or on e-ink.
+- **[Editor’s Pen](docs/daily.md#editors-pen).** Write your own articles and a
+  letter to your readers. Save drafts and choose which issue gets each piece.
+- **[Editorial desk](docs/daily.md#editorial-desk).** Set a reading time for the news,
+  balance sections and follow a topic. Group related coverage under one front-page
+  headline and compare the wording with yesterday’s edition.
+- **[Design studio](docs/daily.md#design-studio).** Start with one of five designs. Choose
+  the type, spacing, headline columns and photos. Try a drop cap, set a pull quote in
+  bold or put a small ornament between stories. Give Sunday a look of its own.
+- **Edit just the next edition.** Pick a headline for the lead, leave a story out or set a
+  news limit. The page estimate changes with your choices. Saved articles you leave out wait
+  for the next paper. [How it works](docs/daily.md#edit-one-edition).
+- **[Live preview](docs/daily.md#live-preview).** Turn pages, open a story and make it
+  the lead. Drag headlines into order, rewrite one, crop the lead photo or give a story more
+  space. Save a layout to use again. Try it at Paperwhite, Scribe or iPad size.
+- **[Lock edition](docs/daily.md#lock-edition).** Keep the paper you approved for that date.
+  New headlines won’t replace your choices before delivery.
+  **Build preview file** makes a copy for your reader.
+- **Follow a story.** A related headline from the past week appears under today's news,
+  with its date. Deckle checks the papers you kept on this computer.
+- **[The Sunday edition](docs/daily.md#the-sunday-edition).** A longer opening, a featured
+  read, a look back at the week and a harder word ladder if you play.
 - **Whole stories, with photos.** Each story is pulled in full, the way Reader View does it, with
   photos turned grayscale for e-ink, or kept in color for a Colorsoft. Nothing opens a browser. A paywalled story runs as a brief.
 - **Your town and what you follow.** Weather, local news for your town and any other place, each
@@ -92,7 +121,7 @@ finish. Deckle sets one each morning:
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/readme/daily-sections.jpg" alt="The Daily tab, Sections: every section of the paper in one list, in print order, with weather, local news, Your Reading, feeds, From Your Shelf, the puzzle and the horoscope"></td>
-    <td width="50%"><img src="docs/screenshots/readme/daily-delivery.jpg" alt="The Daily tab, Delivery: the Kindle over USB and by email, a reMarkable Paper Pro, an iPad through iCloud Drive, and Kobo and PocketBook found automatically"></td>
+    <td width="50%"><img src="docs/screenshots/readme/daily-delivery.jpg" alt="Delivery options for a Kindle over USB or email, a reMarkable, an iPad folder, Kobo and PocketBook."></td>
   </tr>
   <tr>
     <td><b>Sections.</b> One list, in the order you'll read it, saved as you go.</td>
@@ -113,11 +142,11 @@ Every setting is in [docs/daily.md](docs/daily.md).
   <img src="docs/screenshots/readme/books-library.jpg" alt="The Books tab: a library of public-domain novels with their covers, beside the To send queue, ready for a Kindle Paperwhite">
 </p>
 
-A book you load onto a Kindle yourself is second-class. Amazon's own Send to Kindle drops Enhanced
-Typesetting, X-Ray and Word Wise; the cover often goes grey; there are no real page numbers.
-calibre plugins and forum recipes fix each of these one at a time, and they conflict. Deckle runs
-it all as one pipeline and picks the right trade-off for the Kindle that's plugged in. Drop the
-books in, plug the Kindle in, press **Send**.
+Browse by cover or group books by series to see which volumes are missing. Drop books into
+**To send**, select your reader and press **Send**. Deckle prepares EPUBs, Word documents,
+PDFs and notes for the reader you chose.
+
+For a Kindle, Deckle can add:
 
 - **Enhanced Typesetting (KFX)**, with approximate page numbers, made by Deckle's
   [built-in converter (beta)](docs/books.md#the-built-in-converter-beta), or by Kindle
@@ -136,13 +165,13 @@ books in, plug the Kindle in, press **Send**.
 
 <table>
   <tr>
-    <td width="38%"><img src="docs/screenshots/readme/books-drawer.jpg" alt="A book's drawer before sending: typography fixes counted, its cover, the EBOK mode with Deckle's thumbnail, X-Ray and Word Wise, and chapter one after the typography pass"></td>
+    <td width="38%"><img src="docs/screenshots/readme/books-drawer.jpg" alt="The Details tab for Pride and Prejudice, with Jane Austen as the author, a description, publication year and tags."></td>
     <td>
-      <b>Before you send.</b> Click any book to see what Deckle will do to it: the fixes counted,
-      the cover and the mode, and why. Then the first page of chapter one as a Kindle sets it,
-      <b>Before</b> and <b>After</b>.<br><br>
-      The drawer also edits the book's details (title, authors, series, description, tags), with
-      Open Library suggesting what's missing, and lets you swap the cover.
+      <b>Details.</b> Open a book to edit its title, authors, series, description and tags.
+      Deckle saves these edits in its library copy. Ask Open Library for missing details
+      or switch to <b>Cover</b> to choose a different image.<br><br>
+      <b>On the Kindle.</b> Check the typography fixes, cover and delivery mode. Compare
+      the first page of chapter one with <b>Before</b> and <b>After</b>.<br><br>
       <b>Change title &amp; author for this send…</b>, on a queued book's menu, changes them in the
       copy that's sent and leaves the file you added as it is.
     </td>
@@ -207,8 +236,8 @@ Details are in [docs/puzzle-books.md](docs/puzzle-books.md).
 
 ## Your devices
 
-The **Devices** tab has a page for each Kindle and each other reader that's connected: a Kobo or
-PocketBook plugged in, or a reMarkable over its USB web interface or SSH.
+Open **Devices** and choose a connected Kindle, Kobo, PocketBook or reMarkable. Browse its
+library, check free space and back up books before making room for more.
 
 <p align="center">
   <img src="docs/screenshots/readme/kindle-shelf.jpg" alt="The Devices tab with a Kindle Paperwhite chosen, on its Shelf: books in progress with their percentages, and every book on the Kindle with its cover and progress">
@@ -318,6 +347,10 @@ Deckle goes online only for:
 |---|---|---|
 | Update check (`latest.json` from this repo's Releases); the update itself only when you click Update | each launch | on |
 | Word Wise dictionary (12 MB, from this repo's Releases) | once, the first time a book gets Word Wise | on |
+| Editor’s Pen and Sunday Magazine in the web app send text to your Deckle server for preview and send the text and attached photos when you save | while writing or saving | desktop keeps it local |
+| Review PDF in the Press Room loads the Daily’s sources, including saved links | when you review an unlocked issue or reload sources | off until opened |
+| Review stories in the Editorial desk loads the Daily’s sources, including saved links | when you review an unlocked issue or reload sources | off until opened |
+| Live preview in Next edition or Design studio loads the Daily’s sources, including saved links | when you open an unlocked preview or choose Reload sources | off until opened |
 | The Daily's sources, and optional email delivery through your own SMTP account | each edition | off until you set it up |
 | An AI model for X-Ray, chapter recaps, the Daily's editor, or a puzzle book's clues and theme; nowhere online when it runs on this computer | each book, edition or puzzle book that uses it | off |
 | The local model itself, downloaded by Ollama | when you press **Download** in Settings → AI, or run `deckle llm pull` | only when you ask |
@@ -329,7 +362,7 @@ Deckle goes online only for:
 | Engravings for the Kitchen Book, from an image service you choose, with your own key | each recipe you ask it to draw | off |
 
 <p align="center">
-  <img src="docs/screenshots/readme/settings-online.jpg" width="720" alt="Settings, Online and privacy: each optional lookup with what it sends and where, and the two that always run, with what they carry">
+  <img src="docs/screenshots/readme/settings-online.jpg" width="720" alt="Online and privacy settings for missing book details, cover matching, Wikipedia summaries and optional AI features.">
 </p>
 
 KOReader over Wi-Fi (off until you turn it on) is a server, not a lookup: it listens on every

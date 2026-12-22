@@ -27,7 +27,8 @@ fn text_of(n: roxmltree::Node) -> String {
 
 /// Classes whose elements aren't story text: the byline, links, rules, the section's own list,
 /// the "unavailable" note.
-const NOT_STORY: [&str; 9] = [
+const NOT_STORY: [&str; 10] = [
+    "earlier",
     "meta",
     "link",
     "rule",
@@ -98,7 +99,7 @@ pub fn sidecar_from_epub(epub: &Path, date: NaiveDate) -> io::Result<Sidecar> {
                 // The byline paragraph, then the teaser paragraph, follow the headline.
                 let teaser = n
                     .next_siblings()
-                    .filter(|s| s.is_element())
+                    .filter(|s| s.is_element() && !has_class(*s, "earlier"))
                     .nth(2)
                     .filter(|p| p.has_tag_name("p"))
                     .map(|p| text_of(p).trim().to_owned())
@@ -119,6 +120,7 @@ pub fn sidecar_from_epub(epub: &Path, date: NaiveDate) -> io::Result<Sidecar> {
                         !(s.has_tag_name("table")
                             || s.has_tag_name("h2")
                             || s.has_tag_name("ul")
+                            || has_class(*s, "feature")
                             || has_class(*s, "jump"))
                     })
                     .filter(|s| !NOT_STORY.iter().any(|c| has_class(*s, c)))

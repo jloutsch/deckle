@@ -50,6 +50,17 @@ pub fn next_press(at: (u8, u8), now: DateTime<Tz>) -> DateTime<Tz> {
 
 /// The press clock: when a stopped morning is the next press, the paper after it.
 pub fn press(at: Option<(u8, u8)>, stopped: Option<NaiveDate>, now: DateTime<Tz>) -> Press {
+    scheduled(at, stopped, now, &[])
+}
+
+/// Respect the paper's weekday switches both before and after skipping an issue.
+pub fn scheduled(
+    at: Option<(u8, u8)>,
+    stopped: Option<NaiveDate>,
+    now: DateTime<Tz>,
+    days: &[crate::config::Day],
+) -> Press {
+    use chrono::Datelike;
     let tz = now.timezone();
     let Some(at) = at else {
         return Press {
@@ -60,13 +71,29 @@ pub fn press(at: Option<(u8, u8)>, stopped: Option<NaiveDate>, now: DateTime<Tz>
             since: on(now.date_naive(), (0, 0), tz).fixed_offset(),
         };
     };
-    let first = next_press(at, now);
-    let since = on(first.date_naive() - Days::new(1), at, tz);
+    let allowed = |mut date: NaiveDate| {
+        while !days.is_empty()
+            && !days
+                .contains(&crate::config::Day::ALL[date.weekday().num_days_from_monday() as usize])
+        {
+            date = date + Days::new(1);
+        }
+        on(date, at, tz)
+    };
+    let first = allowed(next_press(at, now).date_naive());
+    let mut previous = first.date_naive() - Days::new(1);
+    while !days.is_empty()
+        && !days
+            .contains(&crate::config::Day::ALL[previous.weekday().num_days_from_monday() as usize])
+    {
+        previous = previous - Days::new(1);
+    }
+    let since = on(previous, at, tz);
     // Only a stop on the next press shows: one whose morning has passed is spent (it lapses at
     // midnight for `digest run`), and one further on isn't what the bar is about.
     let stopped = stopped.filter(|s| *s == first.date_naive());
     let next = match stopped {
-        Some(s) => on(s + Days::new(1), at, tz),
+        Some(s) => allowed(s + Days::new(1)),
         None => first,
     };
     Press {

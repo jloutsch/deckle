@@ -60,7 +60,12 @@ pub fn candidates(g: &Gathered) -> Vec<Candidate> {
             Tier::Feed
         };
         for (a, art) in section.articles.iter().enumerate() {
-            if tier != Tier::Reading && is_recurring_feature(&art.title) {
+            if art.extra.secondary() {
+                continue;
+            }
+            if tier != Tier::Reading
+                && is_recurring_feature(art.extra.source.as_ref().map_or(&art.title, |s| &s.title))
+            {
                 continue;
             }
             out.push(Candidate {
@@ -78,10 +83,21 @@ pub fn candidates(g: &Gathered) -> Vec<Candidate> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrontPlan {
     pub lead: Option<(usize, usize)>,
+    /// Reading time when the first tile is a wide feature.
+    pub feature_minutes: Option<usize>,
     pub tiles: Vec<(usize, usize)>,
 }
 
 impl FrontPlan {
+    /// A feature can be placed anywhere by the editor. Automatic features go first.
+    pub(crate) fn minutes(&self, index: usize, article: &crate::Article) -> Option<usize> {
+        if article.extra.size == crate::next::layout::Size::Feature {
+            Some(crate::print::words(&article.body).div_ceil(220).max(1))
+        } else {
+            self.feature_minutes.filter(|_| index == 0)
+        }
+    }
+
     /// Whether the front page already prints this story (as the lead or a tile).
     pub fn contains(&self, s: usize, a: usize) -> bool {
         self.lead == Some((s, a)) || self.tiles.contains(&(s, a))
@@ -123,7 +139,10 @@ pub fn news_headlines(g: &Gathered, max: usize) -> Vec<(usize, usize)> {
     g.edition
         .headlines(&g.news, usize::MAX)
         .into_iter()
-        .filter(|&(s, a)| !is_recurring_feature(&g.edition.sections[s].articles[a].title))
+        .filter(|&(s, a)| {
+            let art = &g.edition.sections[s].articles[a];
+            !art.extra.secondary() && !is_recurring_feature(&art.title)
+        })
         .take(max)
         .collect()
 }
@@ -131,12 +150,62 @@ pub fn news_headlines(g: &Gathered, max: usize) -> Vec<(usize, usize)> {
 /// The lead by [`lead`], then the [`news_headlines`], minus the lead.
 pub fn front_plan(g: &Gathered) -> FrontPlan {
     let lead = crate::cover::lead_of(g);
-    let tiles = news_headlines(g, TILES + 1)
+    let mut tiles: Vec<_> = news_headlines(g, TILES + 1)
         .into_iter()
         .filter(|&t| Some(t) != lead)
         .take(TILES)
         .collect();
-    FrontPlan { lead, tiles }
+    let mut ranked: Vec<_> = candidates(g)
+        .into_iter()
+        .filter_map(|c| {
+            let pos = (c.section, c.article);
+            let rank = g.edition.sections[c.section].articles[c.article]
+                .extra
+                .rank?;
+            (Some(pos) != lead).then_some((rank, pos))
+        })
+        .collect();
+    if !ranked.is_empty() {
+        ranked.sort_by_key(|p| p.0);
+        tiles.retain(|t| !ranked.iter().any(|p| p.1 == *t));
+        tiles.splice(0..0, ranked.into_iter().map(|p| p.1));
+        tiles.truncate(TILES);
+        return FrontPlan {
+            lead,
+            tiles,
+            feature_minutes: None,
+        };
+    }
+    let sunday = crate::newspaper::sunday(g.edition.date);
+    let mut choices = tiles.clone();
+    if sunday && let Some(s) = g.reading {
+        choices.extend(
+            (0..g.edition.sections[s].articles.len())
+                .map(|a| (s, a))
+                .filter(|&id| Some(id) != lead),
+        );
+    }
+    // Weekdays keep editorial order. On Sunday give the longest piece room.
+    let mut eligible = choices.into_iter().filter_map(|(s, a)| {
+        let words = crate::print::words(&g.edition.sections[s].articles[a].body);
+        (words >= 300).then_some(((s, a), words))
+    });
+    let feature = if sunday {
+        eligible.max_by_key(|(_, words)| *words)
+    } else {
+        eligible.next()
+    };
+    let feature_minutes = feature.map(|(id, words)| {
+        tiles.retain(|&t| t != id);
+        tiles.insert(0, id);
+        tiles.truncate(TILES);
+        words.div_ceil(220)
+    });
+    FrontPlan {
+        lead,
+        tiles,
+        feature_minutes,
+    }
 }
 
 #[cfg(test)]
@@ -219,6 +288,7 @@ mod tests {
                 date: chrono::NaiveDate::from_ymd_opt(2026, 10, 23).unwrap(),
                 place: String::new(),
                 weather_line: None,
+                design: Default::default(),
                 masthead: Default::default(),
                 sections: vec![
                     section("reading", "Your Reading", vec![story("Saved", true)]),

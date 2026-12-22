@@ -18,7 +18,7 @@ pub const READS_PREFIX: &str = "deckle-reads-";
 const WORDS_PER_MINUTE: usize = 230;
 
 /// A saved article that became its own book.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LongRead {
     pub id: String,
     pub title: String,
@@ -219,6 +219,7 @@ pub fn section(
     let mut long_reads = Vec::new();
     let mut outcomes = Vec::new();
     for (e, g) in entries.iter().zip(got) {
+        let before = articles.len();
         match g {
             Got::Story(a) => {
                 articles.push(a);
@@ -236,11 +237,11 @@ pub fn section(
             Got::Retry(why) => outcomes.push((e.id.clone(), Outcome::Failed(why))),
             Got::Withheld(why) => outcomes.push((e.id.clone(), Outcome::Waiting(why))),
         }
+        if let Some(article) = articles.get_mut(before) {
+            article.extra.saved_id = Some(e.id.clone());
+        }
     }
-    let kicker = match articles.len() {
-        1 => "1 article you saved".to_owned(),
-        n => format!("{n} articles you saved"),
-    };
+    let kicker = saved_count(articles.len());
     let section = Section {
         weather: None,
         puzzle: None,
@@ -252,6 +253,13 @@ pub fn section(
         unavailable: None,
     };
     (section, long_reads, outcomes)
+}
+
+pub(crate) fn saved_count(count: usize) -> String {
+    match count {
+        1 => "1 article you saved".to_owned(),
+        n => format!("{n} articles you saved"),
+    }
 }
 
 #[cfg(test)]

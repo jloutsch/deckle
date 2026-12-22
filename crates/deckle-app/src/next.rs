@@ -55,16 +55,17 @@ pub fn next_at(
 }
 
 /// Stops the next scheduled edition (`on`), or restarts the presses.
-pub fn stop_at(
+fn stop_at(
     digest: &Path,
+    paper: Option<&str>,
     on: bool,
     at: Option<(u8, u8)>,
     now: DateTime<Tz>,
 ) -> Result<(), String> {
-    let cfg = config_at(digest, None)?;
+    let cfg = config_at(digest, paper)?;
     let stop = match on {
         true => Some(
-            deckle_digest::press::press(at, None, now)
+            deckle_digest::press::scheduled(at, None, now, &cfg.schedule.days)
                 .next
                 .map(|n| n.date_naive())
                 .ok_or("nothing is scheduled; there's no press to stop")?,
@@ -108,6 +109,216 @@ pub fn daily_next(paper: Option<String>) -> Result<NextPaper, String> {
     )
 }
 
+use deckle_digest::{Config, Gathered, newspaper::EarlierStory};
+use std::sync::{Arc, Mutex};
+pub mod press;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Live,
+    Studio,
+    Desk,
+    Press,
+}
+
+struct Loaded {
+    pen_revision: u64,
+    mode: Mode,
+    pdf: Mutex<Option<Arc<press::Cached>>>,
+    id: u64,
+    locked: bool,
+    cfg: Config,
+    gathered: Gathered,
+    history: Vec<EarlierStory>,
+}
+static LAST: Mutex<Option<Arc<Loaded>>> = Mutex::new(None);
+
+/// A single, replaceable proof. The snapshot number is only a freshness check. Never
+/// use it to choose a paper or to read another configuration's gathered stories.
+pub fn daily_proof(
+    paper: Option<String>,
+    date: String,
+    snapshot: Option<u64>,
+    section: Option<String>,
+    studio: Option<deckle_digest::design::Design>,
+    desk: Option<deckle_digest::desk::Desk>,
+) -> Result<Option<deckle_digest::render::proof::Proof>, String> {
+    let mode = match (studio.is_some(), desk.is_some()) {
+        (true, true) => return Err("Choose one preview mode".into()),
+        (true, false) => Mode::Studio,
+        (false, true) => Mode::Desk,
+        _ => Mode::Live,
+    };
+    let Some(loaded) = load_proof(paper, date, snapshot, mode)? else {
+        return Ok(None);
+    };
+    let g = prepare(&loaded, studio, desk)?;
+    Ok(Some(deckle_digest::render::proof::prepared(
+        loaded.id,
+        &g,
+        section.as_deref(),
+    )))
+}
+
+fn load_proof(
+    paper: Option<String>,
+    date: String,
+    snapshot: Option<u64>,
+    mode: Mode,
+) -> Result<Option<Arc<Loaded>>, String> {
+    static ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    static LOAD: Mutex<()> = Mutex::new(());
+    let mut cfg = config_at(&digest_path(), paper.as_deref())?;
+    // Only the studio can re-style a gather. Keep every source setting in the cache key.
+    if mode == Mode::Studio {
+        cfg.design = None;
+        cfg.sunday_design = None;
+    }
+    if mode == Mode::Desk {
+        cfg.desk = Default::default();
+    }
+    let day = date.parse().map_err(|_| "Invalid edition date")?;
+    let locked = deckle_digest::next::approval::exists(&cfg, day);
+    let pen_revision = if locked {
+        0
+    } else {
+        deckle_digest::next::pen::load(&cfg)?.revision
+    };
+    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let loaded = if let Some(id) = snapshot {
+        let Some(found) = last().clone().filter(|s| {
+            s.pen_revision == pen_revision
+                && s.mode == mode
+                && s.locked == locked
+                && s.id == id
+                && s.cfg == cfg
+                && s.gathered.edition.date == day
+        }) else {
+            return Ok(None);
+        };
+        found
+    } else {
+        let _guard = LOAD.lock().map_err(|_| "Preview unavailable")?;
+        if daily_next(paper)?.date != day {
+            return Ok(None);
+        }
+        let id = ID.fetch_add(1, Ordering::Relaxed);
+        let (gathered, history) = match deckle_digest::next::approval::load(&cfg, day)? {
+            Some(g) => (g, Vec::new()),
+            None => deckle_cli::gather_proof(&digest_path(), &cfg, day)?,
+        };
+        let fresh = Arc::new(Loaded {
+            pen_revision,
+            id,
+            locked,
+            mode,
+            pdf: Mutex::new(None),
+            cfg: cfg.clone(),
+            gathered,
+            history,
+        });
+        *last() = Some(fresh.clone());
+        fresh
+    };
+    Ok(Some(loaded))
+}
+
+fn prepare(
+    loaded: &Loaded,
+    studio: Option<deckle_digest::design::Design>,
+    desk: Option<deckle_digest::desk::Desk>,
+) -> Result<Gathered, String> {
+    let mut g = loaded.gathered.clone();
+    if !loaded.locked {
+        let edits = deckle_digest::next::edits::load(&loaded.cfg, g.edition.date)?;
+        if let Some(design) = studio {
+            g.edition.design = design;
+        }
+        deckle_digest::render::proof::apply(
+            &mut g,
+            &loaded.history,
+            &edits,
+            desk.as_ref().unwrap_or(&loaded.cfg.desk),
+        );
+    }
+    Ok(g)
+}
+
+static WRITER: Mutex<()> = Mutex::new(());
+use deckle_digest::next::pen;
+
+pub fn daily_magazine(
+    paper: Option<String>,
+    change: deckle_digest::next::magazine::Change,
+) -> Result<pen::Book, String> {
+    let _guard = WRITER.lock().map_err(|_| "Edition editor unavailable")?;
+    let cfg = config_at(&digest_path(), paper.as_deref())?;
+    deckle_digest::next::magazine::save(&cfg, change)
+}
+
+pub fn daily_pen(paper: Option<String>, change: Option<pen::Change>) -> Result<pen::Book, String> {
+    let _guard = WRITER.lock().map_err(|_| "Edition editor unavailable")?;
+    let cfg = config_at(&digest_path(), paper.as_deref())?;
+    if let Some(change) = change {
+        pen::save(&cfg, change)
+    } else {
+        pen::load(&cfg)
+    }
+}
+
+pub fn daily_pen_preview(body: String) -> Result<String, String> {
+    if body.len() > 400_000 {
+        return Err("The manuscript is too long.".into());
+    }
+    Ok(pen::markdown(&body))
+}
+
+/// Apply a single intent to a fresh local view. A stale browser cannot edit a different issue.
+pub fn daily_edit(
+    paper: Option<String>,
+    date: String,
+    change: deckle_digest::next::edits::Change,
+) -> Result<NextPaper, String> {
+    let _guard = WRITER.lock().map_err(|_| "Edition editor unavailable")?;
+    let draft = daily_next(paper.clone())?;
+    if draft.date.to_string() != date {
+        return Err("The edition date changed. Refresh the paper.".into());
+    }
+    let cfg = config_at(&digest_path(), paper.as_deref())?;
+    use deckle_digest::next::{
+        approval,
+        edits::{self, Change},
+    };
+    match change {
+        Change::Unlock => approval::unlock(&cfg, draft.date)?,
+        Change::Lock { snapshot, edits } => {
+            let loaded = LAST
+                .lock()
+                .map_err(|_| "Preview unavailable")?
+                .clone()
+                .filter(|s| {
+                    !s.locked
+                        && s.mode == Mode::Live
+                        && s.id == snapshot
+                        && s.cfg == cfg
+                        && s.gathered.edition.date == draft.date
+                })
+                .ok_or("Reload the preview before locking.")?;
+            if loaded.pen_revision != pen::load(&cfg)?.revision {
+                return Err("The writing changed. Reload the preview before locking.".into());
+            }
+            if edits != edits::load(&cfg, draft.date)? {
+                return Err("The layout changed. Check the preview.".into());
+            }
+            let mut g = loaded.gathered.clone();
+            deckle_digest::render::proof::apply(&mut g, &loaded.history, &edits, &cfg.desk);
+            approval::lock(&cfg, &g)?;
+        }
+        other => edits::update(&cfg, now().date_naive(), &draft, other)?,
+    }
+    daily_next(paper)
+}
+
 /// Runs `f` unless another call holding `flag` is still running; says whether it ran.
 fn single_flight(flag: &AtomicBool, f: impl FnOnce()) -> bool {
     if flag.swap(true, Ordering::AcqRel) {
@@ -123,6 +334,10 @@ static REFRESHING: AtomicBool = AtomicBool::new(false);
 
 /// Checks the feeds for headlines (each URL at most twice an hour), then the view.
 pub fn daily_next_refresh(paper: Option<String>) -> Result<NextPaper, String> {
+    let view = daily_next(paper.clone())?;
+    if view.locked {
+        return Ok(view);
+    }
     let mut out = Ok(());
     single_flight(&REFRESHING, || {
         out = config_at(&digest_path(), paper.as_deref()).and_then(|cfg| {
@@ -139,7 +354,13 @@ pub fn daily_next_refresh(paper: Option<String>) -> Result<NextPaper, String> {
 /// Stop the presses is the household's (one `press.json`, as in the CLI): it stops the
 /// selected paper's next edition date for every paper.
 pub fn press_stop(on: bool, paper: Option<String>) -> Result<NextPaper, String> {
-    stop_at(&digest_path(), on, schedule_at(paper.as_deref()), now())?;
+    stop_at(
+        &digest_path(),
+        paper.as_deref(),
+        on,
+        schedule_at(paper.as_deref()),
+        now(),
+    )?;
     daily_next(paper)
 }
 
@@ -197,12 +418,12 @@ mod tests {
             )
             .unwrap()
         };
-        stop_at(&digest, true, Some((5, 30)), now()).unwrap();
+        stop_at(&digest, None, true, Some((5, 30)), now()).unwrap();
         let p = paper(&digest);
         assert_eq!(p.press.stopped, Some(now().date_naive() + Days::new(1)));
         assert_eq!(p.date, now().date_naive() + Days::new(2));
         assert!(dir.path().join("press.json").exists());
-        stop_at(&digest, false, Some((5, 30)), now()).unwrap();
+        stop_at(&digest, None, false, Some((5, 30)), now()).unwrap();
         assert_eq!(paper(&digest).press.stopped, None);
     }
 
@@ -246,13 +467,23 @@ mod tests {
                 .count()
         };
         assert_eq!((sent(&p), sent(&main)), (1, 0));
+        use deckle_digest::next::edits::{self, Change};
+        let kid = config_at(&digest, Some("kid")).unwrap();
+        edits::update(&kid, now().date_naive(), &p, Change::Limit(Some(3))).unwrap();
+        assert_eq!(edits::load(&kid, p.date).unwrap().limit, Some(3));
+        assert_eq!(
+            edits::load(&config_at(&digest, None).unwrap(), p.date)
+                .unwrap()
+                .limit,
+            None
+        );
     }
 
     #[test]
     fn press_stop_without_schedule_errors() {
         let (_dir, digest) = files();
         assert_eq!(
-            stop_at(&digest, true, None, now()),
+            stop_at(&digest, None, true, None, now()),
             Err("nothing is scheduled; there's no press to stop".to_owned())
         );
     }

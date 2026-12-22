@@ -391,7 +391,23 @@ fn outlet_of(meta: &str) -> Option<&str> {
 /// The lead story, `(section, article)`, by [`crate::front::lead`].
 pub fn lead_of(g: &Gathered) -> Option<(usize, usize)> {
     let c = crate::front::candidates(g);
-    crate::front::lead(&c).map(|i| (c[i].section, c[i].article))
+    c.iter()
+        .position(|x| {
+            g.edition.sections[x.section].articles[x.article]
+                .extra
+                .chosen_lead
+        })
+        .or_else(|| {
+            c.iter().position(|x| {
+                g.edition.sections[x.section].articles[x.article]
+                    .extra
+                    .coverage
+                    .as_ref()
+                    .is_some_and(|c| c.following.is_some())
+            })
+        })
+        .or_else(|| crate::front::lead(&c))
+        .map(|i| (c[i].section, c[i].article))
 }
 
 /// The cover as a JPEG.
@@ -414,7 +430,17 @@ pub fn render(g: &Gathered) -> Result<Vec<u8>, String> {
     if !e.place.is_empty() {
         c.right(&f.bold, 26.0, y, &e.place.to_uppercase());
     }
-    c.centered(&f.italic, 26.0, y, "Printed this morning", BLACK);
+    c.centered(
+        &f.italic,
+        26.0,
+        y,
+        if crate::newspaper::sunday(e.date) {
+            "Sunday edition"
+        } else {
+            "Printed this morning"
+        },
+        BLACK,
+    );
     y += 18.0;
     c.rule(y, 2.0);
     let size = fit(&f.black, 200.0, &e.paper, inner);

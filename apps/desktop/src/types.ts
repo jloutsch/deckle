@@ -343,7 +343,60 @@ export interface FeedConfig {
 }
 
 /** `digest.toml`, as the backend's `deckle_digest::Config` serializes it. */
+export interface PaperDesign {
+  face?: string;
+  typography: "serif" | "sans" | "mixed";
+  density: "compact" | "regular" | "airy";
+  columns: "one" | "two" | "three";
+  rules: "double" | "fine" | "bold" | "none";
+  photo_width?: PhotoWidth;
+  pictures: "original" | "mono" | "none";
+  opening: "plain" | "strong" | "dropcap";
+  quotes: "ruled" | "display" | "off";
+  separator: "line" | "ornament" | "space";
+}
+
+export interface Desk {
+  group: boolean;
+  updates: boolean;
+  balanced: boolean;
+  minutes: number;
+  following: string[];
+}
+
+export type PressScreen = Screen | "kindle-scribe";
+export interface PressIssue {
+  snapshot: number;
+  id: number;
+  locked: boolean;
+  pages: { label: string; section: string | null }[];
+  checks: {
+    piece?: string;
+    photo?: number;
+    kind: "unavailable" | "empty" | "repeat" | "photo" | "photoAlt" | "photoSmall" | "photoCredit" | "blank" | "sparse" | "spill" | "noContent";
+    page: number;
+    detail: string;
+  }[];
+  notes: string[];
+}
+
+export interface DeskRow {
+  section: string;
+  source: string;
+  title: string;
+  words: number;
+  coverage: {
+    secondary: boolean;
+    following: string | null;
+    change: { previous: string; current: string } | null;
+    reports: { source: string; title: string; duplicate: boolean }[];
+  } | null;
+}
+
 export interface DailyConfig {
+  desk?: Desk;
+  design?: PaperDesign;
+  sunday_design?: PaperDesign;
   llm?: DailyEditorConfig;
   title: string;
   /** Who the paper is for. Absent while empty. */
@@ -941,7 +994,41 @@ export interface Press {
   since: string;
 }
 
+export interface EditionStory {
+  section: string;
+  id: string;
+  title: string;
+}
+
+export type TileSize = "auto" | "headline" | "brief" | "standard" | "feature";
+export interface Design {
+  story: EditionStory;
+  headline: string | null;
+  section: string | null;
+  size: TileSize;
+  photo: number | null;
+  crop: "original" | "wide" | "square";
+}
+export interface Layout { order: EditionStory[]; sections: string[]; designs: Design[] }
+export interface IssueEdits {
+  lead: EditionStory | null;
+  omitted: EditionStory[];
+  limit: number | null;
+  layout?: Layout;
+}
+export type EditionChange =
+  | { replace: IssueEdits }
+  | { lock: { snapshot: number; edits: IssueEdits } }
+  | "unlock"
+  | { lead: EditionStory }
+  | { omit: EditionStory }
+  | { restore: EditionStory }
+  | { limit: number | null }
+  | "automatic"
+  | "reset";
+
 export interface Tile {
+  story: EditionStory | null;
   key: string;
   kicker: string;
   title: string | null;
@@ -979,6 +1066,9 @@ export interface WeekDay {
 }
 
 export interface NextPaper {
+  edits: IssueEdits;
+  locked?: boolean;
+  editError: string | null;
   press: Press;
   paper: string;
   place: string;
@@ -987,6 +1077,7 @@ export interface NextPaper {
   weather: boolean;
   lead: Tile | null;
   tiles: Tile[];
+  inside: Tile[];
   checked: string | null;
   plan: PagePlanRow[];
   off: PagePlanRow[];
@@ -1632,3 +1723,51 @@ export interface ReaderEdited {
   id: string;
   note: string | null;
 }
+
+/** One reflowable chapter of the in-memory edition. Paths are EPUB-internal only. */
+export interface NewspaperProof {
+  desk?: DeskRow[];
+  face?: string | null;
+  front: string[];
+  news: string[];
+  photos: Record<string, number>;
+  snapshot: number;
+  file: string;
+  chapters: { key: string; file: string; title: string }[];
+  stories: Record<string, EditionStory>;
+  xhtml: string;
+  css: string;
+  images: Record<string, string>;
+}
+
+export type PhotoWidth = "full" | "column" | "inset";
+export interface PenPhoto {
+  jpeg: string;
+  caption: string;
+  credit: string;
+  alt: string;
+  shape: "original" | "wide" | "square" | "portrait";
+  width: PhotoWidth | null;
+  x: number;
+  y: number;
+}
+export interface Piece {
+  photos?: PenPhoto[];
+  id: string;
+  letter: boolean;
+  date: string | null;
+  title: string;
+  byline: string;
+  body: string;
+}
+export interface MagazineCover { name: string; headline: string; lines: string }
+export interface MagazineStory { piece: Piece; layout: "feature" | "essay" | "column"; column: string }
+export interface MagazineIssue { date: string; included: boolean; cover: MagazineCover; stories: MagazineStory[] }
+export type MagazineAction =
+  | { kind: "cover"; cover: MagazineCover }
+  | { kind: "include"; included: boolean }
+  | { kind: "write"; entry: MagazineStory }
+  | { kind: "remove"; id: string }
+  | { kind: "move"; id: string; up: boolean };
+export interface PenBook { revision: number; pieces: Piece[]; magazines?: MagazineIssue[] }
+export interface PenChange { revision: number; piece: Piece; delete: boolean }

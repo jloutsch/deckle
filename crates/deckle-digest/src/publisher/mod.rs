@@ -74,7 +74,7 @@ pub fn detect_kind(html: &str) -> Option<&'static str> {
 }
 
 /// How a page was obtained.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Access {
     #[default]
     Open,
@@ -89,7 +89,7 @@ pub enum Access {
 }
 
 /// Why a subscriber page could not be read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Walled {
     NotSignedIn,
     /// The adapter's own message; never contains the password.

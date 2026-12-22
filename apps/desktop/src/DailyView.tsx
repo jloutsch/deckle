@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Daily tab (Daily design §5c, Daily tab redesign §2–3), in tabs: Today (tomorrow's paper so
+import { SundayMagazine } from "./SundayMagazine";
+import { EditorsPen } from "./EditorsPen";
+// The Daily tab (Daily design §5c, Daily tab redesign §2–3), in tabs: Next edition (the paper so
 // far, when it goes to press, a link box and the week), Sections, Reading, Editions and Delivery,
 // all backed by digest.toml and the CLI. The paper switcher picks which paper they work on.
 import { useCapabilities } from "./capabilities";
@@ -9,6 +11,10 @@ import { SMTP_ENV, passwordReason } from "./web/gates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setupSavedExport, setupWithRefresh } from "./pressView";
 import { debounce, saveQueue } from "./saveQueue";
+import PressRoom from "./PressRoom";
+import EditorialDesk from "./EditorialDesk";
+import DesignStudio from "./DesignStudio";
+import { isSunday, styleFor } from "./design";
 import SectionsTab from "./SectionsTab";
 import type { Change } from "./SectionsTab";
 import { platform } from "./platform";
@@ -30,7 +36,7 @@ import DeliveryTab from "./DeliveryTab";
 import { exportParts, remarkablePart } from "./exportsView";
 import { anyKindleHint } from "./papersView";
 import { keepUnfinished, savable } from "./subscriptions";
-import type { ExportConfig, PressSetupStatus, DailyConfig, DailyState, Day, EditionPreview, EmailConfig, EmailStatus, NextPaper, PagePlanRow, PapersView, ReadershipView, ReadingEntry, RunResult } from "./types";
+import type { EditionChange, ExportConfig, PressSetupStatus, DailyConfig, DailyState, Day, EditionPreview, EmailConfig, EmailStatus, NextPaper, PagePlanRow, PapersView, ReadershipView, ReadingEntry, RunResult } from "./types";
 import { DEFAULT_EMAIL } from "./types";
 import { useT } from "./i18n";
 import { editionMissedOn, notSent, runFailed, summary } from "./runResult";
@@ -89,6 +95,7 @@ export default function DailyView({
   const [password, setPassword] = useState("");
   const [emailMsg, setEmailMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [testing, setTesting] = useState(false);
+  const [photoPiece, setPhotoPiece] = useState<{ id: string; index: number }>();
   const [room, setRoom] = useState<Room>(initialRoom ?? "today");
   useEffect(() => {
     if (initialRoom) onRoomTaken?.();
@@ -120,18 +127,47 @@ export default function DailyView({
   );
 
   // Tomorrow's paper: recomputed from local files often; headlines fetched on open and focus only
+  // Ignore a slow refresh from an earlier paper or from before an edit.
+  const generation = useRef(0);
+  const [editing, setEditing] = useState(false);
   const loadNext = useCallback(() => {
+    const token = generation.current;
     api
       .dailyNext(arg)
       .then((n) => {
+        if (token !== generation.current) return;
         setNext(n);
         setPlanStale(false);
       })
       .catch(() => {});
   }, [arg]);
   const refreshNext = useCallback(() => {
-    api.dailyNextRefresh(arg).then(setNext).catch(() => {});
+    const token = generation.current;
+    api.dailyNextRefresh(arg).then((n) => {
+      if (token === generation.current) setNext(n);
+    }).catch(() => {});
   }, [arg]);
+
+  const editEdition = async (change: EditionChange) => {
+    if (!next || editing || running) return false;
+    const token = ++generation.current;
+    setEditing(true);
+    try {
+      const updated = await api.dailyEdit(arg, next.date, change);
+      if (token === generation.current) setNext(updated);
+      return token === generation.current;
+    } catch (error) {
+      onNotice(String(error));
+      if (token === generation.current) {
+        generation.current++;
+        loadNext();
+      }
+      return false;
+    } finally {
+      if (token === generation.current) generation.current++;
+      setEditing(false);
+    }
+  };
 
   const refreshSide = useCallback(() => {
     api.editionPreview(arg).then(setPreview).catch(() => {});
@@ -297,10 +333,16 @@ export default function DailyView({
     }
   };
 
+  const switchPaper = (slug: string) => {
+    generation.current++;
+    setNext(null);
+    setPaper(slug);
+  };
+
   const choosePaper = (slug: string) => {
     if (slug === paper || pressBusyRef.current) return;
     typing.flush();
-    setPaper(slug);
+    switchPaper(slug);
   };
 
   const editEmail = (f: (e: EmailConfig) => void, how: "now" | "typing" = "typing") =>
@@ -336,12 +378,11 @@ export default function DailyView({
   };
 
   const run = async (send: boolean, slug = paper) => {
-    if (running) return;
-    await saveNow();
+    if (running || editing || !(await saveNow())) return;
     setResult(null);
     runningRef.current = send ? "send" : "preview";
     setRunning(runningRef.current);
-    api.dailyRun(send, slug === "main" ? null : slug).catch((e) => {
+    api.dailyRun(send, slug === "main" ? null : slug, send ? null : next?.date ?? null).catch((e) => {
       runningRef.current = null;
       setRunning(null);
       onNotice(String(e));
@@ -374,7 +415,7 @@ export default function DailyView({
     typing.flush();
     try {
       const slug = await api.paperCreate(title, reader);
-      setPaper(slug);
+      switchPaper(slug);
       setRoom("sections");
       return true;
     } catch (e) {
@@ -387,7 +428,9 @@ export default function DailyView({
 
   const stopPresses = async (on: boolean) => {
     try {
-      setNext(await api.pressStop(on, arg));
+      const token = generation.current;
+      const updated = await api.pressStop(on, arg);
+      if (token === generation.current) setNext(updated);
     } catch (e) {
       onNotice(String(e));
     }
@@ -558,8 +601,8 @@ export default function DailyView({
       <nav className="kindle-tabs daily-tabs" aria-label="Daily">
         {switcher}
         {ROOMS.map((r) => (
-          <button key={r.key} disabled={pressBusy} className={room === r.key ? "on" : ""} aria-current={room === r.key ? "page" : undefined} onClick={() => setRoom(r.key)}>
-            {r.title}
+          <button key={r.key} disabled={pressBusy} className={room === r.key ? "on" : ""} aria-current={room === r.key ? "page" : undefined} onClick={() => { setPhotoPiece(undefined); setRoom(r.key); }}>
+            {r.key === "today" ? t("edition.next") : r.key === "press" ? t("pressRoom.title") : r.key === "desk" ? t("desk.title") : r.key === "magazine" ? t("mag.title") : r.key === "pen" ? t("pen.title") : r.key === "design" ? t("studio.title") : r.title}
           </button>
         ))}
       </nav>
@@ -571,93 +614,99 @@ export default function DailyView({
           </p>
         ))}
         {room === "today" && (
-          <div className="daily-columns">
-            <TomorrowsPaper next={next} masthead={draft.masthead} onSections={() => setRoom("sections")} />
-            <div className="daily-side">
-              <PressCard
-                press={next?.press ?? null}
-                time={time}
-                days={draft.schedule?.days ?? []}
-                goes={goesLine(draft)}
-                running={running}
-                onTime={setTime}
-                onSchedule={setScheduleOn}
-                onDay={toggleDayOn}
-                onRestart={() => stopPresses(false)}
-                onStop={() => stopPresses(true)}
-                onRun={run}
-                onDelivery={() => setRoom("delivery")}
-              >
-                {result && (
-                  <div className={`run-result ${runFailed(result.r) ? "fail" : "ok"}`}>
-                    <div>{summary(result.r, result.send)}</div>
-                    {result.send &&
-                      editionMissedOn(result.r).map((d) => (
-                        <p key={d}>{t(d === "kindle" ? "daily.run.missedKindle" : "daily.run.missedReader")}</p>
-                      ))}
-                    {result.send && notSent(result.r.report).length > 0 && (
-                      <div className="not-sent">
-                        <ul>
-                          {notSent(result.r.report).map((n) => (
-                            <li key={n.name}>{t("daily.run.notSent", { name: n.name, why: n.why })}</li>
-                          ))}
-                        </ul>
-                        <p className="muted small">{t("daily.run.notSentNote")}</p>
-                      </div>
-                    )}
-                    <div className="section-counts">
-                      {counts(result.r, result.send).map((s) => (
-                        <span key={s.title} className={s.unavailable && s.items === 0 ? "warn" : ""} title={s.unavailable ?? ""}>
-                          {s.title} {s.items}
-                        </span>
-                      ))}
+          <TomorrowsPaper
+            key={paper + next?.date}
+            next={next}
+            paper={arg}
+            masthead={(next && !next.locked && styleFor(draft, isSunday(next.date)).face) || draft.masthead}
+            onSections={() => setRoom("sections")}
+            locked={planLocked || editing || !!running || pressBusy}
+            onChange={editEdition}
+          >
+            <PressCard
+              editing={editing}
+              press={next?.press ?? null}
+              time={time}
+              days={draft.schedule?.days ?? []}
+              goes={goesLine(draft)}
+              running={running}
+              onTime={setTime}
+              onSchedule={setScheduleOn}
+              onDay={toggleDayOn}
+              onRestart={() => stopPresses(false)}
+              onStop={() => stopPresses(true)}
+              onRun={run}
+              onDelivery={() => setRoom("delivery")}
+            >
+              {result && (
+                <div className={`run-result ${runFailed(result.r) ? "fail" : "ok"}`}>
+                  <div>{summary(result.r, result.send)}</div>
+                  {result.send &&
+                    editionMissedOn(result.r).map((d) => (
+                      <p key={d}>{t(d === "kindle" ? "daily.run.missedKindle" : "daily.run.missedReader")}</p>
+                    ))}
+                  {result.send && notSent(result.r.report).length > 0 && (
+                    <div className="not-sent">
+                      <ul>
+                        {notSent(result.r.report).map((n) => (
+                          <li key={n.name}>{t("daily.run.notSent", { name: n.name, why: n.why })}</li>
+                        ))}
+                      </ul>
+                      <p className="muted small">{t("daily.run.notSentNote")}</p>
                     </div>
-                    {result.r.log && <pre className="log">{result.r.log}</pre>}
+                  )}
+                  <div className="section-counts">
+                    {counts(result.r, result.send).map((s) => (
+                      <span key={s.title} className={s.unavailable && s.items === 0 ? "warn" : ""} title={s.unavailable ?? ""}>
+                        {s.title} {s.items}
+                      </span>
+                    ))}
                   </div>
-                )}
-                <p className="muted small">
-                  {preview ? `Last built ${preview.title.replace(/^.*— /, "")}` : "No edition built yet."}
-                  {preview && preview.outbox > 0 && ` · ${preview.outbox} waiting for your Kindle`}
-                  {preview && caps.reveal && (
-                    <>
-                      {" · "}
-                      <button className="link" onClick={() => api.reveal(preview.file)}>
-                        Show file
-                      </button>
-                    </>
-                  )}
-                  {preview && caps.web && (
-                    <>
-                      {" · "}
-                      <button className="link" onClick={() => platform.afterSave(preview.file)}>
-                        Download
-                      </button>
-                    </>
-                  )}
-                </p>
-              </PressCard>
-
-              <section className="card" aria-label="Save something for tomorrow">
-                <h3>Save something for tomorrow</h3>
-                {isMain ? (
+                  {result.r.log && <pre className="log">{result.r.log}</pre>}
+                </div>
+              )}
+              <p className="muted small">
+                {preview ? `Last built ${preview.title.replace(/^.*— /, "")}` : "No edition built yet."}
+                {preview && preview.outbox > 0 && ` · ${preview.outbox} waiting for your Kindle`}
+                {preview && caps.reveal && (
                   <>
-                    {saveBox}
-                    {saveMsg && <p className="muted small">{saveMsg}</p>}
-                    <p className="muted small">
-                      {waiting === 0 ? "Nothing saved yet." : `${waiting} saved for tomorrow.`}{" "}
-                      <button className="link" onClick={() => setRoom("reading")}>
-                        Your Reading
-                      </button>
-                    </p>
+                    {" · "}
+                    <button className="link" onClick={() => api.reveal(preview.file)}>
+                      Show file
+                    </button>
                   </>
-                ) : (
-                  <p className="muted small">Saved links go to {mainTitle}.</p>
                 )}
-              </section>
+                {preview && caps.web && (
+                  <>
+                    {" · "}
+                    <button className="link" onClick={() => platform.afterSave(preview.file)}>
+                      Download
+                    </button>
+                  </>
+                )}
+              </p>
+            </PressCard>
 
-              {next && <ThisWeek week={next.week} stop={stopLine(readership)} onAllEditions={() => setRoom("editions")} />}
-            </div>
-          </div>
+            <section className="card" aria-label={t("edition.save")}>
+              <h3>{t("edition.save")}</h3>
+              {isMain ? (
+                <>
+                  {saveBox}
+                  {saveMsg && <p className="muted small">{saveMsg}</p>}
+                  <p className="muted small">
+                    {waiting === 0 ? "Nothing saved yet." : t("edition.waiting", { count: waiting })}{" "}
+                    <button className="link" onClick={() => setRoom("reading")}>
+                      Your Reading
+                    </button>
+                  </p>
+                </>
+              ) : (
+                <p className="muted small">Saved links go to {mainTitle}.</p>
+              )}
+            </section>
+
+            {next && <ThisWeek week={next.week} stop={stopLine(readership)} onAllEditions={() => setRoom("editions")} />}
+          </TomorrowsPaper>
         )}
 
         {room === "editions" && (
@@ -734,6 +783,21 @@ export default function DailyView({
         )}
 
         {room === "delivery" && <DeliveryTab key={paper} draft={draft} change={change} emailBody={emailBody} setupPress={setupPress} pressBusy={pressBusy} mainTitle={isMain ? null : mainTitle} />}
+
+        {room === "press" && (next ?
+          <PressRoom openPhotos={(id, index) => { const magazine = id.startsWith("magazine:"); setPhotoPiece({ id: id.replace(/^magazine:/, ""), index }); setRoom(magazine ? "magazine" : "pen"); }} key={JSON.stringify([paper, next.date, next.locked, next.edits])} paper={arg} next={next}
+            initialScreen={draft.remarkable?.enabled ? draft.remarkable.screen : draft.export?.find(e => e.format === "pdf")?.screen ?? "a5"}
+            disabled={planLocked || editing || !!running || pressBusy} edit={() => setRoom("today")} />
+          : <p role="status">{t("proof.loading")}</p>)}
+        {room === "magazine" && (next ? <SundayMagazine photoPiece={photoPiece} config={draft} key={paper} paper={arg} next={next} onSaved={loadNext} disabled={planLocked || editing || !!running || pressBusy} /> : <p role="status">{t("proof.loading")}</p>)}
+        {room === "pen" && (next ? <EditorsPen config={draft} photoPiece={photoPiece} key={paper} paper={arg} next={next} onSaved={loadNext} disabled={planLocked || editing || !!running || pressBusy} /> : <p role="status">{t("proof.loading")}</p>)}
+        {room === "desk" && (next ?
+          <EditorialDesk key={JSON.stringify([paper, next.date, next.locked])} paper={arg} next={next}
+            desk={draft.desk} change={change} saving={saving} disabled={pressBusy || !!running || editing} />
+          : <p role="status">{t("proof.loading")}</p>)}
+
+        {room === "design" && <DesignStudio key={paper} paper={arg} draft={draft} next={next}
+          change={change} saving={saving} disabled={pressBusy || !!running || editing} />}
 
         {room === "sections" && (
           <SectionsTab

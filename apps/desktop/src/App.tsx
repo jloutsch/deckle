@@ -338,6 +338,10 @@ function Deckle() {
       over: setDragging,
       failed: setNotice,
       drop: (paths) => {
+        if (document.querySelector(".pen-dialog[open]")) {
+          window.dispatchEvent(new CustomEvent("pen-drop", { detail: paths }));
+          return;
+        }
         // On the Cookbook tab, link files and saved pages are recipes for Add; nothing else belongs
         // there, and never the Books library (not even while Settings covers the tab).
         if (tabRef.current === "cookbook") {

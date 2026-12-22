@@ -160,6 +160,17 @@ fn math_font(name: &str) -> bool {
 }
 
 impl<'a> Document<'a> {
+    /// Open a generated proof without saving private edition content to disk.
+    pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, PdfError> {
+        let doc = pdfium()?
+            .load_pdf_from_byte_slice(bytes, None)
+            .map_err(|e| PdfError::Unreadable(e.to_string()))?;
+        Ok(Self {
+            doc,
+            rendered: None,
+        })
+    }
+
     pub fn open(pdfium: &'a Pdfium, path: &Path) -> Result<Self, PdfError> {
         let doc = pdfium.load_pdf_from_file(path, None).map_err(|e| match e {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {

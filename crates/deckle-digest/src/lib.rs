@@ -13,6 +13,8 @@ pub mod cookbook;
 pub mod cover;
 pub mod daemon;
 pub mod day;
+pub mod design;
+pub mod desk;
 pub mod editor;
 pub mod epub;
 pub mod export;
@@ -26,6 +28,7 @@ pub mod longread;
 pub mod mail;
 pub mod masthead;
 pub mod moon;
+pub mod newspaper;
 pub mod next;
 pub mod papers;
 pub mod paths;
@@ -101,7 +104,7 @@ pub fn is_edition_name(name: &str, prefix: &str) -> bool {
         && (name.ends_with(".kfx") || name.ends_with(".epub"))
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Article {
     pub title: String,
     /// Small line under the headline: source, time, drawing date.
@@ -123,8 +126,18 @@ pub struct Article {
 }
 
 /// The parts of a story the edition bundle carries and the EPUB doesn't.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Extra {
+    #[serde(default)]
+    pub coverage: Option<Box<desk::Coverage>>,
+    pub source: Option<next::edits::Story>,
+    pub rank: Option<usize>,
+    pub size: next::layout::Size,
+    /// Local editorial metadata. It never goes into an exported bundle.
+    pub saved_id: Option<String>,
+    pub chosen_lead: bool,
+    /// A dated news headline from the archive, separate from the outlet and byline.
+    pub earlier: Option<Box<str>>,
     /// One per photo, in [`Article::photos`] order (or empty: none known).
     pub photos: Vec<PhotoExtra>,
     pub byline: Option<String>,
@@ -134,7 +147,7 @@ pub struct Extra {
     pub access: publisher::Access,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct PhotoExtra {
     /// The photo in color at up to 2400 px, when a bundle wanted it.
     pub master: Option<Vec<u8>>,
@@ -171,7 +184,7 @@ impl Article {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Section {
     /// AI-written news brief; empty unless the optional editor succeeded.
     pub brief: Vec<String>,
@@ -189,8 +202,10 @@ pub struct Section {
     pub puzzle: Option<puzzle::PuzzleData>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Edition {
+    #[serde(default)]
+    pub design: design::Design,
     /// A layout for big type (many papers §6): the large-print stylesheet and the strip as a list.
     pub large_print: bool,
     pub paper: String,
@@ -199,6 +214,7 @@ pub struct Edition {
     /// "Clear · 74°/40°F · 0% rain", for the front page and the cover.
     pub weather_line: Option<String>,
     /// The face the paper's name is drawn in on the cover and the PDF.
+    #[serde(skip)]
     pub masthead: masthead::Masthead,
     pub sections: Vec<Section>,
     /// Pictures pages show, `(href, PNG)` inside `OEBPS/`: the weather icons.
@@ -252,6 +268,9 @@ impl Edition {
         let mut stories: HashMap<&[u8], HashSet<(usize, usize)>> = HashMap::new();
         for (i, s) in self.sections.iter().enumerate() {
             for (j, a) in s.articles.iter().enumerate() {
+                if next::pen::original(a) {
+                    continue;
+                }
                 for jpeg in &a.photos {
                     stories.entry(jpeg).or_default().insert((i, j));
                 }
@@ -266,6 +285,9 @@ impl Edition {
             return;
         }
         for a in self.sections.iter_mut().flat_map(|s| &mut s.articles) {
+            if next::pen::original(a) {
+                continue;
+            }
             a.drop_photos_where(|_, jpeg, lead| !lead && template.contains(jpeg));
         }
     }
@@ -365,7 +387,7 @@ impl BuildReport {
 }
 
 /// A gathered edition plus which of its sections carry news stories (for the headlines).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Gathered {
     pub edition: Edition,
     pub news: Vec<usize>,
@@ -383,6 +405,9 @@ pub struct Gathered {
 /// What a caller knows that the config doesn't.
 #[derive(Clone, Debug, Default)]
 pub struct GatherOptions {
+    /// Retain all candidates for the in-memory proof. Its edits are applied on each render.
+    pub defer_edits: bool,
+    pub history: Vec<newspaper::EarlierStory>,
     /// The Kindle's own progress fraction may print as "about N%" on From Your Shelf (set from
     /// `deckle_shelf::KINDLE_FRACTION_OK`, which this crate can't see).
     pub shelf_fraction_ok: bool,
@@ -413,7 +438,7 @@ pub struct NamingCandidate {
 }
 
 /// What the editor called a candidate: a clean name and a search that finds it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Naming {
     pub key: String,
     pub name: String,
@@ -488,6 +513,7 @@ pub fn gather_with_editor(
         date,
         place: cfg.place.clone(),
         weather_line: None,
+        design: cfg.design_for(date),
         masthead: masthead::Masthead::default(),
         sections: Vec::new(),
         assets: Vec::new(),
@@ -500,7 +526,19 @@ pub fn gather_with_editor(
     let mut long_reads = Vec::new();
     let mut reading_outcomes = Vec::new();
     let mut notes = Vec::new();
-    let (masthead, why) = cfg.masthead.resolve_or_fall_back(&cfg.title);
+    let mut magazine = Vec::new();
+    match next::pen::load(cfg) {
+        Ok(book) => {
+            magazine = book.supplement(date, cfg);
+            edition.sections = book.sections(date, cfg);
+            news.extend(0..edition.sections.len());
+        }
+        Err(error) => notes.push(format!("Editor’s Pen unavailable: {error}")),
+    }
+    let (masthead, why) = edition
+        .design
+        .font(&cfg.masthead)
+        .resolve_or_fall_back(&cfg.title);
     edition.masthead = masthead;
     if let Some(why) = why {
         notes.push(format!("Masthead font: {why}."));
@@ -514,10 +552,19 @@ pub fn gather_with_editor(
             .unwrap_or_else(reading::ReadingQueue::default_path),
     );
     // Saved articles are the main paper's (many papers §3): another paper never prints them.
-    let saved = match cfg.paper {
+    let edits = if opts.defer_edits {
+        Default::default()
+    } else {
+        next::edits::load(cfg, date).unwrap_or_else(|e| {
+            notes.push(format!("Could not read edition edits: {e}"));
+            Default::default()
+        })
+    };
+    let mut saved = match cfg.paper {
         None => queue.for_edition(date, cfg.reading.max_items),
         Some(_) => Vec::new(),
     };
+    saved.retain(|e| !edits.omitted("reading", &e.id));
     let mut kinds = cfg.sections.clone();
     if !cfg.interests.is_empty() && !kinds.contains(&SectionKind::Interests) {
         notes.push(sources::interests::NOT_IN_SECTIONS.into());
@@ -747,6 +794,15 @@ pub fn gather_with_editor(
             s.key = config::section_key(*kind, name);
         }
     }
+    if !opts.defer_edits {
+        edits.apply(
+            &mut edition,
+            &mut news,
+            &mut g_reading,
+            &cfg.desk,
+            &opts.history,
+        );
+    }
     // Only the paper of the day (or the next one, built late) is kept: a preview of another date
     // prints a puzzle but neither stores it nor prunes the real ones.
     let today = now.with_timezone(&tz::local_tz()).date_naive();
@@ -767,16 +823,6 @@ pub fn gather_with_editor(
             ));
         }
     }
-    // What Deckle noticed, as the last pages, each its own section so a tap can be told apart
-    // (interests design §7, §15); never news, never in the editor's prompt.
-    if cfg.learning.enabled && cfg.learning.nudges {
-        for n in opts.nudges.iter().take(sources::nudges::MAX) {
-            // the nudge page links to its confirmation page, the next file
-            let ok_href = format!("s{}.xhtml", edition.sections.len() + 2);
-            edition.sections.push(sources::nudges::section(n, &ok_href));
-            edition.sections.push(sources::nudges::confirmation(n));
-        }
-    }
     edition.drop_template_photos();
     let mut gathered = Gathered {
         edition,
@@ -795,6 +841,23 @@ pub fn gather_with_editor(
         &cfg.interests,
         &opts.naming,
     );
+    newspaper::compose(&mut gathered.edition, &opts.history, &edits);
+    edits.layout.reorder(&mut gathered);
+    gathered.edition.sections.extend(magazine);
+    if !opts.defer_edits {
+        gathered.style_pictures();
+    }
+    // What Deckle noticed, as the last pages, each its own section so a tap can be told apart
+    // (interests design §7, §15); never news, never in the editor's prompt.
+    if cfg.learning.enabled && cfg.learning.nudges {
+        let edition = &mut gathered.edition;
+        for n in opts.nudges.iter().take(sources::nudges::MAX) {
+            // the nudge page links to its confirmation page, the next file
+            let ok_href = format!("s{}.xhtml", edition.sections.len() + 2);
+            edition.sections.push(sources::nudges::section(n, &ok_href));
+            edition.sections.push(sources::nudges::confirmation(n));
+        }
+    }
     gathered
 }
 
@@ -830,7 +893,21 @@ pub fn build_gathered(
     net: &dyn Net,
     opts: &GatherOptions,
 ) -> Result<(BuildReport, Gathered), String> {
-    let gathered = gather_with(cfg, date, now, net, opts);
+    let gathered = match next::approval::load(cfg, date)? {
+        Some(g) => {
+            next::approval::record_puzzle(
+                cfg,
+                &g,
+                now.with_timezone(&tz::local_tz()).date_naive(),
+            )?;
+            g
+        }
+        None => {
+            // Never silently deliver an edition missing unreadable original copy.
+            next::pen::load(cfg)?;
+            gather_with(cfg, date, now, net, opts)
+        }
+    };
     let stem = edition_stem(cfg, date);
     let path = out_dir.join(format!("{stem}.epub"));
     // The Kindle's paper: gray for e-ink, in color once a color Kindle has been seen.

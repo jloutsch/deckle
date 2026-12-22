@@ -26,6 +26,7 @@ fn gathered(date: NaiveDate) -> Gathered {
             date,
             place: "Linden Falls, NC".into(),
             weather_line: Some("Clear".into()),
+            design: Default::default(),
             masthead: Default::default(),
             sections: vec![
                 Section {
@@ -140,6 +141,29 @@ fn imports_two_with_one_kfx() {
     );
     assert!(m.paths(first).2.exists());
     assert!(!m.paths(second).2.exists(), "no KFX for the second");
+}
+
+#[test]
+fn sunday_labels_and_feature_never_become_place_teaser_or_lead_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("cache");
+    std::fs::create_dir_all(&dir).unwrap();
+    let date = d("2026-12-20");
+    let mut g = gathered(date);
+    let stories = &mut g.edition.sections[0].articles;
+    stories[0].extra.earlier = Some("Earlier coverage · Mill for sale".into());
+    stories[1].body = format!("<p>{}</p>", "Midway ".repeat(320));
+    deckle_digest::write_edition(&g, &dir.join(format!("deckle-daily-{date}.epub"))).unwrap();
+    let archive = Morgue {
+        root: tmp.path().join("Morgue"),
+        keep_days: 0,
+    };
+    import_cache(&archive, &dir);
+    let sidecar = archive.sidecar(date).unwrap();
+    assert_eq!(sidecar.place, "Linden Falls, NC");
+    let opening = "The old mill & brewery changed hands.";
+    assert_eq!(sidecar.lead.unwrap().teaser.as_deref(), Some(opening));
+    assert_eq!(sidecar.sections[0].stories[0].text, opening);
 }
 
 #[test]
