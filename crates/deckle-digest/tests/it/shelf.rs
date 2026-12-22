@@ -586,6 +586,7 @@ mod page {
                 date: date(),
                 place: "New York, NY".into(),
                 weather_line: None,
+                design: Default::default(),
                 masthead: Default::default(),
                 sections: vec![s],
                 assets: Vec::new(),

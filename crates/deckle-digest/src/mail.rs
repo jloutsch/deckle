@@ -256,6 +256,7 @@ pub fn write_test_epub(path: &Path, date: NaiveDate) -> Result<(), String> {
             date,
             place: String::new(),
             weather_line: None,
+            design: Default::default(),
             masthead: Default::default(),
             sections: vec![crate::Section {
                 weather: None,

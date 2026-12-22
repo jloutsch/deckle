@@ -330,6 +330,7 @@ enum Block {
     Image {
         image: usize,
         cap: f32,
+        width: f32,
     },
     /// Cells side by side, with hairlines between them when `divided`.
     Fields {
@@ -431,8 +432,10 @@ impl Type {
 
 /// Turns the edition into blocks, with the outline it carries.
 struct Doc {
+    quotes: crate::design::Quotes,
     blocks: Vec<Block>,
     images: Vec<Image>,
+    photo_ids: std::collections::HashMap<String, usize>,
     /// Outline entries: depth (0 or 1), title, anchor.
     outline: Vec<(u8, String, usize)>,
     anchors: usize,
@@ -552,8 +555,10 @@ fn jump_parts(x: &crate::print::Jump, fit: Fit) -> (Option<String>, String, Stri
 fn document(g: &Gathered, t: Type, photos: Photos, print: &PrintPlan, fit: Fit) -> Doc {
     let e = &g.edition;
     let mut d = Doc {
+        quotes: e.design.quotes,
         blocks: Vec::new(),
         images: Vec::new(),
+        photo_ids: Default::default(),
         outline: Vec::new(),
         anchors: 0,
         t,
@@ -596,10 +601,23 @@ fn document(g: &Gathered, t: Type, photos: Photos, print: &PrintPlan, fit: Fit) 
         let beside = s
             .kicker
             .as_ref()
-            .filter(|k| k.chars().count() <= KICKER_BESIDE);
+            .filter(|k| s.key != "magazine:cover" && k.chars().count() <= KICKER_BESIDE);
         d.blocks.push(Block::Fields {
             fields: vec![Field {
-                runs: vec![d.run(Face::Bold, t.section(), &s.title)],
+                runs: vec![d.run(
+                    Face::Bold,
+                    if s.key == "magazine:cover" {
+                        t.section() * 1.45
+                    } else {
+                        t.section()
+                    },
+                    &s.title,
+                )],
+                align: if s.key == "magazine:cover" {
+                    Align::Center
+                } else {
+                    Align::Left
+                },
                 tail: beside.map(|k| Tail {
                     prefix: String::new(),
                     slot: Slot::Text(k.clone()),
@@ -617,6 +635,9 @@ fn document(g: &Gathered, t: Type, photos: Photos, print: &PrintPlan, fit: Fit) 
         d.blocks.push(Block::Space(t.body * 0.4));
         if let Some(k) = s.kicker.as_ref().filter(|_| beside.is_none()) {
             let mut p = Para::new(vec![d.run(Face::Italic, t.body, k)]);
+            if s.key == "magazine:cover" {
+                p.align = Align::Center;
+            }
             p.after = t.body * 0.5;
             d.para(p);
         }
@@ -632,13 +653,45 @@ fn document(g: &Gathered, t: Type, photos: Photos, print: &PrintPlan, fit: Fit) 
         }
         for (j, a) in s.articles.iter().enumerate() {
             if j > 0 {
-                d.blocks.push(Block::Space(t.body * 0.6));
-                d.blocks.push(Block::Rule { thick: 0.4 });
-                d.blocks.push(Block::Space(t.body * 0.6));
+                use crate::design::Separator;
+                match e.design.separator {
+                    Separator::Line => {
+                        d.blocks.push(Block::Space(t.body * 0.6));
+                        d.blocks.push(Block::Rule { thick: 0.4 });
+                        d.blocks.push(Block::Space(t.body * 0.6));
+                    }
+                    Separator::Space => d.blocks.push(Block::Space(t.body * 1.6)),
+                    Separator::Ornament => {
+                        let mut ornament = Para::new(vec![d.run(Face::Bold, t.body, "•  •  •")]);
+                        ornament.align = Align::Center;
+                        ornament.keep = true;
+                        ornament.before = t.body * 0.5;
+                        ornament.after = t.body * 0.5;
+                        d.para(ornament);
+                    }
+                }
             }
             let at = ids.story[i][j];
             d.blocks.push(Block::Anchor(at));
             d.outline.push((1, a.title.clone(), at));
+            if s.key == "magazine:cover" {
+                let (picture, lines) = crate::next::magazine::cover_parts(&a.body);
+                body(&mut d, picture, &a.photos, &e.assets);
+                let mut headline =
+                    Para::new(vec![d.run(Face::Italic, t.headline() * 1.25, &a.title)]);
+                headline.align = Align::Center;
+                headline.before = t.body * 0.5;
+                headline.after = t.body * 0.6;
+                d.para(headline);
+                let from = d.blocks.len();
+                body(&mut d, lines, &[], &e.assets);
+                for block in &mut d.blocks[from..] {
+                    if let Block::Para(p) = block {
+                        p.align = Align::Center;
+                    }
+                }
+                continue;
+            }
             // The lead printed whole on the front page is a refer here (§5.4).
             if print.whole == Some((i, j)) {
                 let mut p = Para::new(vec![d.run(
@@ -683,14 +736,28 @@ fn document(g: &Gathered, t: Type, photos: Photos, print: &PrintPlan, fit: Fit) 
                     rest
                 }
                 None => {
-                    let mut h = Para::new(vec![d.run(Face::Bold, t.headline(), &a.title)]);
+                    let mut h = Para::new(vec![d.run(
+                        Face::Bold,
+                        if s.key.starts_with("magazine:feature:") {
+                            t.headline() * 1.4
+                        } else {
+                            t.headline()
+                        },
+                        &a.title,
+                    )]);
                     h.keep = true;
                     h.after = t.body * 0.25;
                     d.para(h);
-                    a.body.clone()
+                    crate::print::story_opening(&a.body, &s.key, e.design.opening).into_owned()
                 }
             };
-            if let Some(m) = &a.meta {
+            for m in a
+                .meta
+                .as_deref()
+                .into_iter()
+                .chain(a.extra.earlier.as_deref())
+                .chain(a.extra.desk_lines().iter().map(String::as_str))
+            {
                 let mut p = Para::new(vec![d.run(Face::Italic, t.meta(), m)]);
                 p.keep = true;
                 p.after = t.body * 0.4;
@@ -745,11 +812,20 @@ fn pulled_body(
     body(d, &xhtml[..at], photos, assets);
     let t = d.t;
     d.blocks.push(Block::Space(t.body * 0.3));
-    d.blocks.push(Block::Rule { thick: 0.4 });
-    let mut q = Para::new(vec![d.run(Face::Italic, t.body * 1.5, &p.text)]);
+    let ruled = d.quotes == crate::design::Quotes::Ruled;
+    if ruled {
+        d.blocks.push(Block::Rule { thick: 0.4 });
+    }
+    let mut q = Para::new(vec![d.run(
+        if ruled { Face::Italic } else { Face::Bold },
+        t.body * 1.5,
+        &p.text,
+    )]);
     q.align = Align::Center;
     d.para(q);
-    d.blocks.push(Block::Rule { thick: 0.4 });
+    if ruled {
+        d.blocks.push(Block::Rule { thick: 0.4 });
+    }
     d.blocks.push(Block::Space(t.body * 0.3));
     body(d, &xhtml[at..], photos, assets);
 }
@@ -757,7 +833,9 @@ fn pulled_body(
 /// Whether a section's stories are set in columns (§4.5): news and the reading sections, not
 /// the weather, the puzzle or the lottery, whose tables are the point.
 fn columned(key: &str) -> bool {
-    crate::print::is_news(key) || ["reading", "shelf", "horoscope", "onthisday"].contains(&key)
+    key.starts_with("magazine:column:")
+        || crate::print::is_news(key)
+        || ["reading", "shelf", "horoscope", "onthisday"].contains(&key)
 }
 
 /// Gathers the left-aligned paragraphs and spaces from `from` on into column runs (§4.5).
@@ -833,7 +911,15 @@ fn front_page(d: &mut Doc, g: &Gathered, print: &PrintPlan, ids: &Anchors, fit: 
                 ..Field::default()
             },
             Field {
-                runs: vec![d.run(Face::Italic, t.meta(), "Final edition")],
+                runs: vec![d.run(
+                    Face::Italic,
+                    t.meta(),
+                    if crate::newspaper::sunday(e.date) {
+                        "Sunday edition"
+                    } else {
+                        "Final edition"
+                    },
+                )],
                 align: Align::Center,
                 ..Field::default()
             },
@@ -880,7 +966,13 @@ fn front_page(d: &mut Doc, g: &Gathered, print: &PrintPlan, ids: &Anchors, fit: 
         h.link = Some(story);
         h.keep = true;
         d.para(h);
-        if let Some(m) = &art.meta {
+        for m in art
+            .meta
+            .as_deref()
+            .into_iter()
+            .chain(art.extra.earlier.as_deref())
+            .chain(art.extra.desk_lines().iter().map(String::as_str))
+        {
             let mut p = Para::new(vec![d.run(Face::Italic, t.meta(), m)]);
             p.after = t.body * 0.3;
             d.para(p);
@@ -899,7 +991,7 @@ fn front_page(d: &mut Doc, g: &Gathered, print: &PrintPlan, ids: &Anchors, fit: 
                 }
                 story_body(
                     d,
-                    &opening,
+                    &crate::print::story_opening(&opening, &e.sections[s].key, e.design.opening),
                     &art.photos,
                     &e.assets,
                     None,
@@ -926,7 +1018,7 @@ fn front_page(d: &mut Doc, g: &Gathered, print: &PrintPlan, ids: &Anchors, fit: 
             }
             _ if print.whole == Some((s, a)) => story_body(
                 d,
-                &art.body,
+                &crate::print::story_opening(&art.body, &e.sections[s].key, e.design.opening),
                 &art.photos,
                 &e.assets,
                 None,
@@ -946,17 +1038,28 @@ fn front_page(d: &mut Doc, g: &Gathered, print: &PrintPlan, ids: &Anchors, fit: 
         d.blocks.push(Block::Space(t.body * 0.6));
         d.blocks.push(Block::Rule { thick: 0.4 });
         d.blocks.push(Block::Space(t.body * 0.3));
-        for &(s, a) in &plan.tiles {
+        for (index, &(s, a)) in plan.tiles.iter().enumerate() {
+            use crate::next::layout::Size;
+            let art = &e.sections[s].articles[a];
+            let minutes = plan.minutes(index, art);
+            let mut label = format!("  {}", e.sections[s].title);
+            if let Some(n) = minutes {
+                label.push_str(&format!(" · {n} min read"));
+            }
             let story = ids.story[s][a];
             d.blocks.push(Block::Fields {
                 fields: vec![Field {
                     runs: vec![
-                        d.run(Face::Bold, t.body, &e.sections[s].articles[a].title),
                         d.run(
-                            Face::Italic,
-                            t.meta(),
-                            &format!("  {}", e.sections[s].title),
+                            Face::Bold,
+                            if minutes.is_some() {
+                                t.headline()
+                            } else {
+                                t.body
+                            },
+                            &e.sections[s].articles[a].title,
                         ),
+                        d.run(Face::Italic, t.meta(), &label),
                     ],
                     tail: Some(Tail::label(story, Face::Italic, t.meta())),
                     link: Some(story),
@@ -965,6 +1068,26 @@ fn front_page(d: &mut Doc, g: &Gathered, print: &PrintPlan, ids: &Anchors, fit: 
                 divided: false,
                 after: t.body * 0.35,
             });
+            if (minutes.is_some() || matches!(art.extra.size, Size::Brief | Size::Standard))
+                && let Some(deck) = &art.teaser
+            {
+                let length = match art.extra.size {
+                    Size::Brief => 80,
+                    Size::Standard => 180,
+                    _ => 150,
+                };
+                let mut p = Para::new(vec![d.run(
+                    Face::Regular,
+                    t.body,
+                    &crate::print::shorten(deck, length),
+                )]);
+                p.after = t.body * 0.5;
+                d.para(p);
+            }
+            if minutes.is_some() {
+                d.blocks.push(Block::Rule { thick: 0.6 });
+                d.blocks.push(Block::Space(t.body * 0.4));
+            }
         }
     }
     // Inside today: every section, its page, and how much is in it.
@@ -1142,9 +1265,17 @@ fn walk(d: &mut Doc, cx: &mut Walk, n: roxmltree::Node, style: Style, runs: &mut
         "img" => {
             flush(d, runs, Para::new(Vec::new()));
             if let Some(i) = n.attribute("src").and_then(|s| img_index(d, cx, s)) {
+                if let Some(id) = n.attribute("id").filter(|id| id.starts_with("pen-")) {
+                    d.photo_ids.insert(id.to_owned(), i);
+                }
                 d.blocks.push(Block::Image {
                     image: i,
                     cap: PHOTO_CAP,
+                    width: match n.attribute("class") {
+                        Some("pen-column") => 0.5,
+                        Some("pen-inset") => 0.33,
+                        _ => 1.0,
+                    },
                 });
             }
         }
@@ -1173,6 +1304,9 @@ fn walk(d: &mut Doc, cx: &mut Walk, n: roxmltree::Node, style: Style, runs: &mut
                 },
                 _ => style,
             };
+            if has_class(n, "deckle-strong") {
+                inner.face = Face::Bold;
+            }
             if small {
                 inner = Style {
                     face: Face::Italic,
@@ -1186,6 +1320,23 @@ fn walk(d: &mut Doc, cx: &mut Walk, n: roxmltree::Node, style: Style, runs: &mut
             let mut own = Vec::new();
             for c in n.children() {
                 walk(d, cx, c, inner, &mut own);
+            }
+            if has_class(n, "deckle-cap")
+                && let Some((i, end)) = own.iter().enumerate().find_map(|(i, r)| {
+                    r.text
+                        .char_indices()
+                        .find(|(_, c)| c.is_alphabetic())
+                        .map(|(at, c)| (i, at + c.len_utf8()))
+                })
+            {
+                let tail = own[i].text.split_off(end);
+                let mut rest = own[i].clone();
+                rest.text = tail;
+                own[i].face = Face::Bold;
+                own[i].size = t.body * 1.65;
+                if !rest.text.is_empty() {
+                    own.insert(i + 1, rest);
+                }
             }
             let mut p = Para::new(Vec::new());
             p.indent = cx.indent;
@@ -1871,12 +2022,12 @@ impl<'a> Layout<'a> {
         self.y += p.after;
     }
 
-    fn image(&mut self, img: &Image, cap: f32) {
+    fn image(&mut self, img: &Image, cap: f32, width: f32) {
         let (pw, ph) = img.size();
         let (pw, ph) = (pw.max(1) as f32, ph.max(1) as f32);
         // Small pictures (icons) stay small; photos fill the column, up to `cap` of the page.
         let natural = pw * 72.0 / 150.0;
-        let mut w = natural.min(self.width);
+        let mut w = natural.min(self.width * width);
         let mut h = w * ph / pw;
         let max_h = (self.bottom - self.top) * cap;
         if h > max_h {
@@ -2380,8 +2531,8 @@ impl<'a> Layout<'a> {
                     self.para(p, keep);
                 }
                 Block::Columns { items } => self.columns(items, images),
-                Block::Image { image, cap } => {
-                    self.image(&images[*image], *cap);
+                Block::Image { image, cap, width } => {
+                    self.image(&images[*image], *cap, *width);
                     if let Some(Op::Image { image: slot, .. }) =
                         self.pages.last_mut().and_then(|p| p.last_mut())
                     {
@@ -2411,8 +2562,31 @@ impl<'a> Layout<'a> {
 
 /// The edition `g` as a PDF for `screen`, its photos as `photos` asks.
 pub fn render(g: &Gathered, screen: Screen, photos: Photos) -> Vec<u8> {
+    output(g, screen, photos, false).0
+}
+
+pub mod press;
+
+/// Render once, checking the same pages and anchors used for the PDF bytes.
+pub fn review(g: &Gathered, screen: Screen, photos: Photos) -> (Vec<u8>, press::Review) {
+    let (bytes, review) = output(g, screen, photos, true);
+    (bytes, review.expect("requested a review"))
+}
+
+fn output(
+    g: &Gathered,
+    screen: Screen,
+    photos: Photos,
+    review: bool,
+) -> (Vec<u8>, Option<press::Review>) {
     let page = screen.page();
-    let t = Type::for_width(page.0);
+    let mut t = Type::for_width(page.0);
+    use crate::design::Density;
+    t.body *= match g.edition.design.density {
+        Density::Compact if !g.edition.large_print => 0.93,
+        Density::Airy => 1.1,
+        _ => 1.0,
+    };
     let fonts = Fonts::new(g.edition.masthead);
     let print = crate::print::print_plan(g, &crate::front::front_plan(g));
     let doc = fitted(&fonts, g, t, photos, &print, page);
@@ -2423,7 +2597,8 @@ pub fn render(g: &Gathered, screen: Screen, photos: Photos) -> Vec<u8> {
         labels: &labels,
         ranges: &ranges,
     };
-    write(&fonts, &doc, &lay, &furniture)
+    let checks = review.then(|| press::inspect(g, &lay, &doc, &labels, &print));
+    (write(&fonts, &doc, &lay, &furniture), checks)
 }
 
 /// The document with the first fit that keeps the whole front page on page 1, else the first
@@ -3508,7 +3683,7 @@ mod tests {
         assert!(!dots(false));
     }
 
-    fn paper() -> Gathered {
+    pub(super) fn paper() -> Gathered {
         use crate::{Article, Edition, Section};
         let p = |n: usize, w: &str| format!("<p>{}</p>\n", vec![w; n].join(" "));
         let quote = "\u{201c}We have waited forty years for somebody to do something with that yard,\u{201d} she said.";
@@ -3543,6 +3718,7 @@ mod tests {
                 date: chrono::NaiveDate::from_ymd_opt(2026, 10, 26).unwrap(),
                 place: "Aberdale".into(),
                 weather_line: None,
+                design: Default::default(),
                 masthead: Masthead::default(),
                 sections: vec![
                     section(
@@ -3576,6 +3752,48 @@ mod tests {
         let (first, second, _, _) = two_passes(f, &doc, &print.book, page, t);
         let texts = second.pages.iter().map(|ops| text_of(ops)).collect();
         (first.pages.len(), second.pages.len(), texts)
+    }
+
+    #[test]
+    fn story_typography_reaches_pdf_and_epub_without_repeating_the_initial() {
+        use crate::design::{Opening, Quotes, Separator};
+        let mut g = paper();
+        g.edition.design.opening = Opening::Dropcap;
+        g.edition.design.separator = Separator::Ornament;
+        g.edition.design.quotes = Quotes::Display;
+        g.edition.sections[1].articles.push(crate::Article {
+            title: "Evening".into(),
+            body: "<p>Élan at dusk.</p>".into(),
+            ..Default::default()
+        });
+        let files = crate::render::render(&g, vec![]);
+        let markup = files
+            .iter()
+            .filter(|(name, _)| name.ends_with(".xhtml"))
+            .map(|(_, bytes)| String::from_utf8_lossy(bytes))
+            .collect::<Vec<_>>()
+            .join("");
+        assert_eq!(markup.matches("class=\"deckle-cap\"").count(), 4);
+        assert!(markup.contains("class=\"ornament\""));
+        assert!(markup.contains("class=\"pull\""));
+        let screen = Screen::A5;
+        let f = Fonts::new(g.edition.masthead);
+        let page = screen.page();
+        let t = Type::for_width(page.0);
+        let print = crate::print::print_plan(&g, &crate::front::front_plan(&g));
+        let doc = fitted(&f, &g, t, Photos::Gray, &print, page);
+        let (_, lay, _, _) = two_passes(&f, &doc, &print.book, page, t);
+        let ops = lay.pages.iter().flatten();
+        assert!(ops.clone().any(|op|matches!(op,Op::Text{text,face:Face::Bold,size,..} if text=="É" && *size>t.body*1.5)));
+        assert!(
+            ops.clone().any(
+                |op| matches!(op,Op::Text{text,face:Face::Bold,..} if text.contains("waited"))
+            )
+        );
+        g.edition.design.quotes = Quotes::Off;
+        let print = crate::print::print_plan(&g, &crate::front::front_plan(&g));
+        assert!(print.pulls.is_empty());
+        assert_eq!(laid(&g, screen).2.join(" ").matches("waited").count(), 1);
     }
 
     #[test]
@@ -3712,8 +3930,10 @@ mod tests {
     #[test]
     fn paragraphs_in_a_table_cell_start_new_lines() {
         let mut d = Doc {
+            quotes: Default::default(),
             blocks: Vec::new(),
             images: Vec::new(),
+            photo_ids: Default::default(),
             outline: Vec::new(),
             anchors: 0,
             t: Type::for_width(Screen::Remarkable2.page().0),
@@ -3748,8 +3968,10 @@ mod tests {
             .stack_size(1 << 20)
             .spawn(|| {
                 let mut d = Doc {
+                    quotes: Default::default(),
                     blocks: Vec::new(),
                     images: Vec::new(),
+                    photo_ids: Default::default(),
                     outline: Vec::new(),
                     anchors: 0,
                     t: Type::for_width(Screen::Remarkable2.page().0),

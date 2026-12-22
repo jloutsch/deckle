@@ -597,7 +597,11 @@ fn write_inner(
             stories.push(StoryJson {
                 id: id(i, j),
                 title: a.title.clone(),
-                meta: a.meta.clone(),
+                meta: match (&a.meta, &a.extra.earlier) {
+                    (Some(byline), Some(line)) => Some(format!("{byline} · {line}")),
+                    (None, Some(line)) => Some(line.to_string()),
+                    (meta, None) => meta.clone(),
+                },
                 teaser: a.teaser.clone(),
                 url: a.url.clone(),
                 outlet: a.outlet.clone(),

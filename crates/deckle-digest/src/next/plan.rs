@@ -8,11 +8,12 @@ use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 
+use super::edits::{Edits, Story};
 use super::live::{LiveCache, LiveItem};
 use super::{History, WeekDay};
 use crate::config::{Config, SectionKind, Units, section_key, subscribed_key, subscribed_sections};
 use crate::front::{Candidate, Tier, is_recurring_feature, lead};
-use crate::press::{Press, press};
+use crate::press::{Press, scheduled};
 use crate::reading::{Entry, State};
 use crate::sources::feeds::{google_news_url, title_key};
 
@@ -40,6 +41,7 @@ pub struct Inputs<'a> {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tile {
+    pub story: Option<Story>,
     /// The section key it belongs to.
     pub key: String,
     pub kicker: String,
@@ -80,6 +82,9 @@ pub struct PlanRow {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NextPaper {
+    pub locked: bool,
+    pub edits: Edits,
+    pub edit_error: Option<String>,
     pub press: Press,
     pub paper: String,
     pub place: String,
@@ -89,6 +94,8 @@ pub struct NextPaper {
     pub weather: bool,
     pub lead: Option<Tile>,
     pub tiles: Vec<Tile>,
+    /// Eligible stories inside the paper, after each section's front-page headline.
+    pub inside: Vec<Tile>,
     /// When headlines were last fetched.
     pub checked: Option<DateTime<Utc>>,
     pub plan: Vec<PlanRow>,
@@ -134,7 +141,7 @@ fn pending(queue: &[Entry], date: NaiveDate) -> Vec<&Entry> {
         .iter()
         .filter(|e| e.state == State::Pending || e.printed_in == Some(date))
         .collect();
-    out.sort_by_key(|e| e.saved_at);
+    out.sort_by_key(|e| (e.state == State::Pending && e.waits > 0, e.saved_at));
     out
 }
 
@@ -528,6 +535,14 @@ fn saved_kicker(e: &Entry) -> String {
     }
 }
 
+fn saved_story(e: &Entry) -> Story {
+    Story {
+        section: "reading".into(),
+        id: e.id.clone(),
+        title: saved_title(e),
+    }
+}
+
 fn saved_title(e: &Entry) -> String {
     e.title
         .clone()
@@ -598,8 +613,16 @@ pub fn estimate(rows: &[PlanRow], planned: &[usize], history: &History, cfg: &Co
 
 /// The next paper as the Daily tab and `digest next` show it.
 pub fn plan(i: &Inputs) -> NextPaper {
+    plan_with(i, Ok(Edits::default()))
+}
+
+pub fn plan_with(i: &Inputs, choices: Result<Edits, String>) -> NextPaper {
+    let (edits, edit_error) = match choices {
+        Ok(e) => (e, None),
+        Err(e) => (Edits::default(), Some(e)),
+    };
     let cfg = i.cfg;
-    let press = press(i.at, i.stopped, i.now);
+    let press = scheduled(i.at, i.stopped, i.now, &cfg.schedule.days);
     let date = press.edition;
     let since = press.since.with_timezone(&i.now.timezone());
     // As `gather` does: saved articles print first even when Your Reading is off.
@@ -650,6 +673,30 @@ pub fn plan(i: &Inputs) -> NextPaper {
         last.row.budget = "back page".into();
     }
 
+    let mut budget = edits.budget(on.iter().flat_map(|r| {
+        r.stories
+            .iter()
+            .flatten()
+            .map(|item| (r.row.key.as_str(), item.title.as_str()))
+    }));
+    for r in &mut on {
+        if r.row.kind == SectionKind::Reading {
+            r.saved.retain(|e| !edits.omitted("reading", &e.id));
+            r.planned = r.saved.len();
+        } else if let Some(items) = &mut r.stories {
+            items.retain(|item| budget.keep(&r.row.key, &item.title));
+            r.planned = items.len();
+        }
+    }
+    // When some feeds are still unknown, cap their combined estimate too.
+    let mut remaining = budget.remaining();
+    for r in &mut on {
+        if r.stories.is_none() && r.row.kind != SectionKind::Reading && r.row.items.is_some() {
+            r.planned = r.planned.min(remaining);
+            remaining -= r.planned;
+        }
+    }
+
     // The lead, by the press's own rule; the preview can't see opening paragraphs.
     let mut candidates = Vec::new();
     for (s, r) in on.iter().enumerate() {
@@ -679,9 +726,19 @@ pub fn plan(i: &Inputs) -> NextPaper {
             teaser: true,
         }));
     }
-    let lead_at = lead(&candidates).map(|c| (candidates[c].section, candidates[c].article));
+    let pinned = candidates.iter().find(|c| {
+        let r = &on[c.section];
+        let id = match &r.stories {
+            Some(items) => &items[c.article].title,
+            None => &r.saved[c.article].id,
+        };
+        edits.is_lead(&r.row.key, id)
+    });
+    let lead_at = pinned
+        .or_else(|| lead(&candidates).map(|c| &candidates[c]))
+        .map(|c| (c.section, c.article));
     let now = i.now;
-    let lead_tile = lead_at.map(|(s, a)| {
+    let mut lead_tile = lead_at.map(|(s, a)| {
         let r = &on[s];
         match r.row.kind {
             SectionKind::Reading => {
@@ -689,6 +746,7 @@ pub fn plan(i: &Inputs) -> NextPaper {
                 Tile {
                     key: r.row.key.clone(),
                     kicker: saved_kicker(e),
+                    story: Some(saved_story(e)),
                     title: Some(saved_title(e)),
                     reason: Some(format!(
                         "{} Leads the paper because nothing local outranks it yet.",
@@ -711,6 +769,7 @@ pub fn plan(i: &Inputs) -> NextPaper {
                 Tile {
                     key: r.row.key.clone(),
                     kicker: story_kicker(&r.row.name, items, since),
+                    story: Some(Story::news(&r.row.key, &items[a].title)),
                     title: Some(items[a].title.clone()),
                     reason: Some(reason),
                     dashed: false,
@@ -719,7 +778,11 @@ pub fn plan(i: &Inputs) -> NextPaper {
         }
     });
 
+    if let Some(tile) = lead_tile.as_mut().filter(|_| pinned.is_some()) {
+        tile.reason = None;
+    }
     let mut tiles = Vec::new();
+    let mut inside = Vec::new();
     for (s, r) in on.iter().enumerate() {
         let is_lead = |a: usize| lead_at == Some((s, a));
         match r.row.kind {
@@ -728,6 +791,7 @@ pub fn plan(i: &Inputs) -> NextPaper {
                     tiles.push(Tile {
                         key: r.row.key.clone(),
                         kicker: saved_kicker(e),
+                        story: Some(saved_story(e)),
                         title: Some(saved_title(e)),
                         reason: Some(saved_line(
                             e.saved_at.with_timezone(&now.timezone()),
@@ -741,39 +805,44 @@ pub fn plan(i: &Inputs) -> NextPaper {
             SectionKind::Local
             | SectionKind::Feeds
             | SectionKind::Interests
-            | SectionKind::Subscribed => {
-                match r.stories.as_deref() {
-                    Some(items) if !items.is_empty() => {
-                        // its newest headline, unless that one leads the paper or is a
-                        // recurring feature
-                        if let Some((_, item)) = items
-                            .iter()
-                            .enumerate()
-                            .find(|(a, it)| !is_lead(*a) && !is_recurring_feature(&it.title))
-                        {
-                            tiles.push(Tile {
-                                key: r.row.key.clone(),
-                                kicker: story_kicker(&r.row.name, items, since),
-                                title: Some(item.title.clone()),
-                                reason: None,
-                                dashed: false,
-                            });
-                        }
+            | SectionKind::Subscribed => match r.stories.as_deref() {
+                Some(items) if !items.is_empty() => {
+                    let kicker = story_kicker(&r.row.name, items, since);
+                    for (index, (_, item)) in items
+                        .iter()
+                        .enumerate()
+                        .filter(|(a, it)| !is_lead(*a) && !is_recurring_feature(&it.title))
+                        .enumerate()
+                    {
+                        let target = if index == 0 { &mut tiles } else { &mut inside };
+                        target.push(Tile {
+                            key: r.row.key.clone(),
+                            kicker: kicker.clone(),
+                            story: Some(Story::news(&r.row.key, &item.title)),
+                            title: Some(item.title.clone()),
+                            reason: None,
+                            dashed: false,
+                        });
                     }
-                    _ => tiles.push(Tile {
-                        key: r.row.key.clone(),
-                        kicker: format!("{} · {} slots", r.row.name, r.row.items.unwrap_or(0)),
-                        title: None,
-                        reason: None,
-                        dashed: true,
-                    }),
                 }
-            }
+                Some(_)
+                    if edits.limit.is_some()
+                        || edits.omitted.iter().any(|s| s.section == r.row.key) => {}
+                _ => tiles.push(Tile {
+                    key: r.row.key.clone(),
+                    kicker: format!("{} · {} slots", r.row.name, r.row.items.unwrap_or(0)),
+                    story: None,
+                    title: None,
+                    reason: None,
+                    dashed: true,
+                }),
+            },
             // the masthead says it: "Weather · fills in at press time"
             SectionKind::Weather => {}
             SectionKind::Puzzle => tiles.push(Tile {
                 key: r.row.key.clone(),
                 kicker: "Puzzle · yesterday's answers".into(),
+                story: None,
                 title: None,
                 reason: None,
                 dashed: true,
@@ -781,6 +850,7 @@ pub fn plan(i: &Inputs) -> NextPaper {
             _ => tiles.push(Tile {
                 key: r.row.key.clone(),
                 kicker: format!("{} · fills at press time", r.row.name),
+                story: None,
                 title: None,
                 reason: None,
                 dashed: true,
@@ -790,8 +860,86 @@ pub fn plan(i: &Inputs) -> NextPaper {
 
     let planned: Vec<usize> = on.iter().map(|r| r.planned).collect();
     let plan: Vec<PlanRow> = on.into_iter().map(|r| r.row).collect();
-    let pages = estimate(&plan, &planned, i.history, cfg);
+    let mut pages = estimate(&plan, &planned, i.history, cfg);
+    if let Ok(book) = super::pen::load(cfg) {
+        let mut own = Vec::new();
+        let mut chars = 0usize;
+        for piece in book.issue(date) {
+            let story = piece.story();
+            if edits.omitted(&story.section, &story.id) {
+                continue;
+            }
+            chars += piece.body.chars().count();
+            own.push(Tile {
+                key: story.section.clone(),
+                kicker: piece.section().into(),
+                title: Some(piece.title.clone()),
+                story: Some(story),
+                reason: None,
+                dashed: false,
+            });
+        }
+        pages = pages.saturating_add((chars as f64 / POSITIONS_PER_PAGE).ceil() as u32);
+        let selected = own.iter().position(|t| {
+            t.story
+                .as_ref()
+                .is_some_and(|s| edits.is_lead(&s.section, &s.id))
+        });
+        let local = lead_tile.as_ref().is_some_and(|t| t.key == "local");
+        if let Some(index) =
+            selected.or_else(|| (!own.is_empty() && !local && pinned.is_none()).then_some(0))
+            && let Some(mut displaced) = lead_tile.replace(own.remove(index))
+        {
+            displaced.reason = None;
+            own.push(displaced);
+        }
+        tiles.splice(0..0, own);
+    }
+    let layout = &edits.layout;
+    if *layout != Default::default() {
+        for tile in lead_tile.iter_mut().chain(&mut tiles).chain(&mut inside) {
+            let Some(story) = &tile.story else { continue };
+            if let Some(d) = layout
+                .designs
+                .iter()
+                .find(|d| d.story.matches(&story.section, &story.id))
+            {
+                if let Some(title) = &d.headline {
+                    tile.title = Some(title.clone());
+                }
+                if let Some(row) = plan.iter().find(|r| Some(&r.key) == d.section.as_ref()) {
+                    tile.kicker = row.name.clone();
+                }
+            }
+        }
+        let count = tiles.iter().filter(|t| t.story.is_some()).count();
+        tiles.append(&mut inside);
+        tiles.sort_by_key(|t| {
+            let rank = t.story.as_ref().and_then(|s| {
+                layout
+                    .order
+                    .iter()
+                    .position(|item| item.matches(&s.section, &s.id))
+            });
+            let section = layout.sections.iter().position(|k| k == &t.key);
+            (
+                t.story.is_none(),
+                rank.unwrap_or(usize::MAX),
+                section.unwrap_or(usize::MAX),
+            )
+        });
+        let mut rest = tiles.split_off(count);
+        let late = rest
+            .iter()
+            .position(|t| t.story.is_none())
+            .unwrap_or(rest.len());
+        tiles.extend(rest.split_off(late));
+        inside = rest;
+    }
     NextPaper {
+        locked: super::approval::exists(cfg, date),
+        edits,
+        edit_error,
         paper: cfg.title.clone(),
         place: cfg.place.clone(),
         date,
@@ -799,6 +947,7 @@ pub fn plan(i: &Inputs) -> NextPaper {
         weather: cfg.sections.contains(&SectionKind::Weather),
         lead: lead_tile,
         tiles,
+        inside,
         checked: super::live::checked(i.live),
         plan,
         off,

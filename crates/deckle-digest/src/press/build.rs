@@ -171,6 +171,10 @@ pub fn build_fresh_noted(
         .with_timezone(&crate::tz::local_tz())
         .date_naive();
 
+    if let Some(g) = crate::next::approval::load(cfg, date).map_err(storage)? {
+        let plain = g.without_nudges();
+        return Ok((render_fresh(cfg, context, &plain)?, plain.notes));
+    }
     // Gather's complete write audit: puzzles saves/prunes/headline harvest, shelf's shown
     // markers/pruning, and the frost cache. Reading is read-only until a scheduled run
     // commits outcomes. Snapshot before any gather work, preserving main/extra semantics.
@@ -207,6 +211,9 @@ pub fn build_fresh_noted(
     if let Some(paper) = &mut isolated.paper {
         paper.state_dir = inputs.join("paper");
     }
+    let edits = crate::next::edits::path(&isolated);
+    std::fs::create_dir_all(edits.parent().expect("private inputs")).map_err(storage)?;
+    snapshot(&crate::next::edits::path(cfg), &edits)?;
     // Gathering uses bundle desire to collect full-size photo masters. Keep only this
     // private target; rendering below never invokes the export/delivery pipeline.
     isolated.export = vec![crate::config::ExportConfig {
@@ -347,8 +354,9 @@ pub fn build_reading(
         return Err(PressError::new(PressErrorCode::SourceFailure));
     }
     section.key = "reading".into();
-    let (masthead, _) = cfg.masthead.resolve_or_fall_back(&cfg.title);
-    let gathered = crate::Gathered {
+    let design = cfg.design_for(date);
+    let (masthead, _) = design.font(&cfg.masthead).resolve_or_fall_back(&cfg.title);
+    let mut gathered = crate::Gathered {
         edition: crate::Edition {
             large_print: cfg.large_print,
             paper: cfg.title.clone(),
@@ -356,6 +364,7 @@ pub fn build_reading(
             place: cfg.place.clone(),
             weather_line: None,
             masthead,
+            design,
             sections: vec![section],
             assets: Vec::new(),
         },
@@ -366,6 +375,7 @@ pub fn build_reading(
         notes: Vec::new(),
         names: Vec::new(),
     };
+    gathered.style_pictures();
     let mut inline_context = context.clone();
     inline_context.books = false;
     render_fresh(&isolated, &inline_context, &gathered)

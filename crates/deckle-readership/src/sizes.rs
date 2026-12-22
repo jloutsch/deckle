@@ -102,7 +102,7 @@ pub fn next_paper(
     use deckle_digest::next::live::LiveCache;
     use deckle_digest::reading::ReadingQueue;
     let stopped = deckle_digest::press::read_stop(&cfg.press_state(), now.date_naive());
-    let edition = deckle_digest::press::press(at, stopped, now).edition;
+    let edition = deckle_digest::press::scheduled(at, stopped, now, &cfg.schedule.days).edition;
     // A damaged readership.json plans without the reading shares; nothing is saved here.
     let st = State::load(state).unwrap_or_default();
     let shares = crate::report(&st, cfg)
@@ -122,15 +122,18 @@ pub fn next_paper(
             .unwrap_or_else(ReadingQueue::default_path),
     )
     .load();
-    deckle_digest::next::plan::plan(&deckle_digest::next::plan::Inputs {
-        cfg,
-        now,
-        at,
-        stopped,
-        queue: &queue,
-        live: &LiveCache::load(live),
-        history: &history(&st),
-        shares: &shares,
-        week: recent(&st, edition, 6, &sent),
-    })
+    deckle_digest::next::plan::plan_with(
+        &deckle_digest::next::plan::Inputs {
+            cfg,
+            now,
+            at,
+            stopped,
+            queue: if cfg.paper.is_some() { &[] } else { &queue },
+            live: &LiveCache::load(live),
+            history: &history(&st),
+            shares: &shares,
+            week: recent(&st, edition, 6, &sent),
+        },
+        deckle_digest::next::edits::load(cfg, edition),
+    )
 }

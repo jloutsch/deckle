@@ -3020,13 +3020,25 @@ fn next_paper(
     cfg: &deckle_digest::Config,
     now: deckle_digest::chrono::DateTime<deckle_digest::chrono_tz::Tz>,
 ) -> deckle_digest::next::plan::NextPaper {
+    let at = match &cfg.paper {
+        None => schedule_at(),
+        Some(paper) => deckle_digest::schedule::status()
+            .papers
+            .into_iter()
+            .find(|p| p.slug == paper.slug)
+            .and_then(|p| p.at)
+            .and_then(|at| deckle_digest::schedule::parse_at(&at).ok()),
+    };
+    let state = cfg
+        .state_file("readership.json")
+        .unwrap_or_else(deckle_readership::state_path);
     deckle_readership::sizes::next_paper(
         cfg,
         now,
-        schedule_at(),
-        &deckle_readership::state_path(),
+        at,
+        &state,
         &next_cache(),
-        &deckle_core::wordwise::default_cache_dir().join("digest"),
+        &cfg.work_dir(&deckle_core::wordwise::default_cache_dir()),
     )
 }
 
@@ -3139,6 +3151,8 @@ fn paper_config(path: &Path, paper: Option<&str>) -> Result<deckle_digest::Confi
             deckle_digest::papers::load_one(path, slug)?
         }
     };
+    // The app and CLI resolve one-issue edits beside this paper's press state.
+    cfg.press_path = Some(path.with_file_name("press.json"));
     cfg.color_kindle = deckle_core::screens::any_color_kindle(
         // A damaged devices file reads as no color Kindle seen; nothing is saved here.
         &deckle_core::devices::DeviceRegistry::load(&deckle_core::devices::default_registry_file())
@@ -4113,7 +4127,7 @@ fn digest(
             forget,
         } => digest_subscribe(json, &path, site, username, stdin, test, forget),
         cli::DigestCommand::Next { fetch } => {
-            let cfg = load_digest_config(&path)?;
+            let cfg = paper_config(&path, paper)?;
             let now =
                 deckle_digest::chrono::Utc::now().with_timezone(&deckle_digest::tz::local_tz());
             if fetch {
@@ -4148,9 +4162,14 @@ fn digest(
                         let next = if daemon_install() {
                             deckle_digest::schedule::config_next_press(&cfg.schedule, now)
                         } else {
-                            deckle_digest::press::press(schedule_at(), None, now)
-                                .next
-                                .map(|n| n.date_naive())
+                            deckle_digest::press::scheduled(
+                                schedule_at(),
+                                None,
+                                now,
+                                &cfg.schedule.days,
+                            )
+                            .next
+                            .map(|n| n.date_naive())
                         };
                         next.ok_or("nothing is scheduled; there's no press to stop")?
                     }
@@ -6107,9 +6126,84 @@ fn shelf_on(cfg: &deckle_digest::Config, id: &str) -> bool {
     cfg.sections.contains(&deckle_digest::SectionKind::Shelf) && cfg.sync.for_device(id).shelf
 }
 
-/// What `gather` can't know: whether `deckle-shelf` trusts the Kindle's own progress fraction.
-fn gather_options() -> deckle_digest::GatherOptions {
+/// A live proof reads the same sources as a build, but never records progress, updates
+/// the puzzle store, commits reading outcomes, calls the AI editor or delivers an issue.
+pub fn gather_proof(
+    path: &Path,
+    cfg: &deckle_digest::Config,
+    date: deckle_digest::chrono::NaiveDate,
+) -> Result<
+    (
+        deckle_digest::Gathered,
+        Vec<deckle_digest::newspaper::EarlierStory>,
+    ),
+    String,
+> {
+    let net = household_net_quiet(path, cfg);
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let copy = |from: PathBuf, file: &str| -> Result<Option<PathBuf>, String> {
+        let to = tmp.path().join(file);
+        match std::fs::copy(from, &to) {
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.to_string()),
+        }
+        Ok(Some(to))
+    };
+    let mut local = cfg.clone();
+    local.puzzle_path = copy(cfg.puzzle_store(), "puzzles.json")?;
+    local.shelf_path = copy(cfg.shelf_store(), "shelf.json")?;
+    local.almanac_path = copy(cfg.almanac_cache(), "almanac.json")?;
+    local.llm.enabled = false;
+    let mut options = gather_options(cfg, date);
+    let history = std::mem::take(&mut options.history);
+    options.defer_edits = true;
+    let g = deckle_digest::gather_with(
+        &local,
+        date,
+        deckle_digest::chrono::Utc::now(),
+        &net,
+        &options,
+    );
+    Ok((g, history))
+}
+
+/// Supply the shelf capability and only news headlines from this paper's previous seven dates.
+fn gather_options(
+    cfg: &deckle_digest::Config,
+    date: deckle_digest::chrono::NaiveDate,
+) -> deckle_digest::GatherOptions {
+    use deckle_digest::{chrono::Days, newspaper::EarlierStory, print::is_news};
+    let archive = deckle_morgue::Morgue::from_config(cfg);
+    let mut history = Vec::new();
+    for days in 1..=7 {
+        let Some(day) = date.checked_sub_days(Days::new(days)) else {
+            continue;
+        };
+        let Some(issue) = archive
+            .sidecar(day)
+            .filter(|i| i.date == day && i.paper == cfg.title)
+        else {
+            continue;
+        };
+        for section in issue.sections.into_iter().filter(|s| is_news(&s.key)) {
+            for story in section.stories {
+                history.push(EarlierStory {
+                    teaser: if days == 1 { story.teaser } else { None },
+                    date: day,
+                    section: section.key.clone(),
+                    lead: issue
+                        .lead
+                        .as_ref()
+                        .is_some_and(|l| l.section == section.title && l.title == story.title),
+                    title: story.title,
+                });
+            }
+        }
+    }
     deckle_digest::GatherOptions {
+        history,
+        defer_edits: false,
         shelf_fraction_ok: deckle_shelf::KINDLE_FRACTION_OK,
         naming: Vec::new(),
         nudges: Vec::new(),
@@ -6122,7 +6216,7 @@ fn gather_options_for(
     cfg: &deckle_digest::Config,
     date: deckle_digest::chrono::NaiveDate,
 ) -> deckle_digest::GatherOptions {
-    let mut opts = gather_options();
+    let mut opts = gather_options(cfg, date);
     // A damaged interests.json leaves the naming and the nudges out of this edition, said once.
     let learning = || {
         deckle_readership::Learning::load(&deckle_readership::Learning::path_for(cfg))
@@ -7643,6 +7737,50 @@ mod tests {
         // Which refusals count is `previewer_could_convert`'s test, in deckle-core.
         let other = "convert: this book took longer than 300 seconds to convert";
         assert_eq!(refused(other), other);
+    }
+
+    #[test]
+    fn earlier_coverage_only_loads_this_papers_recent_news() {
+        use deckle_digest::chrono::{Days, NaiveDate};
+        let root = tempfile::tempdir().unwrap();
+        let mut cfg = deckle_digest::Config::parse(deckle_digest::config::STARTER).unwrap();
+        cfg.morgue.folder = root.path().display().to_string();
+        let archive = deckle_morgue::Morgue::from_config(&cfg);
+        let sunday: NaiveDate = "2027-01-03".parse().unwrap();
+        for age in 0..=8 {
+            let day = sunday - Days::new(age);
+            let json = archive.paths(day).1;
+            std::fs::create_dir_all(json.parent().unwrap()).unwrap();
+            let issue = serde_json::json!({
+                "date": if age == 4 { sunday } else { day },
+                "paper": if age == 2 { "Another paper" } else { &cfg.title },
+                "number": 1, "place": "", "stem": "fixture",
+                "files": {"epub":"fixture.epub"},
+                "lead":{"section":"Local","title":"The bridge opens"},
+                "sections":[
+                    {"key":"local","title":"Local","stories":[{"title":"The bridge opens","text":"Body"}]},
+                    {"key":"reading","title":"Reading","stories":[{"title":"Saved story","text":"Body"}]}
+                ]
+            });
+            std::fs::write(
+                json,
+                if age == 3 {
+                    "bad".into()
+                } else {
+                    issue.to_string()
+                },
+            )
+            .unwrap();
+        }
+        let history = gather_options(&cfg, sunday).history;
+        assert!(history.iter().all(|h| h.lead && h.section == "local"));
+        assert_eq!(
+            history
+                .iter()
+                .map(|h| (sunday - h.date).num_days())
+                .collect::<Vec<_>>(),
+            [1, 5, 6, 7]
+        );
     }
 
     #[test]

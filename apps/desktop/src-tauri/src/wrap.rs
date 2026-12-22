@@ -105,6 +105,71 @@ pub fn morgue_open(date: String) -> Result<(), String> {
 // ---- next ---------------------------------------------------------------------------
 
 #[tauri::command]
+pub async fn daily_magazine(
+    paper: Option<String>,
+    change: deckle_digest::next::magazine::Change,
+) -> Result<deckle_digest::next::pen::Book, String> {
+    blocking(move || deckle_app::next::daily_magazine(paper, change)).await
+}
+
+#[tauri::command]
+pub async fn daily_pen(
+    paper: Option<String>,
+    change: Option<deckle_digest::next::pen::Change>,
+) -> Result<deckle_digest::next::pen::Book, String> {
+    blocking(move || deckle_app::next::daily_pen(paper, change)).await
+}
+
+#[tauri::command]
+pub async fn daily_pen_preview(body: String) -> Result<String, String> {
+    blocking(move || deckle_app::next::daily_pen_preview(body)).await
+}
+
+#[tauri::command]
+pub async fn daily_press(
+    paper: Option<String>,
+    date: String,
+    snapshot: Option<u64>,
+    screen: deckle_digest::pdf::Screen,
+) -> Result<Option<deckle_app::next::press::Issue>, String> {
+    blocking(move || deckle_app::next::press::review(paper, date, snapshot, screen)).await
+}
+
+#[tauri::command]
+pub async fn daily_press_page(
+    paper: Option<String>,
+    date: String,
+    snapshot: u64,
+    id: u64,
+    index: usize,
+    large: bool,
+) -> Result<Option<String>, String> {
+    blocking(move || deckle_app::next::press::page(paper, date, snapshot, id, index, large)).await
+}
+
+#[tauri::command]
+pub async fn daily_proof(
+    paper: Option<String>,
+    date: String,
+    snapshot: Option<u64>,
+    section: Option<String>,
+    studio: Option<deckle_digest::design::Design>,
+    desk: Option<deckle_digest::desk::Desk>,
+) -> Result<Option<deckle_digest::render::proof::Proof>, String> {
+    blocking(move || deckle_app::next::daily_proof(paper, date, snapshot, section, studio, desk))
+        .await
+}
+
+#[tauri::command]
+pub async fn daily_edit(
+    paper: Option<String>,
+    date: String,
+    change: deckle_digest::next::edits::Change,
+) -> Result<NextPaper, String> {
+    blocking(move || deckle_app::next::daily_edit(paper, date, change)).await
+}
+
+#[tauri::command]
 pub fn daily_next(paper: Option<String>) -> Result<NextPaper, String> {
     deckle_app::next::daily_next(paper)
 }
@@ -606,10 +671,15 @@ pub fn edition_preview(paper: Option<String>) -> Option<Preview> {
 }
 
 #[tauri::command]
-pub fn daily_run(app: AppHandle, send: bool, paper: Option<String>) -> Result<(), String> {
+pub fn daily_run(
+    app: AppHandle,
+    send: bool,
+    paper: Option<String>,
+    date: Option<deckle_digest::chrono::NaiveDate>,
+) -> Result<(), String> {
     let exe = current_exe()?;
     let settings = settings_file(&app);
-    deckle_app::daily::daily_run(Arc::new(TauriEvents(app)), exe, settings, send, paper)
+    deckle_app::daily::daily_run(Arc::new(TauriEvents(app)), exe, settings, send, paper, date)
 }
 
 #[tauri::command]
@@ -1062,4 +1132,23 @@ pub async fn koreader_store_updates(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Desktop-only. A native drop supplies a file path, never forwarded to the web API.
+#[tauri::command]
+pub async fn pen_drop(path: PathBuf) -> Result<String, String> {
+    blocking(move || {
+        use std::io::Read;
+        let limit = 24 * 1024 * 1024;
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() > limit {
+            return Err("Choose a photo up to 24 MB.".into());
+        }
+        let mut data = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|f| f.take(limit + 1).read_to_end(&mut data))
+            .map_err(|e| e.to_string())?;
+        deckle_digest::next::photo::import(&data)
+    })
+    .await
 }

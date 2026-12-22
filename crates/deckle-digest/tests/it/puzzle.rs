@@ -259,6 +259,7 @@ fn epub_files(s: Section) -> Vec<(String, Vec<u8>)> {
             date: date(),
             place: "New York, NY".into(),
             weather_line: None,
+            design: Default::default(),
             masthead: Default::default(),
             sections: vec![s],
             assets: Vec::new(),
@@ -486,6 +487,7 @@ fn checked_puzzle() -> Puzzle {
             clue(1, Dir::Down, "cord", "A long thin rope"),
             clue(2, Dir::Down, "tree", "A tall woody plant"),
         ],
+        sunday_ladder: None,
         ladder: Some(Ladder {
             from: "cold".into(),
             to: "warm".into(),
@@ -702,6 +704,7 @@ fn a_word_in_the_section_name_is_no_theme() {
         date: date(),
         place: String::new(),
         weather_line: None,
+        design: Default::default(),
         masthead: Default::default(),
         sections: vec![Section {
             title: "Rain Gauge".into(),
@@ -1081,4 +1084,25 @@ fn an_ipads_found_words_are_ticked_in_yesterdays_answers() {
     let mut other = store_for_search();
     other.mark_search(yesterday(), &[]);
     assert!(other.days[&yesterday()].search_found.is_none());
+}
+
+#[test]
+fn sunday_challenge_is_kept_for_mondays_answers() {
+    let sunday = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let mut cfg = Config::parse(STARTER).unwrap();
+    let mut store = Store::default();
+    let words = Words::embedded();
+    let page = deckle_digest::puzzle::section(sunday, &cfg, &mut store, words);
+    assert!(page.articles.iter().any(|a| a.title == "Sunday challenge"));
+    let challenge = store.days[&sunday].puzzle.sunday_ladder.as_ref().unwrap();
+    assert!((7..=8).contains(&challenge.path.len()));
+    let answer = challenge.path.join(", ").to_uppercase();
+    let monday = deckle_digest::puzzle::section(sunday + Days::new(1), &cfg, &mut store, words);
+    assert!(monday.articles.iter().any(|a| a.body.contains(&answer)));
+    cfg.puzzle.ladder = false;
+    assert!(
+        make(sunday, &cfg.puzzle, words, &Store::default())
+            .sunday_ladder
+            .is_none()
+    );
 }

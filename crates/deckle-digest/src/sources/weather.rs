@@ -219,7 +219,7 @@ const CREDIT: &str = "Forecast: Open-Meteo · Sky and moon worked out on your Ma
 
 /// The weather page as numbers, for a native reader (edition bundle design §6.5). Temperatures
 /// are in the paper's units; times are local RFC 3339.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct WeatherData {
     pub units: Units,
     pub current: Option<WeatherNow>,
@@ -229,7 +229,7 @@ pub struct WeatherData {
     pub moon: MoonData,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct WeatherNow {
     pub temperature: i64,
     pub feels_like: i64,
@@ -240,7 +240,7 @@ pub struct WeatherNow {
     pub icon: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct WeatherDay {
     pub date: String,
     pub high: i64,
@@ -251,7 +251,7 @@ pub struct WeatherDay {
     pub icon: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct MoonData {
     pub phase: String,
     /// Percent of the disc lit, 0–100.

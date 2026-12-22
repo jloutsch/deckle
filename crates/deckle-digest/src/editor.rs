@@ -366,6 +366,8 @@ fn try_edit(
     for (i, section) in g.edition.sections.iter().enumerate() {
         // Restrict by source key as well as news index: never submit private sections.
         if g.news.contains(&i)
+            // A hand-placed original can also be in a feed section.
+            && !section.articles.iter().any(crate::next::pen::original)
             && (section.key == "local"
                 || section.key.starts_with("local:")
                 || section.key.starts_with("feeds:")

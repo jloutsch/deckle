@@ -33,6 +33,7 @@ export const web: Platform = {
     let depth = 0;
     const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
     const enter = (e: DragEvent) => {
+      if (document.querySelector(".pen-dialog[open]")) return;
       if (!hasFiles(e)) return;
       e.preventDefault();
       if (depth++ === 0) h.over(true);
@@ -48,6 +49,7 @@ export const web: Platform = {
       }
     };
     const drop = async (e: DragEvent) => {
+      if (document.querySelector(".pen-dialog[open]")) { e.preventDefault(); return; }
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth = 0;

@@ -138,6 +138,12 @@ pub fn make(date: NaiveDate, cfg: &PuzzleConfig, words: &Words, store: &Store) -
         rows: fill.map(|f| f.rows),
         clues,
         ladder,
+        sunday_ladder: if cfg.ladder && crate::newspaper::sunday(date) {
+            let mut bonus = StdRng::seed_from_u64(seed ^ 0x53554E);
+            ladder::random(words, &(6..=7), &mut bonus, &HashSet::new())
+        } else {
+            None
+        },
         search,
     }
 }
@@ -206,7 +212,7 @@ pub fn today<'s>(
 
 /// The puzzle page as data, for a native reader (edition bundle design §6.6): today's, with
 /// its answers, and yesterday's when there was one.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PuzzleData {
     pub today: store::Puzzle,
     pub yesterday: Option<store::Puzzle>,
@@ -244,7 +250,11 @@ pub fn section(date: NaiveDate, cfg: &Config, store: &mut Store, words: &Words) 
             ..Default::default()
         });
     }
-    if let Some(l) = &p.ladder {
+    for (title, l) in [
+        ("Word ladder", &p.ladder),
+        ("Sunday challenge", &p.sunday_ladder),
+    ] {
+        let Some(l) = l else { continue };
         let mut rungs = vec![l.from.to_uppercase()];
         rungs.extend(std::iter::repeat_n(
             "____".to_owned(),
@@ -252,7 +262,7 @@ pub fn section(date: NaiveDate, cfg: &Config, store: &mut Store, words: &Words) 
         ));
         rungs.push(l.to.to_uppercase());
         articles.push(Article {
-            title: "Word ladder".into(),
+            title: title.into(),
             body: format!(
                 "<p class=\"ladder\">{}</p>\n<p class=\"small\">Change one letter a rung; every \
                  rung is a word.</p>\n",
@@ -294,6 +304,10 @@ pub fn section(date: NaiveDate, cfg: &Config, store: &mut Store, words: &Words) 
                 ),
             };
             body.push_str(&format!("<p>{}</p>\n", esc(&line)));
+        }
+        if let Some(l) = &y.puzzle.sunday_ladder {
+            let answer = l.path.join(", ").to_uppercase();
+            body.push_str(&format!("<p>Sunday challenge: {}</p>\n", esc(&answer)));
         }
         if let Some(ws) = &y.puzzle.search {
             body.push_str(&search_table(ws, "grid search small", true));

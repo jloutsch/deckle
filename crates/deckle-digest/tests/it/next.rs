@@ -1154,3 +1154,839 @@ fn the_preview_and_the_press_leave_out_the_same_national_story() {
         labels(&p)
     );
 }
+
+#[test]
+fn edition_choices_reach_the_epub_and_expire() {
+    use deckle_digest::next::edits::{self, Change};
+    let root = tempfile::tempdir().unwrap();
+    let mut setup = Setup::new();
+    setup.cfg.sections = vec![SectionKind::Feeds];
+    setup.cfg.full_text = false;
+    setup.cfg.press_path = Some(root.path().join("press.json"));
+    setup.cfg.reading.queue_path = Some(root.path().join("reading.jsonl"));
+    let net = Counting::new();
+    refresh(&setup.cfg, &mut setup.live, t0(), &net);
+    let mut draft = setup.plan();
+    let date = draft.date;
+    let chosen = draft.inside[0].story.clone().unwrap();
+    let first = draft.lead.as_ref().unwrap().story.clone().unwrap();
+    let initial_pages = draft.pages;
+    let apply = |draft: &mut NextPaper, change| {
+        edits::update(&setup.cfg, now().date_naive(), draft, change).unwrap();
+        *draft = deckle_digest::next::plan::plan_with(
+            &Inputs {
+                cfg: &setup.cfg,
+                now: now(),
+                at: Some((5, 30)),
+                stopped: None,
+                queue: &[],
+                live: &setup.live,
+                history: &setup.history,
+                shares: &setup.shares,
+                week: vec![],
+            },
+            edits::load(&setup.cfg, date),
+        );
+    };
+    apply(&mut draft, Change::Lead(chosen.clone()));
+    assert_eq!(draft.lead.as_ref().unwrap().story.as_ref(), Some(&chosen));
+    let build = || {
+        let (report, g) = deckle_digest::build_gathered(
+            &setup.cfg,
+            date,
+            t0(),
+            root.path(),
+            &net,
+            &Default::default(),
+        )
+        .unwrap();
+        let front = deckle_core::epub::EpubReader::open(&report.epub)
+            .unwrap()
+            .read_string("OEBPS/front.xhtml")
+            .unwrap();
+        let (s, a) = deckle_digest::front::front_plan(&g).lead.unwrap();
+        assert!(front.contains(&format!(r#"class="lead" id="t{s}-{a}""#)));
+        g
+    };
+    let g = build();
+    assert_eq!(deckle_digest::front::front_plan(&g).lead, Some((0, 2)));
+    apply(&mut draft, Change::Limit(Some(1)));
+    assert!(draft.pages < initial_pages);
+    let g = build();
+    assert_eq!(g.edition.sections[0].articles.len(), 1);
+    assert_eq!(g.edition.sections[0].articles[0].title, chosen.title);
+    apply(&mut draft, Change::Omit(chosen.clone()));
+    assert_eq!(draft.lead.as_ref().unwrap().story.as_ref(), Some(&first));
+    assert_eq!(build().edition.sections[0].articles[0].title, first.title);
+    assert_eq!(
+        edits::load(&setup.cfg, date.succ_opt().unwrap()).unwrap(),
+        Default::default()
+    );
+    apply(&mut draft, Change::Restore(chosen));
+    assert!(draft.edits.omitted.is_empty());
+    apply(&mut draft, Change::Reset);
+    assert_eq!(draft, setup.plan());
+    let file = root.path().join("edition-edits.json");
+    std::fs::write(&file, "{").unwrap();
+    assert!(edits::update(&setup.cfg, date, &draft, Change::Reset).is_err());
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "{");
+}
+
+#[test]
+fn excluded_saved_story_stays_queued_and_is_not_fetched() {
+    use deckle_digest::next::edits::{self, Change};
+    let root = tempfile::tempdir().unwrap();
+    let mut s = Setup::new();
+    s.cfg.sections = vec![SectionKind::Reading];
+    s.cfg.press_path = Some(root.path().join("press.json"));
+    let file = root.path().join("reading.jsonl");
+    s.cfg.reading.queue_path = Some(file.clone());
+    s.queue = two_saved().into_iter().take(1).collect();
+    let bytes = serde_json::to_vec(&s.queue[0]).unwrap();
+    std::fs::write(&file, &bytes).unwrap();
+    let draft = s.plan();
+    let item = draft.lead.as_ref().unwrap().story.clone().unwrap();
+    edits::update(&s.cfg, draft.date, &draft, Change::Omit(item)).unwrap();
+    let g = deckle_digest::gather(&s.cfg, draft.date, t0(), &Counting::new());
+    assert!(g.reading.is_none() && g.reading_outcomes.is_empty());
+    assert_eq!(std::fs::read(file).unwrap(), bytes);
+}
+
+#[test]
+fn a_weekly_edition_skips_to_the_next_scheduled_date() {
+    let mut s = Setup::new();
+    s.cfg.schedule.days = vec![deckle_digest::config::Day::Sun];
+    assert_eq!(s.plan().date.to_string(), "2026-10-25");
+    s.stopped = Some(s.plan().date);
+    assert_eq!(s.plan().date.to_string(), "2026-11-01");
+}
+
+#[test]
+fn live_proof_reflows_the_same_snapshot_without_refetching() {
+    use deckle_digest::{
+        GatherOptions, gather_with,
+        next::edits::{Edits, Story},
+        render::proof::render,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut setup = Setup::new();
+    setup.cfg.sections = vec![SectionKind::Feeds];
+    setup.cfg.full_text = false;
+    setup.cfg.press_path = Some(root.path().join("press.json"));
+    setup.cfg.reading.queue_path = Some(root.path().join("reading.jsonl"));
+    let net = Counting::new();
+    let date = setup.plan().date;
+    let raw = gather_with(
+        &setup.cfg,
+        date,
+        t0(),
+        &net,
+        &GatherOptions {
+            defer_edits: true,
+            ..Default::default()
+        },
+    );
+    let calls = net.count();
+    let base = render(7, &raw, &[], &Edits::default(), None);
+    let chosen = base.stories["s1.xhtml#a3"].clone();
+    let mut edits = Edits {
+        lead: Some(chosen.clone()),
+        limit: Some(1),
+        ..Default::default()
+    };
+    let changed = render(7, &raw, &[], &edits, None);
+    assert_eq!(changed.stories.len(), 1);
+    assert_eq!(changed.stories["s1.xhtml#a1"], chosen);
+    assert!(changed.xhtml.contains(&deckle_digest::esc(&chosen.title)));
+    let section = render(7, &raw, &[], &edits, Some(&chosen.section));
+    assert_eq!(section.file, "s1.xhtml");
+    assert!(section.xhtml.contains("front.xhtml"));
+    edits.omitted.push(chosen.clone());
+    edits.lead = None;
+    assert!(
+        !render(7, &raw, &[], &edits, None)
+            .stories
+            .values()
+            .any(|s| s == &chosen)
+    );
+    let reset = render(7, &raw, &[], &Edits::default(), None);
+    assert_eq!(base.xhtml, reset.xhtml);
+    assert_eq!(calls, net.count());
+    let actual = deckle_digest::render::render(&raw, vec![]);
+    assert_eq!(
+        actual
+            .iter()
+            .find(|(p, _)| p.ends_with("front.xhtml"))
+            .unwrap()
+            .1,
+        base.xhtml.as_bytes()
+    );
+
+    let mut saved = raw.clone();
+    saved.reading = Some(0);
+    saved.news.remove(0);
+    let reading = &mut saved.edition.sections[0];
+    reading.key = "reading".into();
+    reading.articles.truncate(2);
+    let mut omit = Edits::default();
+    for (i, article) in reading.articles.iter_mut().enumerate() {
+        article.extra.saved_id = Some(i.to_string());
+        omit.omitted.push(Story {
+            section: "reading".into(),
+            id: i.to_string(),
+            title: article.title.clone(),
+        });
+    }
+    let gone = render(7, &saved, &[], &omit, Some("reading"));
+    assert_eq!(gone.file, "front.xhtml");
+    assert!(gone.chapters.iter().all(|c| c.key != "reading"));
+    omit.omitted.pop();
+    let restored = render(7, &saved, &[], &omit, Some("reading"));
+    assert!(restored.xhtml.contains("1 article you saved"));
+    assert_eq!(restored.stories["s1.xhtml#a1"].id, "1");
+}
+
+#[test]
+fn layout_survives_lock_and_offline_delivery() {
+    use deckle_digest::{
+        GatherOptions, build_gathered, gather_with,
+        next::{
+            approval,
+            edits::{self, Change, Edits},
+            layout::{Crop, Design, Size},
+        },
+        render::proof::{compose, render},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut setup = Setup::new();
+    setup.cfg.sections = vec![SectionKind::Feeds];
+    setup.cfg.full_text = false;
+    setup.cfg.press_path = Some(root.path().join("press.json"));
+    setup.cfg.reading.queue_path = Some(root.path().join("reading.jsonl"));
+    let net = Counting::new();
+    let date = setup.plan().date;
+    let mut raw = gather_with(
+        &setup.cfg,
+        date,
+        t0(),
+        &net,
+        &GatherOptions {
+            defer_edits: true,
+            ..Default::default()
+        },
+    );
+    let calls = net.count();
+    raw.edition.sections.push(deckle_digest::Section {
+        key: "feeds:Metro".into(),
+        title: "Metro".into(),
+        articles: vec![deckle_digest::Article {
+            title: "Another story".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    raw.news.push(1);
+    let base = render(4, &raw, &[], &Edits::default(), None);
+    let chosen = base.stories["s1.xhtml#a3"].clone();
+    let mut edits = Edits {
+        lead: Some(base.stories["s1.xhtml#a2"].clone()),
+        ..Default::default()
+    };
+    edits.layout.order.push(chosen.clone());
+    edits.layout.sections = vec!["feeds:Metro".into()];
+    edits.layout.designs.push(Design {
+        story: chosen.clone(),
+        headline: Some("Rail & road <today>".into()),
+        section: Some("feeds:Metro".into()),
+        size: Size::Feature,
+        photo: None,
+        crop: Crop::Original,
+    });
+    let page = render(4, &raw, &[], &edits, None);
+    assert_eq!(page.news[0], "feeds:Metro");
+    assert_eq!(page.stories[&page.front[1]], chosen);
+    assert_eq!(page.front[1], "s1.xhtml#a2");
+    assert!(page.xhtml.contains("Rail &amp; road &lt;today&gt;"));
+    assert!(page.xhtml.contains("class=\"feature\""));
+    let g = compose(&raw, &[], &edits);
+    approval::lock(&setup.cfg, &g).unwrap();
+    assert!(setup.plan().locked);
+    assert!(
+        approval::load(&setup.cfg, date.succ_opt().unwrap())
+            .unwrap()
+            .is_none()
+    );
+    assert!(edits::update(&setup.cfg, date, &setup.plan(), Change::Reset).is_err());
+    assert!(approval::lock(&setup.cfg, &raw).is_err());
+    let build = || {
+        build_gathered(
+            &setup.cfg,
+            date,
+            t0(),
+            root.path(),
+            &net,
+            &Default::default(),
+        )
+    };
+    let (report, reopened) = build().unwrap();
+    let front = deckle_core::epub::EpubReader::open(&report.epub)
+        .unwrap()
+        .read_string("OEBPS/front.xhtml")
+        .unwrap();
+    assert_eq!(page.xhtml, front);
+    assert_eq!(
+        render(5, &reopened, &[], &Edits::default(), None).xhtml,
+        front
+    );
+    std::fs::write(
+        root.path().join(format!("edition-{date}.json.gz")),
+        b"damaged",
+    )
+    .unwrap();
+    assert!(build().is_err());
+    assert_eq!(calls, net.count());
+    approval::unlock(&setup.cfg, date).unwrap();
+    assert!(!setup.plan().locked);
+}
+
+#[test]
+fn design_reaches_preview_epub_and_locked_reprints() {
+    use deckle_digest::{
+        design::*,
+        next::{approval, edits::Edits},
+        render::proof,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = paper_cfg();
+    cfg.sections = vec![SectionKind::Feeds];
+    cfg.press_path = Some(root.path().join("press.json"));
+    cfg.reading.queue_path = Some(root.path().join("reading.jsonl"));
+    cfg.full_text = false;
+    let date = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let weekday = date.succ_opt().unwrap();
+    assert_eq!(cfg.design_for(date), Design::default());
+    cfg.design = Some(Design {
+        columns: Columns::Three,
+        ..Default::default()
+    });
+    assert_eq!(cfg.design_for(date), cfg.design_for(weekday));
+    let review = Design {
+        photo_width: Default::default(),
+        face: Some("bodoni".into()),
+        columns: Columns::One,
+        density: Density::Airy,
+        typography: Typeface::Mixed,
+        rules: Rules::Fine,
+        pictures: Pictures::None,
+        opening: Opening::Dropcap,
+        quotes: Quotes::Display,
+        separator: Separator::Ornament,
+    };
+    cfg.sunday_design = Some(review.clone());
+    let file = root.path().join("digest.toml");
+    deckle_digest::config::save(&file, &cfg).unwrap();
+    let loaded = Config::load(&file).unwrap();
+    assert_eq!(loaded.design_for(date), review);
+    assert_eq!(loaded.design_for(weekday).columns, Columns::Three);
+    let mut raw = deckle_digest::gather_with(
+        &cfg,
+        date,
+        t0(),
+        &Counting::new(),
+        &deckle_digest::GatherOptions {
+            defer_edits: true,
+            ..Default::default()
+        },
+    );
+    let story = &mut raw.edition.sections[0].articles[0];
+    story.photos.push(vec![1, 2, 3]);
+    story
+        .body
+        .push_str("<img src=\"__DECKLE_PHOTO_0__\" alt=\"\"/>");
+    let page = proof::render(1, &raw, &[], &Edits::default(), None);
+    let g = proof::compose(&raw, &[], &Edits::default());
+    assert!(g.edition.sections[0].articles[0].photos.is_empty());
+    assert!(
+        !g.edition.sections[0].articles[0]
+            .body
+            .contains("__DECKLE_PHOTO")
+    );
+    assert_eq!(page.face.as_deref(), Some("bodoni"));
+    assert!(page.css.contains("width: 100%"));
+    assert!(page.xhtml.contains("<tr><td>"));
+    assert!(!page.xhtml.contains("</td><td>"));
+    approval::lock(&cfg, &g).unwrap();
+    cfg.sunday_design = None;
+    let frozen = approval::load(&cfg, date).unwrap().unwrap();
+    assert_eq!(frozen.edition.design, review);
+    let files = deckle_digest::render::render(&frozen, vec![]);
+    let file = |name: &str| &files.iter().find(|(p, _)| p == name).unwrap().1;
+    assert_eq!(file("OEBPS/title.ttf"), g.edition.masthead.bytes());
+    assert!(String::from_utf8_lossy(file("OEBPS/content.opf")).contains("title.ttf"));
+    assert_eq!(file("OEBPS/front.xhtml"), page.xhtml.as_bytes());
+    assert_eq!(file("OEBPS/style.css"), page.css.as_bytes());
+}
+
+#[test]
+fn editorial_review_survives_lock_and_offline_epub() {
+    use deckle_digest::{
+        next::{approval, edits::Edits},
+        render::proof,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = paper_cfg();
+    cfg.sections = vec![SectionKind::Feeds];
+    cfg.press_path = Some(root.path().join("press.json"));
+    cfg.reading.queue_path = Some(root.path().join("reading.jsonl"));
+    cfg.full_text = false;
+    cfg.desk.group = true;
+    cfg.desk.following = vec!["library".into()];
+    let file = root.path().join("digest.toml");
+    deckle_digest::config::save(&file, &cfg).unwrap();
+    assert_eq!(Config::load(&file).unwrap().desk, cfg.desk);
+    let net = Counting::new();
+    let date = t0().date_naive();
+    let mut g = deckle_digest::gather_with(
+        &cfg,
+        date,
+        t0(),
+        &net,
+        &deckle_digest::GatherOptions {
+            defer_edits: true,
+            ..Default::default()
+        },
+    );
+    let calls = net.count();
+    let articles = &mut g.edition.sections[g.news[0]].articles;
+    let story = |title: &str, path: &str| deckle_digest::Article {
+        title: title.into(),
+        body: format!("<p>{title}</p>"),
+        url: Some(format!("https://example.org/{path}")),
+        ..Default::default()
+    };
+    *articles = vec![
+        story("Council opens Pinehurst library expansion", "local"),
+        story("Library inauguration", "local?utm_source=wire"),
+        story("Council approves Pinehurst library expansion", "arts"),
+    ];
+    proof::apply(&mut g, &[], &Edits::default(), &cfg.desk);
+    let reviewed = proof::prepared(1, &g, None);
+    assert_eq!(reviewed.desk.len(), 2);
+    assert_eq!(reviewed.desk[0].coverage.as_ref().unwrap().reports.len(), 2);
+    approval::lock(&cfg, &g).unwrap();
+    cfg.desk = Default::default();
+    let frozen = approval::load(&cfg, date).unwrap().unwrap();
+    let locked = proof::prepared(2, &frozen, None);
+    assert_eq!(locked.front, reviewed.front);
+    assert_eq!(locked.desk[0].coverage.as_ref().unwrap().reports.len(), 2);
+    let files = deckle_digest::render::render(&frozen, vec![]);
+    assert!(
+        files
+            .iter()
+            .any(|(_, data)| String::from_utf8_lossy(data).contains("Also published by"))
+    );
+    assert!(
+        files
+            .iter()
+            .any(|(_, data)| String::from_utf8_lossy(data).contains("Related coverage"))
+    );
+    assert_eq!(net.count(), calls);
+}
+
+#[test]
+fn editors_pen_keeps_drafts_private_and_locks_originals() {
+    use deckle_digest::{
+        next::{
+            approval,
+            edits::Edits,
+            pen::{self, Change, Piece},
+        },
+        render::proof,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = paper_cfg();
+    cfg.press_path = Some(root.path().join("press.json"));
+    cfg.reading.queue_path = Some(root.path().join("queue.jsonl"));
+    cfg.full_text = false;
+    cfg.sections = vec![SectionKind::Feeds];
+    let date = t0().date_naive();
+    let add = |revision, title: &str, letter, date| {
+        pen::save(
+            &cfg,
+            Change {
+                revision,
+                delete: false,
+                piece: Piece {
+                    photos: vec![],
+                    id: uuid::Uuid::nil(),
+                    letter,
+                    date,
+                    title: title.into(),
+                    byline: "By Kim".into(),
+                    body: format!("**{title}** in print."),
+                },
+            },
+        )
+    };
+    add(0, "Private draft", false, None).unwrap();
+    assert!(add(0, "Stale", false, None).is_err());
+    add(1, "Local report", false, Some(date)).unwrap();
+    let book = add(2, "Dear readers", true, Some(date)).unwrap();
+    assert!(add(3, "Duplicate", true, Some(date)).is_err());
+    assert_eq!(book.issue(date).next().unwrap().title, "Dear readers");
+    assert_eq!(book.issue(date.succ_opt().unwrap()).count(), 0);
+    let mut other = cfg.clone();
+    other.press_path = Some(root.path().join("other/press.json"));
+    assert!(pen::load(&other).unwrap().pieces.is_empty());
+    let mut g = deckle_digest::gather_with(
+        &cfg,
+        date,
+        t0(),
+        &Counting::new(),
+        &deckle_digest::GatherOptions {
+            defer_edits: true,
+            ..Default::default()
+        },
+    );
+    proof::apply(
+        &mut g,
+        &[],
+        &Edits {
+            limit: Some(1),
+            ..Default::default()
+        },
+        &cfg.desk,
+    );
+    approval::lock(&cfg, &g).unwrap();
+    let frozen = approval::load(&cfg, date).unwrap().unwrap();
+    let files = deckle_digest::render::render(&frozen, vec![]);
+    let contains = |s: &str| {
+        files
+            .iter()
+            .any(|(_, data)| String::from_utf8_lossy(data).contains(s))
+    };
+    assert!(contains("<strong>Dear readers</strong>"));
+    assert!(contains("<strong>Local report</strong>"));
+    assert!(!contains("Private draft"));
+    let mut piece = book.pieces[1].clone();
+    piece.date = None;
+    assert!(
+        pen::save(
+            &cfg,
+            Change {
+                revision: 3,
+                piece,
+                delete: false
+            }
+        )
+        .is_err()
+    );
+    assert!(add(3, "Late", false, Some(date)).is_err());
+    let book = pen::save(
+        &cfg,
+        Change {
+            revision: 3,
+            piece: book.pieces[0].clone(),
+            delete: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(book.pieces.len(), 2);
+}
+
+#[test]
+fn editors_pen_renders_text_without_active_content() {
+    let html = deckle_digest::next::pen::markdown(
+        "## Title\n\n**Yes** <script>alert(1)</script> ![alt](https://example.org) [words](javascript:alert(1))",
+    );
+    assert!(
+        html.contains("<strong>Yes</strong>")
+            && html.contains("&lt;script&gt;")
+            && html.contains("alt words")
+    );
+    for forbidden in ["<script", "<img", "https:", "javascript:", "<a "] {
+        assert!(!html.contains(forbidden));
+    }
+}
+
+#[test]
+fn photo_desk_preserves_illustrations_in_proofs_locks_and_exports() {
+    use deckle_digest::{
+        design::{Design, Pictures},
+        next::{
+            approval, pen,
+            photo::{self, Photo, Shape, Width},
+        },
+        pdf::{self, Screen, press::Kind},
+        render::proof,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = paper_cfg();
+    cfg.press_path = Some(root.path().join("press.json"));
+    cfg.reading.queue_path = Some(root.path().join("queue.jsonl"));
+    cfg.sections = vec![SectionKind::Feeds];
+    cfg.full_text = false;
+    cfg.photos = true;
+    cfg.design = Some(Design {
+        photo_width: Width::Column,
+        ..Default::default()
+    });
+    let img = image::RgbImage::from_fn(640, 320, |x, _| {
+        if x < 320 {
+            image::Rgb([240u8, 0, 0])
+        } else {
+            image::Rgb([0, 0, 240])
+        }
+    });
+    let mut buf = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+    let photo = Photo {
+        jpeg: photo::import(buf.get_ref()).unwrap(),
+        alt: "A & B".into(),
+        credit: "Kim".into(),
+        caption: "<Harbour>".into(),
+        shape: Shape::Square,
+        width: None,
+        x: 100,
+        y: 50,
+    };
+    assert!(photo::validate(&vec![photo.clone(); 4]).is_err());
+    assert!(
+        photo::validate(&[Photo {
+            x: 101,
+            ..photo.clone()
+        }])
+        .is_err()
+    );
+    assert!(
+        photo::validate(&[Photo {
+            jpeg: "garbage".into(),
+            ..photo.clone()
+        }])
+        .is_err()
+    );
+    let date = t0().date_naive();
+    let piece = pen::Piece {
+        id: uuid::Uuid::nil(),
+        letter: false,
+        title: "Morning boats".into(),
+        body: "First paragraph.\n\nLast paragraph.".into(),
+        byline: String::new(),
+        date: Some(date),
+        photos: vec![
+            photo.clone(),
+            Photo {
+                alt: String::new(),
+                credit: String::new(),
+                width: Some(Width::Inset),
+                ..photo
+            },
+        ],
+    };
+    let saved = pen::save(
+        &cfg,
+        pen::Change {
+            piece,
+            revision: 0,
+            delete: false,
+        },
+    )
+    .unwrap();
+    let gather = |cfg: &Config| {
+        deckle_digest::gather_with(cfg, date, t0(), &Counting::new(), &Default::default())
+    };
+    let raw = deckle_digest::gather_with(
+        &cfg,
+        date,
+        t0(),
+        &Counting::new(),
+        &deckle_digest::GatherOptions {
+            defer_edits: true,
+            ..Default::default()
+        },
+    );
+    for (width, expected) in [(Width::Column, "pen-column"), (Width::Full, "pen-full")] {
+        let mut preview = raw.clone();
+        preview.edition.design.photo_width = width;
+        proof::apply(&mut preview, &[], &Default::default(), &cfg.desk);
+        let picture = &preview.edition.sections[0].articles[0].body;
+        assert!(picture.contains(expected) && picture.contains("pen-inset"));
+    }
+    let g = gather(&cfg);
+    let story = &g.edition.sections[0].articles[0];
+    let crop = image::load_from_memory(&story.photos[0]).unwrap().to_rgb8();
+    assert_eq!(crop.dimensions(), (320, 320));
+    assert!(crop.get_pixel(20, 20)[2] > 200);
+    assert!(story.body.find("First paragraph").unwrap() < story.body.find("pen-inset").unwrap());
+    let proof = proof::prepared(1, &g, Some(pen::ARTICLES));
+    let front = deckle_digest::render::proof::prepared(1, &g, None);
+    let html = format!("{}{}", front.xhtml, proof.xhtml);
+    assert!(html.contains("A &amp; B") && html.contains("&lt;Harbour&gt; · Kim"));
+    assert!(html.contains("pen-column") && html.contains("pen-inset"));
+    assert_eq!(
+        proof
+            .images
+            .keys()
+            .chain(front.images.keys())
+            .filter(|k| k.ends_with(".jpg"))
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        2
+    );
+    let (_, review) = pdf::review(&g, Screen::A5, Screen::A5.photos());
+    for kind in [Kind::PhotoAlt, Kind::PhotoCredit, Kind::PhotoSmall] {
+        assert!(
+            review
+                .checks
+                .iter()
+                .any(|c| c.kind == kind && c.piece == Some(saved.pieces[0].id.to_string()))
+        );
+    }
+    cfg.design.as_mut().unwrap().pictures = Pictures::None;
+    let hidden = gather(&cfg);
+    let text = &hidden.edition.sections[0].articles[0];
+    assert!(
+        text.photos.is_empty() && !text.body.contains("Harbour") && !text.body.contains("PHOTO_")
+    );
+    approval::lock(&cfg, &g).unwrap();
+    let frozen = approval::load(&cfg, date).unwrap().unwrap();
+    let files = deckle_digest::render::render(&frozen, vec![]);
+    assert!(files.iter().any(|(name, _)| name.ends_with("s1a1p1.jpg")));
+    assert!(
+        files
+            .iter()
+            .any(|(_, data)| String::from_utf8_lossy(data).contains("pen-column"))
+    );
+}
+
+#[test]
+fn sunday_magazine_is_private_until_included_and_locked_with_the_paper() {
+    use deckle_digest::{
+        next::{
+            approval,
+            magazine::{self, Action, Change, Cover, Entry, Layout},
+            pen,
+        },
+        pdf::{self, Screen},
+        render::proof,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = paper_cfg();
+    cfg.press_path = Some(root.path().join("press.json"));
+    cfg.reading.queue_path = Some(root.path().join("queue.jsonl"));
+    cfg.sections = vec![SectionKind::Feeds];
+    cfg.full_text = false;
+    cfg.photos = true;
+    use deckle_digest::next::photo::{self, Photo, Shape, Width};
+    let mut buf = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(144, 120)
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .unwrap();
+    let photo = Photo {
+        jpeg: photo::import(buf.get_ref()).unwrap(),
+        alt: String::new(),
+        credit: String::new(),
+        caption: "Stream".into(),
+        shape: Shape::Wide,
+        width: Some(Width::Inset),
+        x: 50,
+        y: 50,
+    };
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+    let save = |revision, action| {
+        magazine::save(
+            &cfg,
+            Change {
+                revision,
+                date,
+                action,
+            },
+        )
+    };
+    let gather =
+        |day| deckle_digest::gather_with(&cfg, day, t0(), &Counting::new(), &Default::default());
+    let include = || Action::Include { included: true };
+    assert!(save(0, include()).is_err());
+    assert!(
+        magazine::save(
+            &cfg,
+            Change {
+                revision: 0,
+                date: date.succ_opt().unwrap(),
+                action: Action::Include { included: false }
+            }
+        )
+        .is_err()
+    );
+    let write = |layout, title: &str| Action::Write {
+        entry: Entry {
+            layout,
+            column: "Outdoors".into(),
+            piece: pen::Piece {
+                id: uuid::Uuid::nil(),
+                letter: false,
+                date: None,
+                photos: if layout == Layout::Column {
+                    vec![photo.clone()]
+                } else {
+                    vec![]
+                },
+                title: title.into(),
+                byline: "Rae".into(),
+                body: "First paragraph.\n\nAnother.".into(),
+            },
+        },
+    };
+    save(0, write(Layout::Feature, "Mountains")).unwrap();
+    assert!(save(0, include()).is_err());
+    let book = save(1, write(Layout::Column, "Wild rivers")).unwrap();
+    let id = book.magazines[0].stories[1].piece.id;
+    save(2, Action::Move { id, up: true }).unwrap();
+    save(
+        3,
+        Action::Cover {
+            cover: Cover {
+                name: "Weekend".into(),
+                headline: String::new(),
+                lines: "<script> & trails".into(),
+            },
+        },
+    )
+    .unwrap();
+    let absent = |day| {
+        !gather(day)
+            .edition
+            .sections
+            .iter()
+            .any(|s| s.key.starts_with("magazine:"))
+    };
+    assert!(absent(date));
+    save(4, include()).unwrap();
+    assert!(absent(date + chrono::Duration::days(7)));
+    let g = gather(date);
+    let sections = &g.edition.sections;
+    let m = &sections[sections.len() - 3..];
+    assert_eq!(m[0].articles[0].title, "Wild rivers");
+    assert_eq!(m[1].title, "Outdoors");
+    assert_eq!(m[2].articles[0].title, "Mountains");
+    let cover = proof::prepared(1, &g, Some("magazine:cover"));
+    assert!(
+        cover.xhtml.contains("M1") && cover.xhtml.contains("&lt;script&gt; &amp; trails"),
+        "{}",
+        cover.xhtml
+    );
+    assert!(cover.xhtml.contains("pen-full"));
+    let (pdf, review) = pdf::review(&g, Screen::A5, Screen::A5.photos());
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(review.pages.iter().any(|page| page.label == "M1"));
+    let credits: Vec<_> = review
+        .checks
+        .iter()
+        .filter(|c| c.kind == pdf::press::Kind::PhotoCredit)
+        .collect();
+    assert_eq!(credits.len(), 1);
+    assert_eq!(credits[0].piece, Some(format!("magazine:{id}")));
+    assert!(save(5, write(Layout::Essay, "Needs a photo")).is_err());
+    approval::lock(&cfg, &g).unwrap();
+    assert!(save(5, Action::Remove { id }).is_err());
+}
