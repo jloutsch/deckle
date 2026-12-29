@@ -1786,6 +1786,59 @@ def _table_title_spacers():
     return chapters
 
 
+#: The JPEGs of `picture_heights`: name -> (width, height).
+_HEIGHT_PICTURES = {
+    "w600.jpg": (600, 400),
+    "w602.jpg": (602, 400),
+    "w604.jpg": (604, 400),
+    "w614.jpg": (614, 400),
+    "w616.jpg": (616, 400),
+    "w620.jpg": (620, 400),
+    "w628.jpg": (628, 400),
+    "t422.jpg": (422, 600),
+}
+
+
+def _picture_heights(vertical_text=False):
+    """Chapters for `picture_heights`: block pictures given only a height length, which kfxgen
+    58b06a0 sizes by the picture's shape (#848); heights it leaves to the pixel rule; a float.
+    With `vertical_text`, a chapter of the same pictures in vertical text too, whose plain
+    pictures keep their own rule (#761)."""
+
+    def pic(name, size, *more):
+        return _pic(f"OEBPS/{name}", name.split(".")[0], size, *more)
+
+    sized = [
+        ("w600.jpg", "h=2.64em"),
+        ("t422.jpg", "h=2.64em"),
+        ("w614.jpg", "h=100px"),
+        ("w616.jpg", "h=48pt"),
+        ("w620.jpg", "h=100"),
+        ("w602.jpg", "h=6em"),
+        ("w604.jpg", "h=20em"),
+        ("w600.jpg", "h=40em"),
+        # A height of nothing: the pixel rule.
+        ("w600.jpg", "h=0%"),
+        ("w600.jpg", "h=0"),
+        ("w600.jpg", "h=0em"),
+        # 400 digits read as infinity: 100%.
+        ("w602.jpg", "h=" + "9" * 400),
+    ]
+    blocks = [_para("Heights", heading=True, level=1)]
+    blocks += [_para(pic(name, size)) for name, size in sized]
+    blocks.append(_para(pic("w628.jpg", "h=2.64em", "left") + "Words beside a float."))
+    chapters = [_chapter("Heights", blocks)]
+    if vertical_text:
+        chapters.append(
+            _chapter(
+                "縦書き",
+                [_block("縦書き", heading=True, level=1)]
+                + [_block(pic(name, size)) for name, size in sized[:3]],
+            )
+        )
+    return chapters
+
+
 ARG_BOOKS = {
     # A book heading's italic and not-bold words; a link leaving the book, one to nothing,
     # one in other capitals, one to a whole file; a link over a bold word next to more of
@@ -2327,6 +2380,10 @@ ARG_BOOKS = {
     # it; a title with no letter or digit; an empty title; a thead last or a tfoot first,
     # alone and boxed.
     "table_title_spacers": _table_title_spacers(),
+    # Block pictures given only a height in em, px, pt or bare, sized by their shape over the
+    # 384pt page (kfxgen #848): wide and tall JPEGs, a height over the page, a float left;
+    # heights of 0%, 0 and 0em, which keep the pixel rule; a height of 400 digits.
+    "picture_heights": _picture_heights(),
     # Paragraph and heading styles no Calibre-made fixture has: the book's heading aligned,
     # indented, italic and spaced below; centred, italic, taller lines, a hanging indent, a
     # scene break with no margin of the book's, monospace text, a language of its own.
@@ -2655,6 +2712,11 @@ ARG_BOOKS["vertical_page"] = [
     ),
 ]
 
+# `picture_heights` in a vertical book (kfxgen #848): its horizontal-tb chapter's pictures
+# against Previewer's 480pt page, and a chapter of vertical text, whose plain pictures keep
+# their own rule (#761).
+ARG_BOOKS["picture_heights_vertical"] = _picture_heights(vertical_text=True)
+
 
 
 def _cover_in_box(*first_page):
@@ -2729,6 +2791,17 @@ ARG_BOOK_EXTRAS = {
             "OEBPS/eoi.jpg": b"\xff\xd8\xff\xd9",
         },
         "footnote_keys": {"s7.xhtml#cellnote"},
+        "resolved_image_refs": True,
+    },
+    "picture_heights": {
+        "images": {f"OEBPS/{n}": _jpeg(w, h) for n, (w, h) in _HEIGHT_PICTURES.items()},
+        "resolved_image_refs": True,
+    },
+    "picture_heights_vertical": {
+        "language": "ja",
+        "rtl": True,
+        "writing_mode": "vertical-rl",
+        "images": {f"OEBPS/{n}": _jpeg(w, h) for n, (w, h) in _HEIGHT_PICTURES.items()},
         "resolved_image_refs": True,
     },
     "inline_pictures": {

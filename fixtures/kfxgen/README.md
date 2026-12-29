@@ -4,7 +4,7 @@ Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference fo
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
 kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
 #778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped, under calibre 9.21.0
-(since 2026-12-29; before that 9.18.0), from kfxgen `3b4340d` (5.25.0 plus #835 to #847), with
+(since 2026-12-29; before that 9.18.0), from kfxgen `58b06a0` (5.25.0 plus #835 to #849), with
 Deckle's own hook (`tools/ref/kfxgen_hook/`). The port moves to `8402740` (v5.26.0) one commit group
 at a time, the fixtures dumped again at each step. Nothing in the kfxgen repo is changed.
 
@@ -99,6 +99,8 @@ hrefs, unreadable JPEGs). The books are `ARG_BOOKS` in that script, their other 
 | `table_parts` | table, row, row-group and cell borders (equal sides, per side, coloured, black); widths, `<col>` and cell column widths, padding in ems and %; vertical alignment, fills, cells setting their width; head, body and foot groups; header cells, one not bold, one of paragraphs; runs in cells; empty cells, one holding an id; ids of the table, of rows with no cells, of the block alone; tables of no rows written; ids of a picture the book doesn't hold around tables |
 | `table_title` | a chapter's title in its table's first row, spelled over rows in source order, over a paragraph and a row (the rest kept) or the only row (the table gone); a heading in a cell; a title-only chapter with a table's ids on its parts; a table opening with the title off its first source row; a picture, then a table of the title's words |
 | `table_title_spacers` | a chapter's title in its table past spacer rows of a no-break space, a zero-width space or `* * *`, a number as a line of it, a title with no letter or digit, an empty title, a thead last or a tfoot first (each also in a box) |
+| `picture_heights` | block pictures given only a height in em, px, pt or bare, sized by their shape over the 384pt page (kfxgen #848): wide and tall JPEGs, a height past the page, a float left; heights of `0%`, `0` and `0em`, which keep the pixel rule; a height of 400 digits |
+| `picture_heights_vertical` | the same in a vertical book, against the 480pt page, and a chapter of vertical text whose plain pictures keep their own rule (#761) |
 | `block_styles` | Calibre-shaped paragraphs: the book's heading aligned, indented, italic, spaced above and below, in its language; centred, italic, taller and closer lines; hanging and first-line indents with and without a scene break's space; a margin of None; a list item's tight line; monospace text with a bold run; a right margin; a language of its own; kfxgen's heading in the page's language from a box; a box's language, its padding in ems and % at another size; the title split over a heading and a table's row |
 | `box_titles` | a chapter's title split over a box's lines (through a box in a box, a paragraph and a row, stopped by a picture), in a box in a box, alone in a box (the box drawn round kfxgen's heading), running on in a box; a book heading in a box near the start or opening the first box; a box's own ids, a box in a box, a table in a box with styled, empty and big cells; a title over rules; a rule first in its storyline; a rule among the first blocks; a noteref to a footnote in a table cell |
 | `main_size_tie` | two text sizes with as many characters each: the smaller is the book's main size |
@@ -279,7 +281,7 @@ fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from 
 folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
 was made under calibre 9.18.0 and is not made again yet: `corpus_matches_calibre` and
 `corpus_matches_kfxgen` stop at that refusal, and `corpus_is_byte_identical` stops at the
-`KFXGEN_COMMIT` it compares with `models/`'s (`3b4340d`) if the corpus was dumped from `d43b54f`.
+`KFXGEN_COMMIT` it compares with `models/`'s (`58b06a0`) if the corpus was dumped from `d43b54f`.
 
 ## cascade/
 
