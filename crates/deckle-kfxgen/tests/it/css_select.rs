@@ -442,9 +442,11 @@ fn comments_are_not_siblings() {
     assert_eq!(names(":root:only-child:nth-last-of-type(1)"), ["html0"]);
 }
 
-/// A hostile `:nth-child(… of S)` over 10,000 siblings with a comment between each two: every
-/// element tested is charged for every test of its compound, those a failed test skips
-/// included, so repeating it stops at the work limit instead of running on.
+/// A hostile `:nth-child(… of S)` over 10,000 siblings with a comment between each two. An
+/// element tested is charged for every test of its compound, an `of` test three steps, those a
+/// failed test skips included; so one call costs at least that, and repeating a call stops at
+/// the work limit after a bounded number of calls instead of running on. Both checks fail if
+/// the `of` test were charged one step or none.
 #[test]
 fn nth_child_of_over_ten_thousand_siblings_stops_at_the_limit() {
     let dom = page(&format!(
@@ -454,17 +456,52 @@ fn nth_child_of_over_ten_thousand_siblings_stops_at_the_limit() {
     let index = DocIndex::new(&dom);
     let (sel, ..) = ok("li:nth-child(2 of .k)");
     assert_eq!(select(&sel, &dom, &index).unwrap().len(), 1);
+    // 10,000 elements, each charged 1 for `li` and 3 for the `of` test.
+    assert!(index.work() >= 40_000, "{}", index.work());
+    let before = index.work();
     let (sel, ..) = ok("li:nth-child(2 of :nth-child(odd of li:nth-last-child(n of *)))");
     assert_eq!(select(&sel, &dom, &index).unwrap().len(), 1);
-    assert!(index.work() >= 20_000, "{}", index.work());
+    assert!(index.work() - before >= 40_000, "{}", index.work() - before);
+
+    // No element passes the first test, so the 40 tests after it are charged but never run:
+    // each call is cheap in time and charges 10,000 × (1 + 41 × 3) steps.
     let hostile = format!(
-        "li:nth-child(2 of .k){}",
+        "li:nth-child(2 of .zz){}",
         ":nth-child(2n+1 of .k, li:not(.k))".repeat(40)
     );
     let done = timed("hostile nth-child of", || {
-        until_too_large(&dom, std::iter::repeat_n(hostile, 10_000))
+        until_too_large(&dom, std::iter::repeat_n(hostile, 5_000))
     });
-    assert!(done < 1_000, "{done}");
+    const PER_CALL: u64 = 10_000 * (1 + 41 * 3);
+    assert!(done as u64 <= MAX_SELECTOR_WORK / PER_CALL, "{done}");
+}
+
+/// The `i` and `s` flags on `class` and `id`, which are attributes like any other here (probed
+/// in calibre 9.21, page `<p id="a" class="K">`, `<p id="B" class="j k">`, `<p id="c"
+/// class="x">`).
+#[test]
+fn attribute_flags_on_class_and_id() {
+    let dom = page(
+        "<p id=\"a\" class=\"K\">x</p><p id=\"B\" class=\"j k\">y</p>\
+         <p id=\"c\" class=\"x\">z</p>",
+    );
+    for (text, want) in [
+        ("[class~=\"k\" i]", &["a", "B"][..]),
+        ("[class~=\"k\"]", &["B"]),
+        ("[id=\"A\" i]", &["a"]),
+        ("[id=\"A\"]", &[]),
+        ("[id=\"b\" i]", &["B"]),
+        ("[class=\"k\" i]", &["a"]),
+        ("[class|=\"K\" s]", &["a"]),
+    ] {
+        let (sel, _, spec) = ok(text);
+        let got: Vec<String> = run(&sel, &dom)
+            .into_iter()
+            .map(|n| probe_name(&dom, n))
+            .collect();
+        assert_eq!(got, want, "{text}");
+        assert_eq!(spec, (0, 1, 0), "{text}");
+    }
 }
 
 #[test]
