@@ -41,7 +41,7 @@ pub fn sources() -> Vec<String> {
 #[test]
 fn resolver_matches_the_dump_for_every_element() {
     let names = sources();
-    assert_eq!(names.len(), 65, "the source fixtures");
+    assert_eq!(names.len(), 66, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = ResolverCounts::default();
     for name in &names {
@@ -68,8 +68,8 @@ fn resolver_matches_the_dump_for_every_element() {
     );
     // Far below the budget: an ordinary book reads no value of TEXT_UNIT bytes many times.
     assert!(most.0 < MAX_CASCADE_DECLS / 1000, "{most:?}");
-    assert_eq!(files, 225 - SKIP.len());
-    assert_eq!(elements + link_rows, 4985);
+    assert_eq!(files, 226 - SKIP.len());
+    assert_eq!(elements + link_rows, 5015);
 }
 
 /// What [`compare_resolver`] compared.

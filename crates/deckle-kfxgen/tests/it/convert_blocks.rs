@@ -12,7 +12,7 @@ use deckle_kfxgen::convert::{
     BeforeSpacing, Block, CalibreOpf, ConvertOptions, Error, ExtractOptions, FileBlocks,
     HORIZONTAL_PT, ItemError, Resolver, Serials, TextBudget, VERTICAL_PT, Walk,
     blocks_before_spacing, book_args, convert, extract_blocks, flatten_deep_nesting,
-    inline_blocks_as_spans, page_width,
+    inline_blocks_as_spans, page_width, rename_by_display,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::generate::{GenerateError, generate};
@@ -31,6 +31,7 @@ const FIXTURES: &[&str] = &[
     "block_edges",
     "block_picture_769",
     "block_picture_770",
+    "block_span_pictures",
     "boxes",
     "cell_trailing_id",
     "chapter_starts_773",
@@ -3240,4 +3241,546 @@ fn spacing_rules_past_the_selector_work_are_refused_in_the_mark() {
         other => panic!("{:?}", other.map(|_| ())),
     }
     assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
+}
+
+/// kfxgen 987304d's `tests/unit/test_block_span_pictures.py` stylesheet (its `CSS`), written as
+/// CSS for the port's resolver. A picture in a span drawn as a block splits its paragraph
+/// (#851).
+const SPAN_PICTURES_CSS: &str = ".p { display: block; text-align: justify; text-indent: 1.5em } \
+     .ac { display: block; margin-top: 1em; margin-bottom: 1em; text-align: center; text-indent: 0 } \
+     .al { display: block; margin-top: 1em; margin-bottom: 1em; text-align: left } \
+     .ar { display: block; margin-top: 1em; margin-bottom: 1em; text-align: right } \
+     .blk { display: block } \
+     .fl { display: block; float: left; width: 100% } \
+     .aci { text-align: center }";
+
+const SPAN_IMG: &str = "<img src=\"a.png\" alt=\"A\"/>";
+
+/// `IMG_TOKEN_RE.sub("IMG", text)`: each picture token as `IMG`.
+fn pictures_named(text: &str) -> String {
+    let mut out = String::new();
+    let mut parts = text.split('\0');
+    if let Some(first) = parts.next() {
+        out.push_str(first);
+    }
+    // Tokens are `\0IMG\x01…\0`: every other piece between NULs is one.
+    let rest: Vec<&str> = parts.collect();
+    for (i, part) in rest.iter().enumerate() {
+        if i % 2 == 0 && part.starts_with("IMG\u{1}") {
+            out.push_str("IMG");
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+/// The test's `_shape`: (words, or `IMG` for each picture; align; indent) of each block.
+fn span_shape(body: &str) -> Vec<(String, PyValue, PyValue)> {
+    span_shape_in(body, SPAN_PICTURES_CSS)
+}
+
+fn span_shape_in(body: &str, css: &str) -> Vec<(String, PyValue, PyValue)> {
+    before_spacing(body, css)
+        .iter()
+        .map(|b| {
+            let text = match b.get("text") {
+                Some(PyValue::Str(t)) => pictures_named(t).trim().to_owned(),
+                _ => String::new(),
+            };
+            let style = b.get("block_style");
+            let key = |k: &str| {
+                style
+                    .and_then(|s| s.get(k))
+                    .cloned()
+                    .unwrap_or(PyValue::None)
+            };
+            (text, key("align"), key("indent"))
+        })
+        .collect()
+}
+
+fn shaped(rows: &[(&str, Option<&str>, bool)]) -> Vec<(String, PyValue, PyValue)> {
+    rows.iter()
+        .map(|&(text, align, indented)| {
+            (
+                text.to_owned(),
+                align.map_or(PyValue::None, |a| PyValue::Str(a.into())),
+                if indented {
+                    PyValue::Tuple(vec![
+                        PyValue::Str("1.5".into()),
+                        PyValue::Str("$308".into()),
+                    ])
+                } else {
+                    PyValue::None
+                },
+            )
+        })
+        .collect()
+}
+
+/// `test_a_block_span_picture_splits_the_paragraph`: the words keep the paragraph's style; the
+/// picture is a block of its own, placed by the span's text-align (P851 B01-B03).
+#[test]
+fn a_block_span_picture_splits_the_paragraph() {
+    for (class, align) in [("ac", "center"), ("al", "left"), ("ar", "right")] {
+        assert_eq!(
+            span_shape(&format!(
+                "<p class=\"p\">(11) Differentiate <span class=\"{class}\">{SPAN_IMG}</span></p>"
+            )),
+            shaped(&[
+                ("(11) Differentiate", Some("justify"), true),
+                ("IMG", Some(align), false)
+            ]),
+            "{class}"
+        );
+    }
+}
+
+/// `test_the_words_after_the_picture_lose_the_first_line_indent` (P851 B05).
+#[test]
+fn the_words_after_a_block_span_picture_lose_the_first_line_indent() {
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\">before <span class=\"ac\">{SPAN_IMG}</span> after.</p>"
+        )),
+        shaped(&[
+            ("before", Some("justify"), true),
+            ("IMG", Some("center"), false),
+            ("after.", Some("justify"), false),
+        ])
+    );
+}
+
+/// `test_a_paragraph_opening_with_the_picture_indents_no_words` (P851 B07).
+#[test]
+fn a_paragraph_opening_with_a_block_span_picture_indents_no_words() {
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\"><span class=\"ac\">{SPAN_IMG}</span> after.</p>"
+        )),
+        shaped(&[
+            ("IMG", Some("center"), false),
+            ("after.", Some("justify"), false)
+        ])
+    );
+}
+
+/// `test_words_beside_the_picture_are_the_spans_own_paragraph` (P851 B06, B10).
+#[test]
+fn words_beside_a_block_span_picture_are_the_spans_own_paragraph() {
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\">beside <span class=\"ac\">y = {SPAN_IMG}</span></p>"
+        )),
+        shaped(&[
+            ("beside", Some("justify"), true),
+            ("y = IMG", Some("center"), false)
+        ])
+    );
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\">two <span class=\"ac\">{SPAN_IMG}{SPAN_IMG}</span></p>"
+        )),
+        shaped(&[
+            ("two", Some("justify"), true),
+            ("IMGIMG", Some("center"), false)
+        ])
+    );
+}
+
+/// `test_a_nested_picture_and_a_div_paragraph_split_too` (P851 B14, B16).
+#[test]
+fn a_nested_block_span_picture_and_a_div_paragraph_split_too() {
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\">nested <span class=\"ac\"><span>{SPAN_IMG}</span></span></p>"
+        )),
+        shaped(&[
+            ("nested", Some("justify"), true),
+            ("IMG", Some("center"), false)
+        ])
+    );
+    assert_eq!(
+        span_shape(&format!(
+            "<div class=\"p\">div <span class=\"ac\">{SPAN_IMG}</span></div>"
+        )),
+        shaped(&[
+            ("div", Some("justify"), true),
+            ("IMG", Some("center"), false)
+        ])
+    );
+}
+
+/// `test_other_block_spans_stay_in_their_paragraph`: words alone (#233's line break), floated,
+/// not drawn as a block (P851 B13), inside a link, and a heading, list item and cell.
+#[test]
+fn other_block_spans_stay_in_their_paragraph() {
+    for body in [
+        "<p class=\"p\">verse <span class=\"ac\">a line</span></p>".to_owned(),
+        format!("<p class=\"p\">floated <span class=\"fl\">{SPAN_IMG}</span> on</p>"),
+        format!("<p class=\"p\">inline <span class=\"aci\">{SPAN_IMG}</span></p>"),
+        format!(
+            "<p class=\"p\">linked <a href=\"#x\"><span class=\"ac\">{SPAN_IMG}</span></a></p>"
+        ),
+        format!("<h2 class=\"p\">heading <span class=\"ac\">{SPAN_IMG}</span></h2>"),
+        format!("<ul><li class=\"p\">item <span class=\"ac\">{SPAN_IMG}</span></li></ul>"),
+        format!(
+            "<table><tr><td class=\"p\">cell <span class=\"ac\">{SPAN_IMG}</span></td></tr></table>"
+        ),
+    ] {
+        assert_eq!(span_shape(&body).len(), 1, "{body}");
+    }
+}
+
+/// `test_a_linked_block_span_keeps_its_line_breaks`: inside a link the paragraph is walked as
+/// words, the span's line breaks (#233) kept.
+#[test]
+fn a_linked_block_span_picture_keeps_its_line_breaks() {
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\">linked <a href=\"#x\"><span class=\"ac\">{SPAN_IMG}</span></a> after</p>"
+        )),
+        shaped(&[("linked\nIMG\nafter", Some("justify"), true)])
+    );
+}
+
+/// `test_a_box_of_paragraphs_keeps_its_loose_words_as_they_were`: a `<div>` holding a paragraph
+/// too is a container, its loose words with only its alignment (#757).
+#[test]
+fn a_box_of_paragraphs_round_a_block_span_picture_keeps_its_loose_words() {
+    assert_eq!(
+        span_shape(&format!(
+            "<div class=\"p\">loose <span class=\"ac\">{SPAN_IMG}</span><p>para</p></div>"
+        )),
+        // kfxgen's test resolver gives "para" no align: it gives each element its class's
+        // CSS alone, where the cascade passes the `<div>`'s text-align down to the `<p>`.
+        shaped(&[
+            ("loose", Some("justify"), false),
+            ("IMG", Some("center"), false),
+            ("para", Some("justify"), false),
+        ])
+    );
+}
+
+/// `test_the_spans_get_their_tags_back`: the tree is calibre's once the extraction is done;
+/// while it runs the span is a `<div>`.
+#[test]
+fn block_span_pictures_get_their_tags_back() {
+    let file = page(
+        &format!("<p class=\"p\">x <span class=\"ac\">{SPAN_IMG}</span></p>"),
+        SPAN_PICTURES_CSS,
+    );
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let walk = Walk::new(&file, &resolver, &mut serials);
+    let dom = &file.dom;
+    let span = dom
+        .descendants()
+        .find(|&n| dom.children(n).iter().any(|&c| dom.tag(c) == "img"))
+        .unwrap();
+    assert_eq!(dom.tag(span), "span");
+    let renamed = rename_by_display(&walk).unwrap();
+    assert_eq!(dom.tag(span), "div");
+    drop(renamed);
+    assert_eq!(dom.tag(span), "span");
+    drop(walk);
+    extract(&file).unwrap();
+    assert_eq!(dom.tag(span), "span");
+}
+
+/// `_page_share` of a margin the model holds: 1em is 12pt of the 384pt page, 3.125%.
+fn share(margin: Option<&PyValue>) -> f64 {
+    let Some(PyValue::Tuple(parts)) = margin else {
+        return 0.0;
+    };
+    let (Some(PyValue::Str(mag)), Some(PyValue::Str(unit))) = (parts.first(), parts.get(1)) else {
+        return 0.0;
+    };
+    let mag: f64 = mag.parse().unwrap();
+    let share = match unit.as_str() {
+        "$308" => mag * 3.125,
+        "$314" => mag,
+        other => panic!("{other}"),
+    };
+    (share * 10_000.0).round() / 10_000.0
+}
+
+/// The test's `_first_piece`: the first block's indent, drop cap, side margins as shares of
+/// the page, and spans.
+fn first_piece(body: &str) -> (PyValue, PyValue, f64, f64, PyValue) {
+    let css = format!(
+        "{SPAN_PICTURES_CSS} \
+         .m4 {{ display: block; margin-left: 4em; text-indent: 1.5em }} \
+         .m23 {{ display: block; margin-left: 3em; margin-right: 3em }} \
+         .neg {{ margin-left: -1em }} \
+         .m1 {{ display: block; margin-left: 1em; text-indent: 0 }} \
+         .neg2 {{ margin-left: -2em }} \
+         .dc {{ float: left; font-size: 3em }}"
+    );
+    let file = page(body, &css);
+    let got = extract(&file).unwrap();
+    let b = &got.blocks[0];
+    let style = b.get("block_style").unwrap();
+    let key = |k: &str| style.get(k).cloned().unwrap_or(PyValue::None);
+    (
+        key("indent"),
+        key("drop_cap"),
+        share(style.get("margin_left")),
+        share(style.get("margin_right")),
+        b.get("spans").cloned().unwrap(),
+    )
+}
+
+/// `test_the_words_before_the_picture_are_the_paragraphs_first_line`: as the same paragraph
+/// without the picture writes them (QA's C05, C08, F3_no_margin_arg and C04 on kfxgen #853): a
+/// 4em margin, both side margins, an opening span's -1em folded into the indent (#781), -2em in
+/// a 1em margin clamped, a floated initial a drop cap (#240).
+#[test]
+fn the_words_before_a_block_span_picture_are_the_paragraphs_first_line() {
+    for (class, words) in [
+        ("m4", "words"),
+        ("m23", "words"),
+        ("m4", "<span class=\"neg\">12</span> words"),
+        ("m1", "<span class=\"neg2\">12</span> words"),
+        ("p", "<span class=\"dc\">O</span>nce words"),
+    ] {
+        let split = first_piece(&format!(
+            "<p class=\"{class}\">{words} <span class=\"ac\">{SPAN_IMG}</span></p>"
+        ));
+        let whole = first_piece(&format!("<p class=\"{class}\">{words}</p>"));
+        assert_eq!(split, whole, "{class}: {words}");
+    }
+}
+
+/// Each piece of words' (text, drop cap, the first run's span) with `first` as the `.dc`
+/// paragraph's `::first-letter`.
+fn piece_drops(body: &str, first: &str) -> Vec<(String, PyValue, Option<PyValue>)> {
+    let css =
+        format!(".ac {{ display: block; text-align: center }} .dc::first-letter {{ {first} }}");
+    before_spacing(body, &css)
+        .iter()
+        .filter_map(|b| {
+            let Some(PyValue::Str(text)) = b.get("text") else {
+                return None;
+            };
+            if text.starts_with('\0') {
+                return None;
+            }
+            let style = b.get("block_style");
+            let drop = style.and_then(|s| s.get("drop_cap")).cloned();
+            let first_run = match b.get("spans") {
+                Some(PyValue::List(spans)) => spans.first().cloned(),
+                _ => None,
+            };
+            Some((text.clone(), drop.unwrap_or(PyValue::None), first_run))
+        })
+        .collect()
+}
+
+/// A span (start, length, {("size", px)}).
+fn size_run(len: i64, px: f64) -> Option<PyValue> {
+    Some(PyValue::Tuple(vec![
+        PyValue::Int(0),
+        PyValue::Int(len),
+        PyValue::Set(vec![PyValue::Tuple(vec![
+            PyValue::Str("size".into()),
+            PyValue::Float(px),
+        ])]),
+    ]))
+}
+
+/// `test_every_piece_of_words_drops_the_paragraphs_initial` (P851d D1-D3, QA's D01 on kfxgen
+/// #853): every piece of words drops the paragraph's initial, of as many characters as the
+/// first piece's, at its size; after an opening picture the words hold the first letter. The
+/// port's test reads the model kfxgen hands its generator, which writes `$125`/`$126` from
+/// `drop_cap` (`generate_typography.rs`).
+#[test]
+fn every_piece_of_words_round_block_span_pictures_drops_the_initial() {
+    let first = "float: left; font-size: 3em";
+    let img = SPAN_IMG;
+    for (body, words, n) in [
+        (
+            format!("<p class=\"dc\">One <span class=\"ac\">{img}</span>two</p>"),
+            vec!["One", "two"],
+            1,
+        ),
+        (
+            format!(
+                "<p class=\"dc\">One <span class=\"ac\">{img}</span>two \
+                 <span class=\"ac\">{img}</span>three</p>"
+            ),
+            vec!["One", "two", "three"],
+            1,
+        ),
+        (
+            format!("<p class=\"dc\">\u{201c}One <span class=\"ac\">{img}</span>two</p>"),
+            vec!["\u{201c}One", "two"],
+            2,
+        ),
+        (
+            format!("<p class=\"dc\"><span class=\"ac\">{img}</span>Once words</p>"),
+            vec!["Once words"],
+            1,
+        ),
+    ] {
+        let got = piece_drops(&body, first);
+        let want: Vec<_> = words
+            .iter()
+            .map(|w| (w.to_string(), PyValue::Int(n), size_run(n, 48.0)))
+            .collect();
+        assert_eq!(got, want, "{body}");
+    }
+}
+
+/// `test_a_raised_initial_is_not_repeated` (P851d D7): a first letter not floated drops
+/// nothing, and the later piece's first letter keeps the paragraph's size.
+#[test]
+fn a_raised_initial_round_a_block_span_picture_is_not_repeated() {
+    let got = piece_drops(
+        &format!("<p class=\"dc\">One <span class=\"ac\">{SPAN_IMG}</span>two</p>"),
+        "font-size: 3em",
+    );
+    assert_eq!(
+        got,
+        [
+            ("One".to_owned(), PyValue::None, size_run(1, 48.0)),
+            ("two".to_owned(), PyValue::None, None),
+        ]
+    );
+}
+
+/// `test_a_linked_picture_drawn_as_a_block_keeps_its_link` (QA's C21 on kfxgen #853): an
+/// `<a href>` drawn as a block is not renamed, and its link stays on the picture.
+#[test]
+fn a_linked_picture_drawn_as_a_block_keeps_its_link() {
+    let blocks = before_spacing(
+        &format!("<p class=\"p\">a <a class=\"bc\" href=\"#x\">{SPAN_IMG}</a> b</p>"),
+        ".bc { display: block; text-align: center }",
+    );
+    assert_eq!(blocks.len(), 1);
+    let spans = format!("{:?}", blocks[0].get("spans"));
+    assert!(spans.contains("#x"), "{spans}");
+}
+
+/// `test_a_blockquote_is_split_too`.
+#[test]
+fn a_blockquote_is_split_round_a_block_span_picture() {
+    assert_eq!(
+        span_shape(&format!(
+            "<blockquote class=\"p\">quoted <span class=\"ac\">{SPAN_IMG}</span></blockquote>"
+        )),
+        shaped(&[
+            ("quoted", Some("justify"), true),
+            ("IMG", Some("center"), false)
+        ])
+    );
+}
+
+/// A comment before the picture adds only its tail to the words before it (kfxgen cbdec7b's
+/// reading; kfxgen 987304d raises on the comment and leaves the file out, DIVERGENCES.md).
+#[test]
+fn a_comment_before_a_block_span_picture_adds_only_its_tail() {
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\"><!--words--><span class=\"ac\">{SPAN_IMG}</span> after</p>"
+        )),
+        shaped(&[
+            ("IMG", Some("center"), false),
+            ("after", Some("justify"), false)
+        ])
+    );
+    assert_eq!(
+        span_shape(&format!(
+            "<p class=\"p\"><!--c-->lead <span class=\"ac\">{SPAN_IMG}</span> after</p>"
+        )),
+        shaped(&[
+            ("lead", Some("justify"), true),
+            ("IMG", Some("center"), false),
+            ("after", Some("justify"), false),
+        ])
+    );
+}
+
+/// `levels` spans drawn as blocks, each in the one before, in a `<p>`, the innermost round
+/// `many` empty `<span>`s and then a picture: each looks through all that is below it for the
+/// picture.
+fn nested_block_span_pictures(levels: usize, many: usize) -> deckle_kfxgen::book::File {
+    let (mut dom, body) = empty_page();
+    let mut n = dom.append_child(body, "p");
+    for _ in 0..levels {
+        n = dom.append_child(n, "span");
+        dom.set_attr(n, "class", Some("c"));
+    }
+    for _ in 0..many {
+        dom.append_child(n, "span");
+    }
+    let img = dom.append_child(n, "img");
+    dom.set_attr(img, "src", Some("a.png"));
+    file_of(dom, ".c { display: block; text-align: center }")
+}
+
+/// The units `rename_by_display` charges on `file`, or its error, within `COST_LIMIT`; every
+/// span has its own tag back once it is done.
+fn picture_spans_charge(file: &deckle_kfxgen::book::File) -> Result<usize, ItemError> {
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let walk = Walk::new(file, &resolver, &mut serials);
+    let start = Instant::now();
+    let got = rename_by_display(&walk).map(drop);
+    let took = start.elapsed();
+    assert!(took < COST_LIMIT, "{took:?}");
+    let dom = &file.dom;
+    assert!(
+        dom.descendants()
+            .all(|n| dom.attr(n, "class") != Some("c") || dom.tag(n) == "span")
+    );
+    got.map(|()| budget.charged())
+}
+
+/// Each span drawn as a block looks through what is below it for a picture, as kfxgen does
+/// (nested ones look through the same elements once each): a unit for each element each time.
+/// Past the file's budget the search stops the file (40 ms in a debug build, 2.4 ms in a
+/// release build).
+#[test]
+fn the_search_below_block_span_pictures_is_charged() {
+    let levels = deckle_limits::MAX_DEPTH - 4;
+    let more = picture_spans_charge(&nested_block_span_pictures(levels, 400)).unwrap();
+    let fewer = picture_spans_charge(&nested_block_span_pictures(levels, 200)).unwrap();
+    assert_eq!(more - fewer, levels * 200);
+    let got = picture_spans_charge(&nested_block_span_pictures(levels, 5_000));
+    assert!(
+        matches!(got, Err(ItemError::Error(Error::Book(_)))),
+        "{got:?}"
+    );
+}
+
+/// 10,000 sibling spans drawn as blocks round a picture each, in one `<p>`: each is looked
+/// through once, the paragraph once, so the charge grows with the count and no faster (the
+/// renaming takes 0.48 s in a debug build, 64 ms in a release build), and the file converts to
+/// the 10,000 pictures.
+#[test]
+fn many_block_span_pictures_in_one_paragraph_are_charged_once_each() {
+    let siblings = |n: usize| {
+        let (mut dom, body) = empty_page();
+        let p = dom.append_child(body, "p");
+        for _ in 0..n {
+            let span = dom.append_child(p, "span");
+            dom.set_attr(span, "class", Some("c"));
+            let img = dom.append_child(span, "img");
+            dom.set_attr(img, "src", Some("a.png"));
+        }
+        file_of(dom, ".c { display: block; text-align: center }")
+    };
+    let ten = picture_spans_charge(&siblings(10_000)).unwrap();
+    let five = picture_spans_charge(&siblings(5_000)).unwrap();
+    let none = picture_spans_charge(&siblings(0)).unwrap();
+    assert_eq!(ten - none, 2 * (five - none));
+    let file = siblings(10_000);
+    let start = Instant::now();
+    let got = extract(&file).unwrap();
+    assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
+    assert_eq!(got.blocks.len(), 10_000);
 }

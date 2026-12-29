@@ -36,8 +36,9 @@ pub use block_style::{StyleError, compute_block_style};
 #[cfg(test)]
 pub(crate) use blocks::table_is_native_alone;
 pub use blocks::{
-    BeforeSpacing, Block, BlockId, ExtractOptions, Field, FileBlocks, InlineSpans,
+    BeforeSpacing, Block, BlockId, ExtractOptions, Field, FileBlocks, InlineSpans, Renamed,
     blocks_before_spacing, extract_blocks, flatten_deep_nesting, inline_blocks_as_spans,
+    rename_by_display,
 };
 pub use chapters::{Chapter, SpineItem, spine_items, split_by_writing_mode};
 pub use contents_page::{listing_without_contents, replace_title_page};
@@ -257,7 +258,7 @@ pub(crate) fn cut(s: &str) -> Cow<'_, str> {
 /// The kfxgen release and commit the port follows, as a model names them. The commit is the
 /// one the fixtures were dumped from, `fixtures/kfxgen/README.md`.
 const KFXGEN_VERSION: &str = "5.25.0";
-const KFXGEN_COMMIT: &str = "1bf329c";
+const KFXGEN_COMMIT: &str = "987304d";
 
 /// `extract_chapters_from_oeb` and its rerun (`_with_listings_kept`): the files' blocks
 /// assembled into chapters, read again printing the contents listings when dropping them

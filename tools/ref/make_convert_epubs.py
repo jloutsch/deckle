@@ -72,6 +72,12 @@ And for kfxgen 1bf329c:
   of 1.23456789em, 1e307px and Unicode digits, `cellspacing="10000000"` and U+0661, and an
   em space between two lengths.
 
+And for kfxgen 987304d:
+
+- block_span_pictures.epub (987304d): pictures in spans drawn as blocks inside a paragraph,
+  which kfxgen splits round them: words on both sides, a raised initial, a drop cap, a
+  paragraph opening with the picture, a linked and a floated span left whole, a blockquote.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -1203,6 +1209,41 @@ def table_spacing(out):
     )
 
 
+def block_span_pictures(out):
+    """Pictures in spans drawn as blocks inside a paragraph, round which kfxgen 987304d splits
+    it (kfxgen #851): words on both sides, a raised initial and a drop cap repeated on each
+    piece of words, a paragraph opening with the picture, and three left whole (a link, a
+    floated span, a blockquote split as a paragraph is). A comment before the span is not here:
+    kfxgen 987304d leaves that file out."""
+    img = '<img src="a.png" alt="A"/>'
+    pics = page(
+        "Pictures",
+        "<h1>Block span pictures</h1>\n"
+        f'<p>Before <span class="c">{img}</span> after</p>\n'
+        f'<p class="d">Once <span class="c">{img}</span> again</p>\n'
+        f'<p class="dd">Twice <span class="c">{img}</span> more</p>\n'
+        f'<p><span class="c">{img}</span> words</p>\n'
+        f'<p>x <a href="#y" class="c">{img}</a> y</p>\n'
+        f'<p>x <span class="fl">{img}</span> y</p>\n'
+        f'<blockquote>q <span class="c">{img}</span> r</blockquote>\n'
+        '<p id="y">The end.</p>',
+    )
+    css = CSS + (
+        ".c { display: block; text-align: center }\n"
+        ".d::first-letter { font-size: 3em }\n"
+        ".dd::first-letter { float: left; font-size: 3em }\n"
+        ".fl { display: block; float: left }\n"
+    )
+    book(
+        out,
+        "block_span_pictures",
+        "Block Span Pictures",
+        [("pictures", "Pictures", pics)],
+        files=[("a.png", png(40, 30, rgb=(200, 40, 40)))],
+        css=css,
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1225,6 +1266,7 @@ def main(out):
         deep_nesting,
         pictures_ex,
         table_spacing,
+        block_span_pictures,
     ):
         build(out)
 

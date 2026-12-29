@@ -18,7 +18,7 @@ use super::with_deadline;
 use crate::book::{self, read_book};
 use crate::convert::{
     self, CalibreOpf, ConvertOptions, ItemError, Resolver, Serials, TextBudget, Walk,
-    inline_blocks_as_spans, spine_items,
+    inline_blocks_as_spans, rename_by_display, spine_items,
 };
 use crate::css::DEFAULT_PROFILE;
 use crate::generate::chapters::{Chapter, read_chapters};
@@ -307,6 +307,27 @@ fn search_for_inline_blocks(body: &str, css: &str, deadline: Option<Duration>) -
     )
 }
 
+/// One `<p>` of 60,000 spans drawn as blocks round a picture each, through both renaming
+/// searches (`_rename_by_display`): each span is resolved and looked through for its picture.
+fn picture_spans_60000_searched(deadline: Option<Duration>) -> Outcome {
+    let body = format!(
+        "<p>{}</p>",
+        "<span class=\"c\"><img src=\"a.png\"/></span>".repeat(60_000)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let book = read_book(&one_page(dir.path(), &body, ".c { display: block }")).unwrap();
+    let file = &book.files[0];
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let walk = Walk::new(file, &resolver, &mut serials);
+    run(
+        deadline,
+        || rename_by_display(&walk).map(drop),
+        |e| matches!(e, ItemError::Error(convert::Error::TimedOut)),
+    )
+}
+
 /// 60,000 paragraphs, each a candidate the search resolves.
 fn paragraphs_60000_searched(deadline: Option<Duration>) -> Outcome {
     let body = "<p>A short page of text.</p>".repeat(60_000);
@@ -379,6 +400,11 @@ fn paragraphs_stop_in_the_search_for_blocks_drawn_inline() {
 #[test]
 fn an_inline_div_stops_while_it_is_looked_through() {
     stops_after(an_inline_div_of_60000_spans_searched, STEP_DEADLINE);
+}
+
+#[test]
+fn spans_drawn_as_blocks_stop_while_they_are_looked_through_for_pictures() {
+    stops_after(picture_spans_60000_searched, STEP_DEADLINE);
 }
 
 #[test]
@@ -675,7 +701,7 @@ fn a_box_of_many_paragraphs_stops_in_the_generator_loop_over_entries() {
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn slow_shapes_without_a_deadline() {
-    let shapes: [(&str, Shape); 18] = [
+    let shapes: [(&str, Shape); 19] = [
         ("HTML at the file limit", html_at_the_file_limit),
         ("256-attribute tags as HTML", |d| {
             tags_of_256_attributes(false, d)
@@ -700,6 +726,10 @@ fn slow_shapes_without_a_deadline() {
         (
             "an inline div of 60,000 spans searched",
             an_inline_div_of_60000_spans_searched,
+        ),
+        (
+            "a paragraph of 60,000 picture spans searched",
+            picture_spans_60000_searched,
         ),
         ("20,000 rows", rows_20000),
         (

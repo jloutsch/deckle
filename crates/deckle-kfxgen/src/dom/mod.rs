@@ -125,6 +125,8 @@ struct Element {
     comment: bool,
     /// Named `span` for one extraction ([`Dom::walk_as_span`]).
     span: Cell<bool>,
+    /// Named `div` for one extraction ([`Dom::walk_as_div`]).
+    div: Cell<bool>,
     /// Unwrapped, but still in the tree: [`Dom::parent`] passes over it ([`Dom::pass_over`]).
     passed: Cell<bool>,
 }
@@ -197,6 +199,7 @@ impl Dom {
             epos: 0,
             comment: false,
             span: Cell::new(false),
+            div: Cell::new(false),
             passed: Cell::new(false),
         });
         id
@@ -235,6 +238,8 @@ impl Dom {
         let e = self.el(n);
         if e.span.get() {
             "span"
+        } else if e.div.get() {
+            "div"
         } else {
             self.name(e.tag)
         }
@@ -251,6 +256,18 @@ impl Dom {
     /// Whether `n` is named `span` for now by [`Dom::walk_as_span`].
     pub(crate) fn walked_as_span(&self, n: NodeId) -> bool {
         self.el(n).span.get()
+    }
+
+    /// Names `n` `div`, in its own namespace, or gives it back its own name: kfxgen renames a
+    /// picture in a span drawn as a block for one extraction, so the walk splits the paragraph
+    /// round it, and puts its tag back after (`987304d`). As [`Dom::walk_as_span`].
+    pub(crate) fn walk_as_div(&self, n: NodeId, div: bool) {
+        self.el(n).div.set(div);
+    }
+
+    /// Whether `n` is named `div` for now by [`Dom::walk_as_div`].
+    pub(crate) fn walked_as_div(&self, n: NodeId) -> bool {
+        self.el(n).div.get()
     }
 
     /// The element's namespace URI; None for an element in no namespace.

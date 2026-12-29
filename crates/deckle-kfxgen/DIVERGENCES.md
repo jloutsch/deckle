@@ -810,6 +810,24 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   `extract_blocks_from_html`, run by name outside calibre on the same `<div>`s without their
   "y"s, made its one paragraph. Without the "y"s, the `<div>`s past 100 levels are unwrapped
   first, as kfxgen unwraps them, and the search then costs too little to refuse.
+- An inline element drawn as a block looks through everything below it for a picture, once
+  for each such element round them (`_picture_spans_as_blocks`, kfxgen 987304d), as kfxgen
+  does; then each paragraph it splits looks through its children for a block, and through
+  what comes before its first picture for words (`_rename_by_display`). Each element looked
+  at is charged a unit of the file's style text budget each time, and the white space the
+  words look reads, so such elements nested deep round many elements are refused where
+  kfxgen makes the book. Input: 190 nested `<span class="c">` (`.c { display: block }`) in a
+  `<p>` round 2,533 empty `<span>`s and a picture, through the extraction (2,532 convert,
+  charged 499,986 of the 500,000 units). kfxgen 987304d's `extract_blocks_from_html`, run by
+  name outside calibre on the same markup under Python 3.13.18 (a resolver giving each
+  element its class's CSS), made its one centred picture in 11 s; at 252 levels it raises
+  `RecursionError`. kfxgen resolves every element below the body there; the port leaves out
+  an `<img>` and a tag `_draws_as_block` refuses whatever its display, as neither is renamed
+  and the fill behind each is the same when the walk asks.
+- A comment (or processing instruction) among the words before such a picture adds only its
+  tail to them: kfxgen 987304d calls `itertext()` on it, which lxml refuses (`ValueError`,
+  "Input object is not an XML element"), and leaves the spine item out. The port converts the
+  file, with the reading kfxgen gives it from cbdec7b.
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies

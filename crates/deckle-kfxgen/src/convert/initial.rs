@@ -57,7 +57,7 @@ fn is_float_left(float: Option<&PyValue>) -> bool {
 /// `add` replacing theirs. kfxgen writes each of the `n` characters' flags and merges equal
 /// neighbours; the same is done here a span at a time. `spans` are
 /// `normalize_runs_with_anchors`' spans, in order and apart, as kfxgen's always are.
-fn with_initial(spans: Vec<Span>, n: usize, add: &Flags) -> Vec<Span> {
+pub(crate) fn with_initial(spans: Vec<Span>, n: usize, add: &Flags) -> Vec<Span> {
     let add_size = add.value(SIZE_FLAG).is_some();
     // The first `n` characters as pieces (start, end, flags), the ones no span covers empty.
     let mut head: Vec<(usize, usize, Flags)> = Vec::new();

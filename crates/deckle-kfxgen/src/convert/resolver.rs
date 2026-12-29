@@ -432,14 +432,15 @@ impl<'a> Resolver<'a> {
     /// Kept once worked out, as long as no element of the same slot is asked after it
     /// ([`KEPT`]): the walks ask most elements again soon after. What it gives depends on the
     /// element, its styles and what the memos keep for it, none of which changes once asked,
-    /// and on its tag, which [`Dom::walk_as_span`](crate::dom::Dom::walk_as_span) changes for
-    /// one extraction: an element named `span` for now is worked out on each call and not
-    /// kept. A call that finds the values kept charges what working them out again would
+    /// and on its tag, which [`Dom::walk_as_span`](crate::dom::Dom::walk_as_span) and
+    /// [`Dom::walk_as_div`](crate::dom::Dom::walk_as_div) change for one extraction: an element
+    /// named `span` or `div` for now is worked out on each call and not kept. A call that finds the values kept charges what working them out again would
     /// ([`Values::replay`]), and each value read out of them is charged as it is read, so the
     /// budget runs out where it did when every call worked them out. A call that fails keeps
     /// nothing.
     pub fn resolve(&self, n: NodeId) -> Result<Option<Resolved<'a>>, css::Error> {
-        let slot = (!self.dom.walked_as_span(n)).then_some(n.index() % KEPT);
+        let renamed = self.dom.walked_as_span(n) || self.dom.walked_as_div(n);
+        let slot = (!renamed).then_some(n.index() % KEPT);
         let found = slot.and_then(|s| match self.kept.borrow().get(s) {
             Some(Some((m, values))) if *m == n => Some(values.clone()),
             _ => None,
