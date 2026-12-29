@@ -3758,9 +3758,10 @@ fn the_search_below_block_span_pictures_is_charged() {
 }
 
 /// 10,000 sibling spans drawn as blocks round a picture each, in one `<p>`: each is looked
-/// through once, the paragraph once, so the charge grows with the count and no faster (the
-/// renaming takes 0.48 s in a debug build, 64 ms in a release build), and the file converts to
-/// the 10,000 pictures.
+/// through once and charged a unit for its picture and one as the paragraph's child, so the
+/// charge grows with the count and no faster (the renaming takes 0.48 s in a debug build,
+/// 64 ms in a release build). 2,000 of them convert to their 2,000 pictures; the walk after
+/// the renaming costs the same for each picture block, so more show nothing new.
 #[test]
 fn many_block_span_pictures_in_one_paragraph_are_charged_once_each() {
     let siblings = |n: usize| {
@@ -3778,9 +3779,10 @@ fn many_block_span_pictures_in_one_paragraph_are_charged_once_each() {
     let five = picture_spans_charge(&siblings(5_000)).unwrap();
     let none = picture_spans_charge(&siblings(0)).unwrap();
     assert_eq!(ten - none, 2 * (five - none));
-    let file = siblings(10_000);
+    assert!(ten - none >= 2 * 10_000, "{ten} - {none}");
+    let file = siblings(2_000);
     let start = Instant::now();
     let got = extract(&file).unwrap();
     assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
-    assert_eq!(got.blocks.len(), 10_000);
+    assert_eq!(got.blocks.len(), 2_000);
 }

@@ -1212,8 +1212,8 @@ def table_spacing(out):
 def block_span_pictures(out):
     """Pictures in spans drawn as blocks inside a paragraph, round which kfxgen 987304d splits
     it (kfxgen #851): words on both sides, a raised initial and a drop cap repeated on each
-    piece of words, a paragraph opening with the picture, and three left whole (a link, a
-    floated span, a blockquote split as a paragraph is). A comment before the span is not here:
+    piece of words, a paragraph opening with the picture, two left whole (a link and a floated
+    span), and a blockquote, split as a paragraph is. A comment before the span is not here:
     kfxgen 987304d leaves that file out."""
     img = '<img src="a.png" alt="A"/>'
     pics = page(
