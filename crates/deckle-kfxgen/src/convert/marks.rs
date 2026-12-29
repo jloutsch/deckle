@@ -538,6 +538,38 @@ mod tests {
         ));
     }
 
+    /// 10,000 tables under 1,000 `border-spacing` rules, each a class's (`table.cN`, 10 tables
+    /// each): the mark runs each rule's selector through the file's index and charges what it
+    /// walks on from the first cascade, 20,000 steps here. The bound of 3 steps a table fails if
+    /// the mark charged nothing, or if a rule's select walked the whole file (30 million steps).
+    #[test]
+    fn table_spacing_mark_charges_work_in_proportion_to_the_tables() {
+        let tables: String = (0..10_000)
+            .map(|i| {
+                format!(
+                    r#"<table class="c{}"><tr><td>t{i}</td></tr></table>"#,
+                    i % 1_000
+                )
+            })
+            .collect();
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>{tables}</body></html>"#
+        );
+        let css: String = (0..1_000)
+            .map(|k| format!("table.c{k} {{ border-spacing: {}px }}\n", k % 7))
+            .collect();
+        let (mut dom, mut first) = cascaded(&page, &css);
+        let before = first.spent.work;
+        mark_table_spacing(&mut dom, &mut first).unwrap();
+        let charged = first.spent.work - before;
+        assert!(charged > 0 && charged <= 3 * 10_000, "charged {charged}");
+        let marked = dom
+            .descendants()
+            .filter(|&e| dom.attr(e, OWN_SPACING) == Some("1"))
+            .count();
+        assert_eq!(marked, 10_000);
+    }
+
     fn first_of<'a>(dom: &'a Dom, tag: &str, name: &str) -> Option<&'a str> {
         let e = dom.descendants().find(|&e| dom.tag(e) == tag)?;
         dom.attr(e, name)

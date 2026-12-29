@@ -3205,7 +3205,9 @@ fn book_of_spaced_tables(path: &Path, rules: usize, selector: impl Fn(usize) -> 
 /// 10,000 tables under 1,000 `border-spacing` rules (plan Review Focus 1), each rule a class's:
 /// kfxgen 1bf329c converts the book in 19 s (calibre 9.21.0). The mark runs each rule's
 /// selector once over the file, through the file's index, charged on from the first cascade:
-/// 20,000 steps on the cascade's 90,005, the file read in 0.09 s in a release build.
+/// 20,000 steps on the cascade's 90,005, the file read in 0.09 s in a release build. The bound
+/// on those steps is `table_spacing_mark_charges_work_in_proportion_to_the_tables` in
+/// `src/convert/marks.rs`; the time here is only a backstop.
 #[test]
 fn many_tables_under_many_spacing_rules_are_marked_in_bounded_work() {
     let dir = tempfile::tempdir().unwrap();
@@ -3220,7 +3222,7 @@ fn many_tables_under_many_spacing_rules_are_marked_in_bounded_work() {
         .filter(|&e| dom.attr(e, "data-kfxgen-own-spacing") == Some("1"))
         .count();
     assert_eq!(marked, 10_000);
-    assert!(took < Duration::from_secs(1), "took {took:?}");
+    assert!(took < COST_LIMIT, "took {took:?}");
 }
 
 /// The mark's steps count against the file's selector work: 1,000 rules no index narrows
