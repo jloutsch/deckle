@@ -87,7 +87,8 @@ pub struct Converted {
 /// the order does not show), the cover, the chapters (a second pass printing the contents
 /// listings when the first leaves the book no contents page), the split by writing mode, the
 /// pictures and the cover's picture (3b4340d), the fonts, then the footnotes. A book holding
-/// an SVG picture is refused before the chapters (`DIVERGENCES.md`). `display_dims` is always empty, as kfxgen passes it.
+/// an SVG picture is refused before the chapters (`DIVERGENCES.md`). `display_dims` is
+/// always empty, as kfxgen passes it.
 ///
 /// Errors: the book cannot be read ([`Error::Book`]), uses what the port refuses
 /// ([`Error::Unsupported`]), passes one of its limits ([`Error::TooLarge`]), or shows nothing

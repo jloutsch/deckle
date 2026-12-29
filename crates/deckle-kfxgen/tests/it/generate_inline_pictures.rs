@@ -29,16 +29,20 @@ fn inline_pictures_matches_kfxgen() {
     matches_kfxgen("inline_pictures");
 }
 
-/// A picture among words in `inline_pictures`' second paragraph, sized `size` and with the
-/// extras `extra`.
-fn with_picture(size: &str, extra: &str) -> Result<(), GenerateError> {
+/// The KFX of `inline_pictures` with a picture among words in its second paragraph, sized
+/// `size` and with the extras `extra`.
+fn picture_kfx(size: &str, extra: &str) -> Result<Vec<u8>, GenerateError> {
     let mut model = load_model(&deckle_kfx::fixtures::kfxgen("models/inline_pictures")).unwrap();
     let chapter = item(entry(&mut model.args, "chapters"), 0);
     let block = item(entry(chapter, "blocks"), 1);
     *entry(block, "text") = PyValue::Str(format!(
         "Words \0IMG\x01OEBPS/q.png\x01q\x01{size}\x01\x01{extra}\0 end."
     ));
-    generate(&model).map(|_| ())
+    generate(&model).map(|out| out.bytes)
+}
+
+fn with_picture(size: &str, extra: &str) -> Result<(), GenerateError> {
+    picture_kfx(size, extra).map(drop)
 }
 
 /// A size or shift kfxgen can't write as a number (it raises) is a model error.
@@ -58,16 +62,19 @@ fn a_size_past_a_float_is_a_model_error() {
     assert!(with_picture("w=99px", "va=2pt").is_ok());
 }
 
-/// Python reads a size or shift in other digits; the port doesn't.
+/// A size or shift in other digits is read as `float()` reads it: kfxgen 58b06a0 makes the
+/// same bytes for `w=٣em`, `va=٣pt` and `h=٣em` as for their ASCII forms (31,735, 31,729 and
+/// 31,722 bytes, run on this model), and so does the port.
 #[test]
-fn a_size_in_other_digits_is_unsupported() {
-    for (size, extra) in [("w=\u{663}em", ""), ("", "va=\u{663}pt")] {
-        match with_picture(size, extra) {
-            Err(GenerateError::Unsupported(f)) => {
-                assert_eq!(f, "a picture size in other than ASCII digits")
-            }
-            r => panic!("{size} {extra}: {r:?}"),
-        }
+fn a_size_in_other_digits_is_read_as_python_reads_it() {
+    for (other, ascii, kfxgen_len) in [
+        (("w=\u{663}em", ""), ("w=3em", ""), 31_735),
+        (("", "va=\u{663}pt"), ("", "va=3pt"), 31_729),
+        (("h=\u{663}em", ""), ("h=3em", ""), 31_722),
+    ] {
+        let got = picture_kfx(other.0, other.1).unwrap();
+        assert_eq!(got.len(), kfxgen_len, "{other:?}");
+        assert!(got == picture_kfx(ascii.0, ascii.1).unwrap(), "{other:?}");
     }
 }
 

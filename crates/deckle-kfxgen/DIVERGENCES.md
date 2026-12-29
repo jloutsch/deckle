@@ -1077,10 +1077,12 @@ crate.
 - An SVG file of the manifest, and an `<svg>` drawn only with shapes in a spine page (not in
   another `<svg>`, in a page that is not itself an SVG), refuse the book (`Error::Unsupported`,
   "SVG pictures"), even where no text shows it. kfxgen draws them with Qt. Since 3b4340d it
-  draws a manifest SVG after the chapters, no larger than the largest em size the chapters'
-  pictures show it at (`_drawn_picture_px`, 53.3 px to the em); that bound is not ported, as
-  the port draws no SVG. The port refuses them before the chapters, so a book with an SVG
-  whose chapters kfxgen also refuses (math, say) is refused here for the SVG.
+  draws a manifest SVG after the chapters, each side no larger than the largest em size the
+  chapters' picture tokens show it at (`_drawn_picture_px`, 53.3 px to the em, rounded up),
+  unless a token shows it unsized or in another unit; that bound is not ported, as the port
+  draws no SVG. The port refuses SVGs before the chapters, where kfxgen draws them after, so
+  a book with an SVG whose chapters the port also refuses (math, which kfxgen draws, say) is
+  refused here for the SVG, where kfxgen's order would refuse it for the chapters.
 - When several manifest pictures have "cover" in their id or href and the book names no other
   cover, the port takes the first by href. calibre's manifest is a set, so which one kfxgen
   takes varies from run to run.

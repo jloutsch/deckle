@@ -1590,6 +1590,8 @@ mod tests {
             ("h=100", 620.0, 400.0, 18.164),
             ("h=2.64em", 422.0, 600.0, 5.803),
             ("h=2.64em\n", 600.0, 400.0, 12.375),
+            // `\d` and `float()` take any script's digits.
+            ("h=\u{661}em", 600.0, 400.0, 4.688),
         ] {
             assert_eq!(pct(size, w, h), Some(want), "{size:?} on {w}x{h}");
         }
