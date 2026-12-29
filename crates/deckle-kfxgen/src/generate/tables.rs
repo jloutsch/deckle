@@ -483,6 +483,12 @@ pub(crate) fn row_text(row: &Row) -> String {
         .join(" ")
 }
 
+/// `_row_has_text` (:922): the row has a letter or digit. A spacer row of `&#160;`, a zero-width
+/// space or `* * *` has text but no words, and is no line of a chapter title (kfxgen #827).
+pub(crate) fn row_has_text(row: &Row) -> bool {
+    row_text(row).chars().any(py::is_alnum)
+}
+
 /// `_source_order` (:872): row indices in the order the rows build wrote them.
 pub(crate) fn source_order(rows: &[Row]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..rows.len()).collect();
@@ -490,13 +496,20 @@ pub(crate) fn source_order(rows: &[Row]) -> Vec<usize> {
     order
 }
 
-/// `_table_opens_with_title` (:1469): the first row with text opens with `title`.
+/// `_table_opens_with_title` (:1581): a row opens with `title`, or is the first row with words
+/// and does not. A row before it with text but no letter or digit is passed over, unless it is
+/// the title itself, as `* * *` can be (kfxgen #827, #830).
 pub(crate) fn table_opens_with_title(t: &Table, title: &str) -> bool {
-    source_order(&t.rows)
-        .into_iter()
-        .map(|j| row_text(&t.rows[j]))
-        .find(|text| !text.is_empty())
-        .is_some_and(|text| super::title::opens_with_title(py::lstrip(&text), title))
+    for j in source_order(&t.rows) {
+        let row = &t.rows[j];
+        if super::title::opens_with_title(py::lstrip(&row_text(row)), title) {
+            return true;
+        }
+        if row_has_text(row) {
+            return false;
+        }
+    }
+    false
 }
 
 /// `_drop_table_rows` (:879): the table without the rows at `dropped`, their ids joining

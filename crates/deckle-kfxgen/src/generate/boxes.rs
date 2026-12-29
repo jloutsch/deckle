@@ -985,9 +985,8 @@ pub(crate) fn box_title_lines(bx: &BoxBlock, path: &[usize]) -> (Vec<BoxLine>, b
             }
         } else if let Some(t) = &kid.table {
             for r in tables::source_order(&t.rows) {
-                let text = tables::row_text(&t.rows[r]);
-                if !text.is_empty() {
-                    out.push((here.clone(), Some(r), text));
+                if tables::row_has_text(&t.rows[r]) {
+                    out.push((here.clone(), Some(r), tables::row_text(&t.rows[r])));
                 }
             }
         } else if is_text_block(kid) {

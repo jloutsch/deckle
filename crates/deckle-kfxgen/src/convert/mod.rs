@@ -250,10 +250,9 @@ pub(crate) fn cut(s: &str) -> Cow<'_, str> {
 }
 
 /// The kfxgen release and commit the port follows, as a model names them. The commit is the
-/// one the fixtures were dumped from: d43b54f with 182f4df's `font_table.py` (without it kfxgen
-/// embeds no fonts under calibre 9.20 or later), `fixtures/kfxgen/README.md`.
+/// one the fixtures were dumped from, `fixtures/kfxgen/README.md`.
 const KFXGEN_VERSION: &str = "5.24.0";
-const KFXGEN_COMMIT: &str = "82e5e7c";
+const KFXGEN_COMMIT: &str = "182f4df";
 
 /// `extract_chapters_from_oeb` and its rerun (`_with_listings_kept`): the files' blocks
 /// assembled into chapters, read again printing the contents listings when dropping them

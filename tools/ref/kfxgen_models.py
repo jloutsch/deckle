@@ -1716,6 +1716,76 @@ _TALL_COVER = _png(1600, 2560)
 
 #: Run flags the shim can't make (it applies no CSS), on blocks with no CSS, which a
 #: Calibre-path book always has: each book given as `generate_full_book`'s chapters.
+def _table_title_spacers():
+    """Chapters for `table_title_spacers`: a table, or a box holding one, then a paragraph."""
+    nb = "\xa0"
+
+    def rows(*lines, **kw):
+        return [_row([_cell(t) for t in line], order=i, **kw) for i, line in enumerate(lines)]
+
+    def case(title, lines, boxed=False):
+        table = _table(rows(*lines))
+        return _chapter(title, [_box([table]) if boxed else table, _block("Text.")])
+
+    def grouped(title, parts, boxed=False):
+        """`parts`: (group, source_order, cells), rows in the order they are written."""
+        table = _table([_row([_cell(t) for t in c], group=g, order=o) for g, o, c in parts])
+        return _chapter(title, [_box([table]) if boxed else table, _block("Text.")])
+
+    chapters = []
+    for n in (1, 2, 3):
+        chapters.append(case("Chapter Four", [[nb]] * n + [["Chapter Four"]]))
+    chapters += [
+        case("Chapter Eight", [[nb], ["Chapter"], ["Eight"]]),
+        case("Chapter Four", [[nb], ["Chapter Four", "S4 page twelve"]]),
+        case("Chapter Ten", [[nb]] * 2 + [["Chapter Ten"]], boxed=True),
+        case("The Harbour", [[nb], ["The"], ["Harbour"], ["A quiet morning."]], boxed=True),
+        case("Chapter Four", [["\u200b"], ["Chapter Four"]]),
+        case("Chapter Four", [["* * *"], ["Chapter Four"]]),
+        case("1914 Dawn", [["1914"], ["Dawn"]]),
+        case("Chapter 4", [[nb], ["Chapter"], ["4"]]),
+        case("* * *", [["* * *"]]),
+        case("* * *", [[nb], ["* * *"]]),
+        case("\u2014", [["\u2014"]]),
+        case("\u2014", [[nb], ["\u2014"]]),
+        case("\xa7", [["\xa7"]]),
+        case("\xa7", [[nb], ["\xa7"]]),
+        case("", [[nb], [nb]]),
+        # The first row with words is not the title: the book's heading prints.
+        case("Chapter Four", [["Name", "Age"], ["Chapter Four"]]),
+        case("Chapter Four", [[nb], [nb]]),
+    ]
+    for boxed in (False, True):
+        chapters += [
+            grouped(
+                "Title",
+                [("head", 1, ["Title"]), ("body", 0, ["Body row"])],
+                boxed,
+            ),
+            grouped(
+                "Title",
+                [("body", 1, ["Title"]), ("foot", 0, ["Footer"])],
+                boxed,
+            ),
+            grouped(
+                "IV Dawn",
+                [("head", 1, ["IV"]), ("head", 2, ["Dawn"]), ("body", 0, ["Body row"])],
+                boxed,
+            ),
+            grouped(
+                "Title",
+                [("body", 1, ["Body row"]), ("foot", 0, ["Title"])],
+                boxed,
+            ),
+            grouped(
+                "Chapter Four",
+                [("head", 1, ["Chapter Four", "S4 page twelve"]), ("body", 0, ["Body row"])],
+                boxed,
+            ),
+        ]
+    return chapters
+
+
 ARG_BOOKS = {
     # A book heading's italic and not-bold words; a link leaving the book, one to nothing,
     # one in other capitals, one to a whole file; a link over a bold word next to more of
@@ -2252,6 +2322,11 @@ ARG_BOOKS = {
             ],
         ),
     ],
+    # A chapter's title in its table past spacer rows (kfxgen #827, #830, #832): rows of only
+    # a no-break space, a zero-width space or `* * *` before the title; a number as a line of
+    # it; a title with no letter or digit; an empty title; a thead last or a tfoot first,
+    # alone and boxed.
+    "table_title_spacers": _table_title_spacers(),
     # Paragraph and heading styles no Calibre-made fixture has: the book's heading aligned,
     # indented, italic and spaced below; centred, italic, taller lines, a hanging indent, a
     # scene break with no margin of the book's, monospace text, a language of its own.

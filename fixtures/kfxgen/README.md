@@ -4,16 +4,9 @@ Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference fo
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
 kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
 #778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped, under calibre 9.21.0
-(since 2026-12-29; before that 9.18.0), from `82e5e7c`: `d43b54f` plus `plugin/kfxgen/font_table.py`
-as it is at `182f4df`, with Deckle's own hook (`tools/ref/kfxgen_hook/`). Without that one file
-kfxgen `d43b54f` embeds no fonts under calibre 9.20 or later (kfxgen's own fix for it is
-`182f4df`, the only commit from `d43b54f` to `8402740` that touches the file). `82e5e7c` is a
-commit made in a scratch clone (branch `deckle-base`, tree `e53ae87fcf96`), not one of kfxgen's;
-to dump again, make the same tree (`git checkout -b deckle-base d43b54f`, then take that one file with
-`git checkout 182f4df -- plugin/kfxgen/font_table.py`, and commit) and pass it as `KFXGEN_REF`: its hash will differ, and
-`KFXGEN_COMMIT` in `crates/deckle-kfxgen/src/convert/mod.rs` and the dumps' `KFXGEN_COMMIT` files
-must then name the new one. `golden/` is the same at both commits. Nothing in the kfxgen repo is
-changed.
+(since 2026-12-29; before that 9.18.0), from kfxgen `182f4df` (5.24.0 plus #753 to #841), with
+Deckle's own hook (`tools/ref/kfxgen_hook/`). The port moves to `8402740` (v5.26.0) one commit group
+at a time, the fixtures dumped again at each step. Nothing in the kfxgen repo is changed.
 
 Calibre 9.21.0 reads a book's CSS with kgcss 1.5.0 (`kgcss.parse_stylesheet`, `kgcss.matching.Select`,
 its rule objects from `kgcss.cssom`); calibre 9.18.0 used css_parser and css_selectors. The port
@@ -62,7 +55,7 @@ argument of a book with several pictures, which calibre lists in another order f
 `vertical_pictures_761` on 2026-11-14, and `transparent_pngs` too on 2026-11-18; the committed
 models were kept). The script needs kfxgen `d43b54f` or later (the commit the port follows), and
 stops on a `KFXGEN_REF` that doesn't contain it. It exports commit `KFXGEN_REF` (default
-`d43b54f`, which under calibre 9.20 or later embeds no fonts: pass the `82e5e7c` tree above) of
+`d43b54f`, which under calibre 9.20 or later embeds no fonts: pass `182f4df` or later) of
 the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
 `git archive`, puts the hook into the export
 (`tools/ref/kfxgen_hook/inject.py` adds a call at the top of `generate_full_book`, and the two
@@ -105,6 +98,7 @@ hrefs, unreadable JPEGs). The books are `ARG_BOOKS` in that script, their other 
 | `cover_mode` | the cover's picture opening the first page with a vertical writing mode the rest of the page doesn't carry (#247): the picture left out, the page horizontal |
 | `table_parts` | table, row, row-group and cell borders (equal sides, per side, coloured, black); widths, `<col>` and cell column widths, padding in ems and %; vertical alignment, fills, cells setting their width; head, body and foot groups; header cells, one not bold, one of paragraphs; runs in cells; empty cells, one holding an id; ids of the table, of rows with no cells, of the block alone; tables of no rows written; ids of a picture the book doesn't hold around tables |
 | `table_title` | a chapter's title in its table's first row, spelled over rows in source order, over a paragraph and a row (the rest kept) or the only row (the table gone); a heading in a cell; a title-only chapter with a table's ids on its parts; a table opening with the title off its first source row; a picture, then a table of the title's words |
+| `table_title_spacers` | a chapter's title in its table past spacer rows of a no-break space, a zero-width space or `* * *`, a number as a line of it, a title with no letter or digit, an empty title, a thead last or a tfoot first (each also in a box) |
 | `block_styles` | Calibre-shaped paragraphs: the book's heading aligned, indented, italic, spaced above and below, in its language; centred, italic, taller and closer lines; hanging and first-line indents with and without a scene break's space; a margin of None; a list item's tight line; monospace text with a bold run; a right margin; a language of its own; kfxgen's heading in the page's language from a box; a box's language, its padding in ems and % at another size; the title split over a heading and a table's row |
 | `box_titles` | a chapter's title split over a box's lines (through a box in a box, a paragraph and a row, stopped by a picture), in a box in a box, alone in a box (the box drawn round kfxgen's heading), running on in a box; a book heading in a box near the start or opening the first box; a box's own ids, a box in a box, a table in a box with styled, empty and big cells; a title over rules; a rule first in its storyline; a rule among the first blocks; a noteref to a footnote in a table cell |
 | `main_size_tie` | two text sizes with as many characters each: the smaller is the book's main size |
@@ -284,7 +278,7 @@ fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from 
 folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
 was made under calibre 9.18.0 and is not made again yet: `corpus_matches_calibre` and
 `corpus_matches_kfxgen` stop at that refusal, and `corpus_is_byte_identical` stops at the
-`KFXGEN_COMMIT` it compares with `models/`'s (`82e5e7c`) if the corpus was dumped from `d43b54f`.
+`KFXGEN_COMMIT` it compares with `models/`'s (`182f4df`) if the corpus was dumped from `d43b54f`.
 
 ## cascade/
 

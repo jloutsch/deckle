@@ -35,6 +35,13 @@ fn table_title_matches_kfxgen() {
     matches_kfxgen("table_title");
 }
 
+/// A chapter's title in its table past spacer rows, with no letter or digit, and in the order
+/// the table is written (kfxgen #827, #830, #832).
+#[test]
+fn table_title_spacers_matches_kfxgen() {
+    matches_kfxgen("table_title_spacers");
+}
+
 /// kfxgen's `quantize` raises on a cell padding too wide for 28 digits (:2071): a model
 /// error naming the padding, not a panic or a padding of 0. The cell's table is 50% wide,
 /// so 1.5e24 ems is 9.375e24 %, 25 digits and 3 decimals: still written; 1.7e24 ems is 1.0625e25 %, one digit too many.
