@@ -839,7 +839,11 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   them is refused where kfxgen makes the book. Smallest input: a floated `<div>`, 996 empty
   `<div>`s in each other and a `<p>` holding a picture, walked from the `<p>` (995 levels
   charge 499,499 of the 500,000 units, 996 charge 500,499). That kfxgen makes this book is
-  worked out (it has no such budget), not run. A book that `read_book` takes has plain
+  worked out (it has no such budget), not run. The same for flat empty siblings: in one `<div>`,
+  N empty `<p/>` and then M paragraphs each holding a picture cost each picture N + 9 units
+  (N + 11 for the first), about N × M in all. Smallest input: 4,991 empty `<p/>` then 100
+  pictures (4,900 charge 490,902 of the 500,000 units; 5,000 charge past them and the file
+  is refused). kfxgen converts it, worked out, not run. A book that `read_book` takes has plain
   wrappers past 100 levels unwrapped and at most `deckle_limits::MAX_DEPTH` levels, so each
   picture there costs at most about 33,000 units.
 - The budgets of all a book's files also count together in each pass, and in the footnote
