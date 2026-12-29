@@ -528,11 +528,13 @@ fn format_number(raw: &str, unit: Option<&str>, top_level: bool) -> String {
     }
 }
 
-/// Text with CSS escapes resolved, as css_parser resolved them (the selector code's use): `\` and one to six hex digits, and one white space
-/// after them, become that character; any other escape is kept as written (`a\:b`). Python's
-/// `re.sub` scans left to right, so in `\\31` the first backslash is kept and `\31` resolved.
-/// A code point past U+10FFFF is kept as written; a surrogate, which Rust cannot hold, becomes
-/// U+FFFD (Python keeps it).
+/// Text with CSS hex escapes resolved, for the selector writer's checks of a namespace prefix
+/// and an `:nth-*()` argument: `\` and one to six hex digits, and one white space after them,
+/// become that character; any other escape is kept as written (`a\:b`). Read left to right, so
+/// in `\\31` the first backslash is kept and `\31` resolved. A code point past U+10FFFF is
+/// kept as written; a surrogate, which Rust cannot hold, becomes U+FFFD. The selectors written
+/// with it are kgcss's in calibre 9.21 (probed: `\61|p` under `@namespace a`, `\62|p` with no
+/// such prefix, `:nth-child(\32 n+1)`, `:nth-child(\110000)`, `:nth-child(\d800)`).
 pub(crate) fn decode_escapes(s: &str) -> String {
     if !s.contains('\\') {
         return s.to_owned();
@@ -618,6 +620,7 @@ fn format_url(address: &str) -> String {
         format!("url({})", serialize_string(address))
     }
 }
+
 /// Whether `href` starts with a URL scheme, as Python's `urlparse` reads one: a letter, then
 /// letters, digits, `+`, `-` or `.`, then `:`.
 fn has_scheme(href: &str) -> bool {

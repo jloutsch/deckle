@@ -21,7 +21,7 @@ use super::selector::parse_list;
 use super::value::{
     AfterRule, MAX_NESTING, abshref, declarations, import_key, read_value, rel_join,
 };
-use super::{Decls, Error, Origin, Rule, Sheet};
+use super::{Decls, Error, Origin, PageRule, Rule, Sheet};
 
 /// How many sheets of an import cycle are followed, from the first sheet of the cycle: calibre
 /// 9.21 re-reads a sheet each time a cycle comes back to it, until Python's recursion limit
@@ -176,7 +176,8 @@ enum Item {
     /// share.
     Style(Vec<String>, Arc<Decls>),
     FontFace(Decls),
-    Page(Decls),
+    /// An `@page` rule, and whether it is inside an `@media`.
+    Page(Decls, bool),
 }
 
 struct Resolver<'a> {
@@ -260,9 +261,10 @@ impl Resolver<'_> {
     }
 
     /// Adds a sheet's items to the output: the top sheet's moved (`own`, the sheet whose
-    /// `@page` rules are kept), an imported one's copied. Items were charged when read; a
-    /// sheet imported `again` is charged again for its selectors and `@font-face` rules (the
-    /// declarations of a style rule are shared, not copied).
+    /// top-level `@page` rules are kept), an imported one's copied, without its top-level
+    /// `@page` rules. Items were charged when read; a sheet imported `again` is charged again
+    /// for its selectors and its `@font-face` and kept `@page` rules (the declarations of a
+    /// style rule are shared, not copied).
     fn emit<'p>(
         &mut self,
         items: impl Iterator<Item = Cow<'p, Item>>,
@@ -274,14 +276,16 @@ impl Resolver<'_> {
                 Item::Style(selectors, _) if again => {
                     self.charge(selectors.len(), selector_units(selectors))?;
                 }
-                Item::FontFace(decls) if again => {
+                Item::FontFace(decls) | Item::Page(decls, true) if again => {
                     let units = decls
                         .iter()
                         .map(|(k, d)| decl_units(k, d.value.len()))
                         .fold(0, usize::saturating_add);
                     self.charge(1, units)?;
                 }
-                Item::Page(_) if !own => {
+                // An imported sheet's own `@page` rules are dropped (`base.py` `_parse_css`
+                // drops them as it reads the sheet); those inside an `@media` stay.
+                Item::Page(_, false) if !own => {
                     self.index = self.index.saturating_add(1);
                     continue;
                 }
@@ -299,7 +303,7 @@ impl Resolver<'_> {
                     }
                 }
                 Item::FontFace(decls) => self.out.font_face.push(decls),
-                Item::Page(decls) => self.out.page.push(decls),
+                Item::Page(decls, nested) => self.out.page.push(PageRule { decls, nested }),
             }
             self.index = self.index.saturating_add(1);
         }
@@ -405,10 +409,10 @@ impl TopParser<'_> {
         self.at_rule((decls.len() > 1).then_some(Item::FontFace(decls)));
     }
 
-    /// An `@page` rule's block.
-    fn page(&mut self, input: &mut Parser<'_, '_>) {
+    /// An `@page` rule's block; `nested` when it is inside an `@media`.
+    fn page(&mut self, input: &mut Parser<'_, '_>, nested: bool) {
         let decls = self.declarations(input, AfterRule::Kept);
-        self.at_rule(Some(Item::Page(decls)));
+        self.at_rule(Some(Item::Page(decls, nested)));
     }
 
     /// The rules of an `@media` that applies, `depth` levels of `@media` down.
@@ -559,7 +563,7 @@ impl<'i> AtRuleParser<'i> for TopParser<'_> {
                 Ok(())
             }
             Prelude::Page => {
-                self.page(input);
+                self.page(input, false);
                 Ok(())
             }
             Prelude::Import(..) | Prelude::Namespace(_) => Err(input.new_custom_error(())),
@@ -642,7 +646,7 @@ impl<'i> AtRuleParser<'i> for MediaParser<'_, '_> {
             Inner::Media(true) => self.top.media(input, self.depth + 1),
             Inner::Media(false) => {}
             Inner::FontFace => self.top.font_face(input),
-            Inner::Page => self.top.page(input),
+            Inner::Page => self.top.page(input, true),
         }
         Ok(())
     }

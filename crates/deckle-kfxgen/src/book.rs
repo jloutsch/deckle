@@ -310,7 +310,7 @@ thread_local! {
 const MAX_LINKED_SHEET_BYTES: usize = 64 * 1024 * 1024;
 
 /// The linked stylesheets a book's files have read, by their path from the EPUB root
-/// ([`file_sheets`]): each as read with its first rule index 0 and its `@page` rules dropped,
+/// ([`file_sheets`]): each as read with its first rule index 0 and its own `@page` rules dropped,
 /// with the rules and declaration units reading it charged. Sheets are kept until they hold
 /// [`MAX_LINKED_SHEET_BYTES`]; the rest are read for each file.
 #[derive(Default)]
@@ -322,7 +322,8 @@ pub struct LinkedSheets {
 
 /// A spine file's stylesheets in Calibre's order (`stylizer.py` `Stylizer.__init__`): each
 /// `<style>` and `<link rel=stylesheet>` in document order, with their imports. A linked
-/// sheet's `@page` rules are dropped (`base.py` `_parse_css`); its URLs and those in a
+/// sheet's own `@page` rules are dropped, not those inside an `@media` (`base.py`
+/// `_parse_css`); its URLs and those in a
 /// `<style>` are made book-absolute (`flatcss.py` `CSSFlattener.__call__`, `replaceUrls`).
 /// `css_items` are the book's stylesheets ([`stylesheets`]); a link or import to anything
 /// else is skipped. A stylesheet is decoded as Calibre decodes it (`OEBBook.decode`). The
@@ -426,7 +427,8 @@ pub fn file_sheets(
                     let parsed =
                         parse_sheet_in(&budget, &text, Origin::Book, &path, 0, &mut import);
                     parsed.map(|mut sheet| {
-                        sheet.page.clear();
+                        // `_parse_css` deletes the `@page` rules at the top of the sheet.
+                        sheet.page.retain(|p| p.nested);
                         // A sheet whose import could not be read is not kept: the book stops.
                         let held = linked.held.saturating_add(heap_bytes(&sheet));
                         if failed.borrow().is_none() && held <= MAX_LINKED_SHEET_BYTES {
@@ -484,13 +486,16 @@ fn heap_bytes(sheet: &Sheet) -> usize {
         })
         .sum();
     let font_face: usize = sheet.font_face.iter().map(decls).sum();
+    let page: usize = sheet.page.iter().map(|p| decls(&p.decls)).sum();
     round(sheet.rules.capacity() * size_of::<Rule>())
         + rules
         + round(sheet.font_face.capacity() * size_of::<Decls>())
         + font_face
+        + round(sheet.page.capacity() * size_of::<css::PageRule>())
+        + page
 }
 
-/// [`reindexed`] in place, for a sheet that is not kept: its `@page` rules already dropped.
+/// [`reindexed`] in place, for a sheet that is not kept.
 fn reindex(sheet: &mut Sheet, first: u32) {
     for r in &mut sheet.rules {
         r.index = first.saturating_add(r.index);
@@ -510,7 +515,7 @@ fn reindexed(sheet: &Sheet, first: u32) -> Sheet {
             })
             .collect(),
         font_face: sheet.font_face.clone(),
-        page: Vec::new(),
+        page: sheet.page.clone(),
         next_index: first.saturating_add(sheet.next_index),
     }
 }

@@ -168,6 +168,202 @@ fn spine_file_sheets(
     (sheets, font_face)
 }
 
+/// The `@page` declarations a file's sheets give, in the order `StylizerRules` updates its
+/// `page_rule` with them (a later value of a name replaces it in place).
+fn page_rule(sheets: &[Sheet]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (k, d) in sheets.iter().flat_map(|s| &s.page).flat_map(|p| &p.decls) {
+        match out.iter_mut().find(|(n, _)| n == k) {
+            Some(slot) => slot.1 = d.value.clone(),
+            None => out.push((k.clone(), d.value.clone())),
+        }
+    }
+    out
+}
+
+/// Which `@page` rules reach calibre 9.21's `page_rule`, probed through `OEBBook` and the
+/// `Stylizer` on a one-file book: those at the top of a `<style>`, and those inside an `@media`
+/// that applies in any sheet; `_parse_css` deletes those at the top of a linked sheet, and so of
+/// an imported one, which it reads as linked before it is imported.
+#[test]
+fn page_rules_reach_the_stylizer_as_in_calibre() {
+    let link = |h: &str| format!(r#"<link href="{h}" rel="stylesheet" type="text/css"/>"#);
+    let style = |t: &str| format!(r#"<style type="text/css">{t}</style>"#);
+    // A case's name, its sheets (path and text), the page's `<head>`, and calibre's `page_rule`.
+    type Case<'a> = (
+        &'a str,
+        Vec<(&'a str, &'a str)>,
+        String,
+        &'a [(&'a str, &'a str)],
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "linked nested",
+            vec![("a.css", "@media screen { @page { margin-left: 2em } }")],
+            link("a.css"),
+            &[("margin-left", "2em")],
+        ),
+        (
+            "linked imports nested",
+            vec![
+                ("a.css", "@import \"b.css\";"),
+                ("b.css", "@media screen { @page { margin-right: 4em } }"),
+            ],
+            link("a.css"),
+            &[("margin-right", "4em")],
+        ),
+        (
+            "linked top",
+            vec![("a.css", "@page { margin-top: 1em }")],
+            link("a.css"),
+            &[],
+        ),
+        (
+            "linked nested print",
+            vec![("a.css", "@media print { @page { margin-left: 2em } }")],
+            link("a.css"),
+            &[],
+        ),
+        (
+            "linked nested two",
+            vec![(
+                "a.css",
+                "@media screen { @media all { @page { margin-left: 3em } } }",
+            )],
+            link("a.css"),
+            &[("margin-left", "3em")],
+        ),
+        (
+            "linked imports top",
+            vec![
+                ("a.css", "@import \"b.css\";"),
+                ("b.css", "@page { margin-right: 4em }"),
+            ],
+            link("a.css"),
+            &[],
+        ),
+        (
+            "linked imports top under media",
+            vec![
+                ("a.css", "@import \"b.css\" screen;"),
+                ("b.css", "@page { margin-right: 4em }"),
+            ],
+            link("a.css"),
+            &[],
+        ),
+        (
+            "linked imports nested under print",
+            vec![
+                ("a.css", "@import \"b.css\" print;"),
+                ("b.css", "@media screen { @page { margin-right: 4em } }"),
+            ],
+            link("a.css"),
+            &[],
+        ),
+        (
+            "linked imports nested under screen",
+            vec![
+                ("a.css", "@import \"b.css\" screen;"),
+                ("b.css", "@media screen { @page { margin-right: 4em } }"),
+            ],
+            link("a.css"),
+            &[("margin-right", "4em")],
+        ),
+        (
+            "linked imports nested print in b",
+            vec![
+                ("a.css", "@import \"b.css\";"),
+                ("b.css", "@media print { @page { margin-right: 4em } }"),
+            ],
+            link("a.css"),
+            &[],
+        ),
+        (
+            "style top",
+            vec![],
+            style("@page { margin-top: 1em }"),
+            &[("margin-top", "1em")],
+        ),
+        (
+            "style nested",
+            vec![],
+            style("@media screen { @page { margin-left: 2em } }"),
+            &[("margin-left", "2em")],
+        ),
+        (
+            "style imports top",
+            vec![("b.css", "@page { margin-right: 4em }")],
+            style("@import \"b.css\"; p{}"),
+            &[],
+        ),
+        (
+            "style imports nested",
+            vec![("b.css", "@media screen { @page { margin-right: 4em } }")],
+            style("@import \"b.css\"; p{}"),
+            &[("margin-right", "4em")],
+        ),
+        (
+            "linked top and nested order",
+            vec![(
+                "a.css",
+                "@media screen { @page { margin-left: 2em } } @page { margin-left: 5em } \
+                 @media screen { @page { margin-top: 1em } }",
+            )],
+            link("a.css"),
+            &[("margin-left", "2em"), ("margin-top", "1em")],
+        ),
+        (
+            "two linked",
+            vec![
+                ("a.css", "@media screen { @page { margin-left: 2em } }"),
+                ("b.css", "@media screen { @page { margin-left: 6em } }"),
+            ],
+            format!("{}{}", link("a.css"), link("b.css")),
+            &[("margin-left", "6em")],
+        ),
+    ];
+    for (name, files, head, want) in cases {
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title>{head}</head><body><p>a</p></body></html>"#
+        );
+        let items: String = files
+            .iter()
+            .enumerate()
+            .map(|(i, &(n, _))| format!(r#"<item id="s{i}" href="{n}" media-type="text/css"/>"#))
+            .collect();
+        let opf = format!(
+            r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata><manifest><item id="t" href="t.xhtml" media-type="application/xhtml+xml"/>{items}</manifest><spine><itemref idref="t"/></spine></package>"#
+        );
+        let container: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let mut entries: Vec<(&str, &[u8], u64)> = vec![
+            ("mimetype", b"application/epub+zip", 0),
+            ("META-INF/container.xml", container, 0),
+            ("content.opf", opf.as_bytes(), 0),
+            ("t.xhtml", page.as_bytes(), 0),
+        ];
+        entries.extend(files.iter().map(|&(n, t)| (n, t.as_bytes(), 0)));
+        for e in &mut entries {
+            e.2 = e.1.len() as u64;
+        }
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), fixtures::stored_zip(&entries)).unwrap();
+        let mut zip = EpubReader::open(file.path()).unwrap();
+        let css_items: std::collections::HashSet<String> =
+            files.iter().map(|&(n, _)| n.to_owned()).collect();
+        let (sheets, _) = spine_file_sheets(
+            &mut zip,
+            &css_items,
+            &mut LinkedSheets::default(),
+            "t.xhtml",
+        );
+        let want: Vec<(String, String)> = want
+            .iter()
+            .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        assert_eq!(page_rule(&sheets), want, "{name}");
+    }
+}
+
 #[test]
 fn book_rules_match_calibre_in_text_and_order() {
     let ua_dump: RulesDump =

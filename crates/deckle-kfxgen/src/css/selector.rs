@@ -2,10 +2,11 @@
 //! A rule's selectors as calibre 9.21's kgcss 1.5.0 keeps them, each as its own rule, with the
 //! text it writes (`Selector` text), probed and listed in `tests/it/css_sheet.rs`: combinators
 //! written ` > `, ` + `, ` ~ ` and one space; names and identifiers as the source spells them,
-//! escapes kept (`.\31 x`), but function names, in lower case; attribute selectors without spaces, string values in double
-//! quotes; `:not()`, `:is()`, `:matches()`, `:where()`, `:has()` holding selector lists; An+B
-//! and `:lang()` as [`nth_expression`] and [`lang_ranges`] write them, other functions an
-//! expression of identifiers, numbers, strings, `+` and `-`.
+//! escapes kept (`.\31 x`), but function names, in lower case; attribute selectors without
+//! spaces, string values in double quotes; `:not()`, `:is()`, `:matches()`, `:where()`,
+//! `:has()` holding selector lists; An+B and `:lang()` as [`nth_expression`] and
+//! [`lang_ranges`] write them, other functions an expression of identifiers, numbers, strings,
+//! `+` and `-`.
 //!
 //! kgcss keeps every selector of a list, one it cannot read as well: that one is refused at
 //! matching, sorted as (0, 0, 0) (probed: `p::before.a, li` styles `li`). A selector this writer

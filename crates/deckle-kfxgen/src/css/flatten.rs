@@ -865,11 +865,12 @@ fn html_attribute_color(raw: &str) -> Option<String> {
     is_color(&val).then_some(val)
 }
 
-/// A class's declarations as kgcss reads `stylesheet.css` back and the `Stylizer`
-/// flattens them: `text`, the block Calibre writes for the class, read as a declaration block
-/// (each value as kgcss writes values, `1.0rem` as `1rem` and `22.0pt` as `22pt`; a value an
-/// attribute gave ending in `!important` read as important), then normalized. A copy of declarations the first cascade charged for, which it no longer
-/// holds once the file is flattened.
+/// A class's declarations as kgcss reads `stylesheet.css` back and the `Stylizer` flattens
+/// them: `text`, the block Calibre writes for the class, read as a declaration block (each
+/// value as kgcss writes values, `1.0rem` as `1rem` and `22.0pt` as `22pt`; a value an
+/// attribute gave ending in `!important` read as important), then normalized. A copy of
+/// declarations the first cascade charged for, which it no longer holds once the file is
+/// flattened.
 fn read_back(text: &str, profile: &Profile) -> Decls {
     let mut input = ParserInput::new(text);
     let mut p = Parser::new(&mut input);

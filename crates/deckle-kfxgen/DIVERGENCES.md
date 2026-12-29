@@ -504,15 +504,6 @@ rules of an `@media` more than 32 levels down without parsing them, and reads br
 Selectors are the same in both: kgcss refuses one nested past 32 levels itself (probed: `:not()`
 33 deep raises "The selector is nested too deeply").
 
-## `@page` rules in a sheet imported under a media list
-
-kgcss's `resolve_imports` puts the rules of a sheet imported with a media list (`@import "a.css"
-screen`) inside an `@media` rule, and `base.py` `_parse_css` then deletes only the `@page` rules
-at the top of a linked sheet, so the imported sheet's `@page` rules stay and apply where the
-query does (probed: the margins of `a.css`'s `@page` reach `StylizerRules.page_rule`). The port
-drops every imported sheet's `@page` rules, as Calibre does for a sheet imported without a media
-list.
-
 ## Selectors of more than 256 parts
 
 The port drops a selector of more than 256 parts in all (type, id, class, attribute and
@@ -578,10 +569,12 @@ changes an element's styles, count against the same limit, carried on from the f
 its selector matching counts against `deckle_limits::MAX_SELECTOR_WORK`; past either
 `css::flatten` refuses the file. At the limit the first cascade alone takes about 85 MB, and
 both together up to about 120 MB (118 MB measured for 45,000 paragraphs each styled its own way,
-refused in the second cascade; 25,000 pass both, in 70 MB; release build). The 49 files of the cascade fixtures use at most 394 units in the first cascade and 1,049 in both,
-the files of nine Gutenberg books at most 1,495 in the first; a file of 40,000 elements each
-styled its own way with 12 declarations exceeds it, and one of 9,000 paragraphs each with a
-1,200-byte declaration of its own passes the first cascade but not the second. The port also counts the CSS rules of all a file's stylesheets
+refused in the second cascade; 25,000 pass both, in 70 MB; release build). The 100 files of the
+cascade fixtures use at most 475 units in the first cascade and 1,049 in both, the files of nine
+Gutenberg books at most 1,701 in the first and 3,218 in both (measured at calibre 9.21's
+reading); a file of 40,000 elements each styled its own way with 12 declarations exceeds it, and
+one of 9,000 paragraphs each with a 1,200-byte declaration of its own passes the first cascade
+but not the second. The port also counts the CSS rules of all a file's stylesheets
 together against `deckle_limits::MAX_STYLE_RULES`, where `css::parse_sheet` counts each sheet's
 own, and refuses a file the flattener gives more classes than that limit
 (`stylesheet.css`'s rules for the file).
