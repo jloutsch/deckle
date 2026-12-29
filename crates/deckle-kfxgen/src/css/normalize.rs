@@ -7,7 +7,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use cssparser::{Parser, ParserInput, Token};
-use regex::Regex;
 
 use super::font_shorthand::expand_font;
 use super::grammar::{CSS_WIDE_KEYWORDS, Component, Kind, components, keyword, matches};
@@ -87,8 +86,8 @@ pub(crate) fn expanded_len(name: &str) -> usize {
 /// - `-epub-writing-mode` and `-epub-text-emphasis*` move to the end as their `-webkit-` and
 ///   unprefixed names, where those are not set (`cleanup_epub_prefixed_properties`).
 ///
-/// A longhand's value no rule reads (`margin-left: foo`) is kept as it is. `decls` hold each name once,
-/// as [`super::parse_sheet`] and [`super::parse_style_attr`] give them.
+/// A longhand's value no rule reads (`margin-left: foo`) is kept as it is. `decls` hold each
+/// name once, as [`super::parse_sheet`] and [`super::parse_style_attr`] give them.
 pub fn normalize(decls: Decls, profile: &Profile) -> Decls {
     debug_assert!(
         decls
@@ -361,7 +360,7 @@ fn expand_edges(
     if !(1..=4).contains(&items.len()) {
         return None;
     }
-    let first = &names[0];
+    let first = names.first()?;
     let ok = |c: &Component| {
         if name == "border-width" {
             fits_width(first, c)
@@ -372,11 +371,13 @@ fn expand_edges(
     if !items.iter().all(ok) {
         return None;
     }
-    let mut t: Vec<&str> = items.iter().map(|c| c.css_text.as_str()).collect();
-    while t.len() < 4 {
-        let from = if t.len() == 3 { 1 } else { 0 };
-        t.push(t[from]);
-    }
+    // `abc` as `abcb`, `ab` as `abab`, `a` as `aaaa`.
+    let t: Vec<&str> = match items {
+        [a] => vec![&a.css_text, &a.css_text, &a.css_text, &a.css_text],
+        [a, b] => vec![&a.css_text, &b.css_text, &a.css_text, &b.css_text],
+        [a, b, c] => vec![&a.css_text, &b.css_text, &c.css_text, &b.css_text],
+        _ => items.iter().map(|c| c.css_text.as_str()).collect(),
+    };
     Some(
         names
             .iter()
@@ -468,8 +469,9 @@ fn expand_list_style(items: &[Component]) -> Option<Vec<(String, String)>> {
     )
 }
 
-/// The items of a value css_parser wrote, as its `PropertyValue` lists them: each top-level
-/// value (a function or `url()` whole), without the commas and slashes between them.
+/// The items of a value as kgcss's `parse_value` lists them for `Style.backgroundColor`: each
+/// top-level value (a function, block or `url()` whole), without the commas, slashes and
+/// comments between them (checked in Calibre 9.21).
 pub(crate) fn primitives(value: &str) -> Vec<&str> {
     let mut input = ParserInput::new(value);
     let mut p = Parser::new(&mut input);
@@ -495,38 +497,4 @@ pub(crate) fn primitives(value: &str) -> Vec<&str> {
         out.push(p.slice_from(start));
     }
     out
-}
-
-/// A css_parser profile pattern, matched whole and without regard to case.
-fn pattern(body: &str) -> Regex {
-    crate::fixed_regex(&format!("(?i)^(?:{body})$"))
-}
-
-/// css_parser 1.1.1's macros, as its `profile` object holds them (`_TOKEN_MACROS`, the CSS
-/// Color Module Level 3 `color`).
-const NUM: &str = r"-?\d+|-?\d*\.\d+";
-const NAMED_COLOR: &str = "currentcolor|transparent|aqua|black|blue|fuchsia|gray|green|lime|maroon|navy|olive|orange|purple|red|silver|teal|white|yellow";
-const X11_COLOR: &str = "aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen";
-
-static BORDER_COLOR: LazyLock<Regex> = LazyLock::new(|| {
-    let int = r"-?\d+";
-    let w = r"\s*";
-    let rgb = format!(
-        r"rgb\({w}{int}{w},{w}{int}{w},{w}{int}{w}\)|rgb\({w}(?:{NUM})%{w},{w}(?:{NUM})%{w},{w}(?:{NUM})%{w}\)"
-    );
-    let rgba = format!(
-        r"rgba\({w}{int}{w},{w}{int}{w},{w}{int}{w},{w}(?:{NUM}){w}\)|rgba\({w}(?:{NUM})%{w},{w}(?:{NUM})%{w},{w}(?:{NUM})%{w},{w}(?:{NUM}){w}\)"
-    );
-    let hsl = format!(
-        r"hsl\({w}{int}{w},{w}(?:{NUM})%{w},{w}(?:{NUM})%{w}\)|hsla\({w}{int}{w},{w}(?:{NUM})%{w},{w}(?:{NUM})%{w},{w}(?:{NUM}){w}\)"
-    );
-    pattern(&format!(
-        "{NAMED_COLOR}|#[0-9a-f]{{3}}|#[0-9a-f]{{6}}|{rgb}|{rgba}|{hsl}|{X11_COLOR}|inherit"
-    ))
-});
-/// Calibre's `validate_color` (`stylizer.py`): css_parser's CSS 2.1 profile reads `value` as
-/// a `color`. That profile's pattern is the one above (checked in Calibre 9.18); Python's `$`
-/// also matches before a final line feed.
-pub(crate) fn is_color(value: &str) -> bool {
-    BORDER_COLOR.is_match(value.strip_suffix('\n').unwrap_or(value))
 }

@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use super::defaults::default_value;
 use super::flatten::Flat;
-use super::normalize::{is_color, primitives};
+use super::grammar::is_color;
+use super::normalize::primitives;
 use super::{Decls, Error, INHERITED, Profile};
 use crate::dom::{Dom, NodeId, py_space};
 use crate::generate::py::py_float;
@@ -463,10 +464,10 @@ impl<'a> Styles<'a> {
         })
     }
 
-    /// `Style.color`: `_get('color')` where css_parser reads it as a colour, else `black`.
+    /// `Style.color`: `_get('color')` where [`validate_color`] takes it, else `black`.
     fn color(&self, n: NodeId) -> &'a str {
         match self.inherited(n, "color") {
-            Ok(v) if !v.is_empty() && is_color(v) => v,
+            Ok(v) if !v.is_empty() && validate_color(v) => v,
             _ => default_value("color").unwrap_or("black"),
         }
     }
@@ -476,14 +477,20 @@ impl<'a> Styles<'a> {
     fn background_color(&self, n: NodeId) -> Option<&'a str> {
         if let Some(v) = self.get(n, "background-color")
             && !v.is_empty()
-            && is_color(v)
+            && validate_color(v)
         {
             return Some(v);
         }
         primitives(self.get(n, "background")?)
             .into_iter()
-            .find(|c| is_color(c))
+            .find(|c| validate_color(c))
     }
+}
+
+/// Calibre 9.21's `validate_color` (`stylizer.py`): `inherit` once Python's `strip()` and
+/// `lower()` have run, or a colour kgcss's `is_color` reads.
+fn validate_color(value: &str) -> bool {
+    value.trim_matches(py_space).eq_ignore_ascii_case("inherit") || is_color(value)
 }
 
 /// `unit_convert(value, base, font, dpi, body_font_size)`: `value` in points. A number is
@@ -651,29 +658,87 @@ mod tests {
 
     #[test]
     fn colours_are_read_as_calibres_validate_color_reads_them() {
-        // Each answer read from Calibre 9.18's `validate_color`.
+        // Each answer read from Calibre 9.21's `validate_color` (`b1/pv.py`). Those marked
+        // `css_parser` are where Calibre 9.18 answered the other way.
+        let nines = "9".repeat(400);
+        let long = [
+            format!("rgb({nines}%, 0, 0)"),
+            format!("hsl({nines}, 50%, 50%)"),
+            format!("rgb({nines}, 0, 0)"),
+            format!("rgba(0,0,0,{nines})"),
+        ];
+        for value in &long {
+            assert!(!validate_color(value), "{value}");
+        }
         let cases = [
             ("red", true),
             ("RED", true),
-            (" red", false),
-            ("red ", false),
+            (" red", true), // css_parser
+            ("red ", true), // css_parser
             ("#FFF", true),
-            ("#ffff", false),
+            ("#ffff", true), // css_parser
+            ("#ff00ff00", true),
             ("inherit", true),
+            ("INHERIT", true),
+            (" inherit\n", true),
+            ("\u{1c}inherit\u{1c}", true),
+            ("\u{a0}inherit", true),
+            ("\u{130}nherit", false),
+            ("inherit initial", false),
             ("", false),
             ("rgb(1,2,3)", true),
             ("rgb( 1 , 2 , 3 )", true),
+            ("rgb(1 ,2, 3 , 0.5)", true),
+            ("RGB(1,2,3)", true),
             ("red\n", true),
             ("currentColor", true),
+            ("currentcolor", true),
             ("transparent", true),
+            ("rebeccapurple", true),
+            ("grey", true),
             ("rgba(1,2,3,0.5)", true),
             ("hsl(1,2%,3%)", true),
+            ("hsl(1deg,2%,3%)", true),
+            ("hsla(1,2%,3%,50%)", true),
+            ("hsl(1,2,3)", false),
+            ("rgb(1.5,2,3)", true),
+            ("rgb(-1,2,3)", true),
+            ("rgb(300,2,3)", true),
+            ("rgb(1%,2,3)", false),
+            ("rgb(1,2,3,)", false),
+            ("rgb(1e400, 0, 0)", false),
+            ("rgb(none 2 3)", true),
+            ("rgb(1,2,none)", false),
+            ("rgb(1 2 3 / 50%)", true),
+            ("rgb(1,2,3", true),
+            ("rgb(1 2 3", true),
+            ("hsl(1, 2%, 3%", true),
+            ("rgb(1 2 3 / 50%", true),
+            ("rgb(1 2 3 /", false),
+            ("rgb(", false),
+            ("rgb(1,2,3\\)", false),
+            ("rgb(1,2,(3)", false),
+            ("rgb(1,2,3))", false),
+            ("#fff)", false),
+            ("rgb(1,2,3)/*c*/", true),
+            ("/*c*/red", true),
+            ("red/**/", true),
+            ("rgb(calc(1),2,3)", false),
+            ("lab(50% 1 2)", true),
+            ("color(srgb 1 1 1)", true),
+            ("\\72 ed", true),
+            ("r\\65 d", true),
+            ("\"red\"", false),
+            ("red;", false),
+            ("red !important", false),
+            ("canvastext", false),
+            ("ButtonText", false),
             ("0", false),
             ("none", false),
             ("initial", false),
         ];
         for (value, want) in cases {
-            assert_eq!(is_color(value), want, "{value:?}");
+            assert_eq!(validate_color(value), want, "{value:?}");
         }
     }
 }

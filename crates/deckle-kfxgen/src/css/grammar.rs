@@ -702,7 +702,8 @@ pub(crate) fn is_color(text: &str) -> bool {
                 .css_text
                 .find('(')
                 .map(|i| &c.css_text[i + 1..])
-                .and_then(|b| b.strip_suffix(')'))
+                // A function the text leaves open (`rgb(1,2,3`) is read as closed.
+                .map(|b| b.strip_suffix(')').unwrap_or(b))
             else {
                 return false;
             };
@@ -776,15 +777,18 @@ fn color_function(name: &str, args: &[Component]) -> bool {
                 Some(k) => kinds.push(k),
             }
         }
-        let channels_ok = if name.starts_with("rgb") {
-            kinds[..3].iter().all(|k| *k == Number) || kinds[..3].iter().all(|k| *k == Percentage)
-        } else {
-            matches!(kinds[0], Number | Angle) && kinds[1] == Percentage && kinds[2] == Percentage
+        // `parts` held 3 or 4 items, so `kinds` does.
+        let ([a, b, c], alpha) = match kinds.as_slice() {
+            [a, b, c] => ([*a, *b, *c], None),
+            [a, b, c, d] => ([*a, *b, *c], Some(*d)),
+            _ => return false,
         };
-        return channels_ok
-            && kinds
-                .get(3)
-                .is_none_or(|k| matches!(k, Number | Percentage));
+        let channels_ok = if name.starts_with("rgb") {
+            [a, b, c].iter().all(|k| *k == Number) || [a, b, c].iter().all(|k| *k == Percentage)
+        } else {
+            matches!(a, Number | Angle) && b == Percentage && c == Percentage
+        };
+        return channels_ok && alpha.is_none_or(|k| matches!(k, Number | Percentage));
     }
     let channels = match args.iter().position(|c| c.kind == Kind::Separator('/')) {
         Some(i) => {

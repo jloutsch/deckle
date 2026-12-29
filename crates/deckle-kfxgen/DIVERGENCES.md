@@ -470,9 +470,14 @@ of each, `rules/001.json`); the same book run four times gave 138 three times an
 other probes gave 139 or 140 (a cycle of three, one reached through another sheet, one imported
 from a `<style>` element).
 
-The port follows a cycle until 138 sheets of it are on the chain, counted from the first sheet the
-chain comes back to, and drops the import that would make the 139th (`css/sheet.rs`
-`CYCLE_SHEETS`). A sheet that imports itself is dropped at once, as kgcss drops it
+Calibre's count also grows with the length of the cycle, as each sheet of a longer cycle takes
+less of Python's stack before the limit: run in `calibre-debug`, a cycle of 2 sheets gave 139, of
+10 gave 146, of 50 gave 225, of 138 gave 409 and of 200 gave 524.
+
+The port gives 138 for a cycle of any length: it follows a cycle until 138 sheets of it are on the
+chain, counted from the first sheet the chain comes back to, and drops the import that would make
+the 139th (`css/sheet.rs` `CYCLE_SHEETS`). Every import also stops 256 levels down (next entry),
+so a cycle reached through a long chain can give fewer. A sheet that imports itself is dropped at once, as kgcss drops it
 (`import-loop`). Each import followed is charged to the sheet's work budget, so a cycle whose
 sheets import more than one sheet of it, whose rules double at each level in Calibre too, is
 refused once the budget runs out.
@@ -512,9 +517,6 @@ checked against calibre). It differs on spellings books rarely use:
   css_parser; the port reads it as a space.
 - `url( a b )`, an address with a space and no quotes, is kept by css_parser; `cssparser`
   reads it as a bad URL and the declaration is dropped.
-- An `rgb()` percentage or an `hsl()` hue of 400 digits fails the whole Calibre conversion
-  (`OverflowError` in css_parser); the port writes the book, reading the channel as 255 and the
-  hue as no colour.
 - An escape of a surrogate code point (`\D800`) is kept by Python; the port writes U+FFFD.
 - In `calc()`, the port follows css_parser on `+` and `-` (white space needed on both sides), on
   what may stand between the operators (numbers and `var()`), and drops brackets and nested
