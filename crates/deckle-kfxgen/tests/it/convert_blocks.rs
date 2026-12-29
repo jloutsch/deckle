@@ -3786,3 +3786,159 @@ fn many_block_span_pictures_in_one_paragraph_are_charged_once_each() {
     assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
     assert_eq!(got.blocks.len(), 2_000);
 }
+
+/// What `PyValue` holds below `v`, strings and dict values both, in order.
+fn walk_py<'a>(v: &'a PyValue, out: &mut Vec<&'a PyValue>) {
+    out.push(v);
+    match v {
+        PyValue::List(items) | PyValue::Tuple(items) => items.iter().for_each(|i| walk_py(i, out)),
+        PyValue::Dict(pairs) => pairs.iter().for_each(|(_, i)| walk_py(i, out)),
+        _ => {}
+    }
+}
+
+/// The (size hint, float side) of every picture token in the blocks of `body`: kfxgen's
+/// `tests/unit/test_floats.py` `_tokens(_blocks(body, css))`.
+fn picture_floats(body: &str, css: &str) -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    let blocks: Vec<PyValue> = before_spacing(body, css).iter().map(Block::to_py).collect();
+    blocks.iter().for_each(|b| walk_py(b, &mut all));
+    let mut out = Vec::new();
+    for v in all {
+        let Some(text) = v.as_str() else { continue };
+        for token in text.split('\0').filter(|t| t.starts_with("IMG\u{1}")) {
+            let fields: Vec<&str> = token.split('\u{1}').collect();
+            let field = |i: usize| fields.get(i).copied().unwrap_or_default().to_owned();
+            out.push((field(3), field(4)));
+        }
+    }
+    out
+}
+
+/// `(side, width)` of every floated box in the blocks of `body`: `_floated_boxes`.
+fn floated_boxes(body: &str, css: &str) -> Vec<(PyValue, Option<PyValue>)> {
+    let mut all = Vec::new();
+    let blocks: Vec<PyValue> = before_spacing(body, css).iter().map(Block::to_py).collect();
+    blocks.iter().for_each(|b| walk_py(b, &mut all));
+    let mut out = Vec::new();
+    for v in all {
+        if v.get("type") != Some(&PyValue::Str("box".into())) {
+            continue;
+        }
+        let Some(boxed) = v.get("box") else { continue };
+        if let Some(side) = boxed.get("float").filter(|s| s.is_truthy()) {
+            out.push((side.clone(), boxed.get("width").cloned()));
+        }
+    }
+    out
+}
+
+const WRAPPER_CSS: &str = ".fr { float: right } .fl { float: left } \
+    .w30 { float: right; width: 30% } .center { text-align: center }";
+const WRAPPED: &str = "<img src=\"a.png\" alt=\"A\"/>";
+
+/// kfxgen 840c590's `test_a_picture_floats_with_its_wrapper` (#845): a floated wrapper further
+/// up, holding nothing else a reader sees, floats the picture on its own side.
+#[test]
+fn a_picture_floats_with_its_wrapper() {
+    let img = WRAPPED;
+    let euclid = format!("<div class=\"center\"><p>\n</p><p>{img}</p></div>");
+    let cases = [
+        (format!("<div class=\"fr\">{euclid}</div>"), "right"),
+        (format!("<div class=\"fl\">{euclid}</div>"), "left"),
+        (format!("<div class=\"fr\"><div>{img}</div></div>"), "right"),
+        (format!("<div class=\"fl\"><p>{img}</p></div>"), "left"),
+        // A paragraph of a non-breaking space draws nothing either.
+        (
+            format!("<div class=\"fr\"><p>\u{a0}</p><p>{img}</p></div>"),
+            "right",
+        ),
+        // #243's own parent, holding a line break or an empty anchor beside the picture.
+        (format!("<p class=\"fr\">{img}<br/></p>"), "right"),
+        (
+            format!("<div class=\"fl\"><a id=\"x\"></a>{img}</div>"),
+            "left",
+        ),
+        // An anchor with no link around it is not a linked picture.
+        (
+            format!("<div class=\"fr\"><div><a id=\"y\">{img}</a></div></div>"),
+            "right",
+        ),
+        (
+            format!("<p>words <span class=\"fr\"><span>{img}</span></span> more</p>"),
+            "right",
+        ),
+    ];
+    for (body, side) in cases {
+        assert_eq!(
+            picture_floats(&body, WRAPPER_CSS),
+            [(String::new(), side.to_owned())],
+            "{body}"
+        );
+    }
+}
+
+/// `test_a_wrapper_with_a_width_floats_it_at_that_width`: the wrapper's width is the picture's,
+/// as for a picture alone in its floated parent; its own size stays when it is not `w=100%`.
+#[test]
+fn a_wrapper_with_a_width_floats_it_at_that_width() {
+    let want = [("w=30%".to_owned(), "right".to_owned())];
+    let wrapped = format!("<div class=\"w30\"><div class=\"center\"><p>{WRAPPED}</p></div></div>");
+    assert_eq!(picture_floats(&wrapped, WRAPPER_CSS), want);
+    let full = wrapped.replace("alt=\"A\"", "alt=\"A\" style=\"width:100%\"");
+    assert_eq!(picture_floats(&full, WRAPPER_CSS), want);
+    let own = wrapped.replace("alt=\"A\"", "alt=\"A\" style=\"width:10px\"");
+    assert_eq!(
+        picture_floats(&own, WRAPPER_CSS),
+        [("w=10px".to_owned(), "right".to_owned())]
+    );
+}
+
+/// `test_a_wrapper_of_more_leaves_it_unfloated`: words, another picture, a drawn `<table>`,
+/// `<hr>`, `<video>`, `<object>` or `<embed>` beside it, or no float at all. (An `<svg>` or
+/// `<math>` is in `a_wrapper_holding_an_svg_or_math_leaves_the_picture_unfloated`, in
+/// `convert_inline.rs`: the block walk does not take an `<svg>` yet.)
+#[test]
+fn a_wrapper_of_more_leaves_it_unfloated() {
+    let img = WRAPPED;
+    for body in [
+        format!("<div class=\"fr\"><div><p>{img}</p><p>Fig. 5</p></div></div>"),
+        format!("<div class=\"fr\"><div>{img}{img}</div></div>"),
+        format!("<div class=\"fr\"><div>{img}<table></table></div></div>"),
+        format!("<div class=\"fr\"><div>{img}<hr/></div></div>"),
+        format!("<div class=\"fr\"><div>{img}<video></video></div></div>"),
+        format!("<div class=\"fr\"><div>{img}<object></object></div></div>"),
+        format!("<div class=\"fr\"><div>{img}<embed/></div></div>"),
+        format!("<div><div><p>{img}</p></div></div>"),
+    ] {
+        let got = picture_floats(&body, WRAPPER_CSS);
+        assert!(
+            got.iter().all(|(_, side)| side.is_empty()),
+            "{body}: {got:?}"
+        );
+        assert!(!got.is_empty(), "{body}");
+    }
+}
+
+/// `test_a_picture_written_unfloated_keeps_the_wrappers_box`: a linked picture, and one in a
+/// table cell or list item, is written unfloated, so the sized wrapper keeps its floated box.
+#[test]
+fn a_picture_written_unfloated_keeps_the_wrappers_box() {
+    let img = WRAPPED;
+    let want = [(PyValue::Str("right".into()), Some(PyValue::Float(30.0)))];
+    for body in [
+        format!("<div class=\"w30\"><p><a href=\"#x\">{img}</a></p></div>"),
+        format!("<div class=\"w30\"><a href=\"#x\">{img}</a></div>"),
+        format!("<table><tr><td><div class=\"w30\"><p>{img}</p></div></td></tr></table>"),
+        format!("<table><tr><th><div class=\"w30\"><p>{img}</p></div></th></tr></table>"),
+        format!("<ul><li><div class=\"w30\"><p>{img}</p></div></li></ul>"),
+    ] {
+        assert_eq!(floated_boxes(&body, WRAPPER_CSS), want, "{body}");
+        let got = picture_floats(&body, WRAPPER_CSS);
+        assert!(
+            got.iter().all(|(_, side)| side.is_empty()),
+            "{body}: {got:?}"
+        );
+        assert!(!got.is_empty(), "{body}");
+    }
+}

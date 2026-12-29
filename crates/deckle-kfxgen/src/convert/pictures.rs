@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Pictures in a paragraph's text: kfxgen's `_make_img_token`, `_strip_token_controls`,
-//! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`, `_img_float`,
+//! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`, `_img_float`, `_float_wrapper`,
 //! `_css_background_image`, `_svg_image_refs`, `_svg_text_paragraphs`, `_svg_own_style`,
-//! `_svg_draws_shapes_only` and `_resolve_img_src` (`converter.py`, at kfxgen `d43b54f`).
+//! `_svg_draws_shapes_only` and `_resolve_img_src` (`converter.py`, at kfxgen `840c590`).
 //!
 //! A picture goes into the text as a token (`_img_tokens.py`) naming it by href, with the size,
 //! float and extras its markup and CSS ask for. Nothing here opens a file or reads a picture's
@@ -24,7 +24,7 @@ use super::inline::{keyword, text_of, words};
 use super::inline_style::{ex_as_em, number, parse_css_length};
 use super::resolver::{Resolved, Resolver};
 use super::{Error, ItemError};
-use crate::css;
+use crate::css::{self, TEXT_UNIT};
 use crate::dom::{Dom, NodeId};
 use crate::generate::py;
 use crate::pyvalue::PyValue;
@@ -275,7 +275,9 @@ pub(crate) fn float_side(css: Option<&Resolved>) -> Result<Option<&'static str>,
 
 /// `_img_float(img, parent, size, style_resolver)`, given the picture's resolved style: (its
 /// float side, its size hint). Its own float wins; alone in a floated `parent`, it floats with
-/// it, at the parent's width when its own size is none or `w=100%`.
+/// it, and when it is not, with the floated element further up that holds it and nothing else
+/// a reader sees ([`float_wrapper`], kfxgen 840c590). Either way it takes that element's width
+/// when its own size is none or `w=100%`.
 pub(crate) fn img_float(
     resolver: &Resolver,
     dom: &Dom,
@@ -288,17 +290,22 @@ pub(crate) fn img_float(
     let Some(parent) = parent.filter(|_| side.is_none()) else {
         return Ok((side, size));
     };
-    let pcss = resolver.resolve(parent)?;
-    let side = float_side(pcss.as_ref())?;
+    let mut pcss = resolver.resolve(parent)?;
+    let mut side = float_side(pcss.as_ref())?;
     // lxml's `len(parent)` and `parent[0]` count comments too.
     let only_image = dom.children(parent) == [img];
-    if side.is_none() || !only_image {
-        return Ok((None, size));
+    let mut alone = side.is_some() && only_image;
+    if alone {
+        let shown = dom.itertext(parent);
+        resolver.charge(shown.len())?;
+        alone = py::strip(&shown).is_empty();
     }
-    let shown = dom.itertext(parent);
-    resolver.charge(shown.len())?;
-    if !py::strip(&shown).is_empty() {
-        return Ok((None, size));
+    if !alone {
+        let Some(wrapper) = float_wrapper(resolver, dom, img, parent)? else {
+            return Ok((None, size));
+        };
+        pcss = resolver.resolve(wrapper)?;
+        side = float_side(pcss.as_ref())?;
     }
     let value = text_of(get(pcss.as_ref(), "width")?);
     let width = py::strip(&value);
@@ -310,6 +317,92 @@ pub(crate) fn img_float(
         size = Some(format!("w={width}"));
     }
     Ok((side, size))
+}
+
+/// `_DRAWN_TAGS`: what else a floated wrapper may hold for [`float_wrapper`] to float its
+/// picture: nothing else that draws.
+const DRAWN_TAGS: [&str; 8] = [
+    "img", "svg", "video", "object", "embed", "table", "hr", "math",
+];
+
+/// Whether `n` or an element under it other than `img` is one of [`DRAWN_TAGS`]: Python's
+/// `any(... for d in n.iter())`, which stops at the first. The walk is lazy, a slice of
+/// children for each level, so it does the work of the elements it reaches and no more; each
+/// is charged two units, for this look and for the read of the words that follows it.
+fn draws_besides(
+    resolver: &Resolver,
+    dom: &Dom,
+    n: NodeId,
+    img: NodeId,
+) -> Result<bool, ItemError> {
+    let draws = |d: NodeId| d != img && !dom.is_comment(d) && DRAWN_TAGS.contains(&dom.tag(d));
+    resolver.charge(TEXT_UNIT.saturating_mul(2))?;
+    if draws(n) {
+        return Ok(true);
+    }
+    let mut levels = vec![dom.children(n).iter()];
+    while let Some(level) = levels.last_mut() {
+        let Some(&d) = level.next() else {
+            levels.pop();
+            continue;
+        };
+        resolver.charge(TEXT_UNIT.saturating_mul(2))?;
+        if draws(d) {
+            return Ok(true);
+        }
+        levels.push(dom.children(d).iter());
+    }
+    Ok(false)
+}
+
+/// `_float_wrapper(img, parent, style_resolver)`: the floated element at or above `parent`
+/// that holds `img` and nothing else a reader sees, or None. None when `img` is in a `td`,
+/// `th`, `li` or `<a href>` (the generator writes those unfloated, so the wrapper keeps its
+/// box). Going up from `parent`, the walk stops with None at the `body` or `html`, at an
+/// element with words (a lone no-break space is none) and at one holding another [`DRAWN_TAGS`]
+/// element; it returns the first element floated left or right.
+///
+/// Hostile input: the walk is a loop, not a recursion, however deep the tree. Each ancestor
+/// is charged a unit, and each element of an ancestor's subtree two (the look for a drawn
+/// element and the read of its words, which Python also does again for every ancestor, so
+/// nested empty wrappers cost the square of their depth), and the words it copies as
+/// [`img_float`] charges a parent's. The look for a drawn element comes before the read of
+/// the words (both end the walk with None), so a floated paragraph of 50,000 pictures stops
+/// at the second picture each time.
+fn float_wrapper(
+    resolver: &Resolver,
+    dom: &Dom,
+    img: NodeId,
+    parent: NodeId,
+) -> Result<Option<NodeId>, ItemError> {
+    for up in dom.ancestors(img) {
+        resolver.charge(TEXT_UNIT)?;
+        let tag = dom.tag(up);
+        if matches!(tag, "td" | "th" | "li") || (tag == "a" && dom.attr(up, "href").is_some()) {
+            return Ok(None);
+        }
+    }
+    let mut node = Some(parent);
+    while let Some(n) = node.filter(|&n| !dom.is_comment(n)) {
+        if matches!(dom.tag(n), "body" | "html") {
+            return Ok(None);
+        }
+        if draws_besides(resolver, dom, n, img)? {
+            return Ok(None);
+        }
+        // A non-breaking space is no more than the empty paragraph.
+        let shown = dom.itertext(n);
+        resolver.charge(shown.len())?;
+        if !py::strip(&shown).is_empty() {
+            return Ok(None);
+        }
+        let css = resolver.resolve(n)?;
+        if float_side(css.as_ref())?.is_some() {
+            return Ok(Some(n));
+        }
+        node = dom.parent(n);
+    }
+    Ok(None)
 }
 
 /// `_CSS_URL_RE`: `url\(\s*['"]?([^'")]+)`, `\s` being Python's white space.

@@ -96,7 +96,7 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 #[test]
 fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
-    assert_eq!(names.len(), 66, "the source fixtures");
+    assert_eq!(names.len(), 67, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = InlineCounts::default();
     for name in &names {
@@ -123,8 +123,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files, 230);
-    assert_eq!(calls + skipped, 2285);
+    assert_eq!(files, 231);
+    assert_eq!(calls + skipped, 2296);
 }
 
 /// What [`compare_inline`] compared, and the serial counters it moved.
@@ -878,8 +878,9 @@ fn walk_page_readable(body: &str, css: &str) -> Vec<Result<Vec<String>, String>>
 /// `<svg>`'s pictures and text. Expected values from the pinned `_walk_inline`, run under
 /// Python 3.14 with lxml 6.0.2 over these pages, each element given the style the port's
 /// resolver gives it. (In the wrapper with a comment, lxml's `len(parent)` counts the comment,
-/// so the picture is not alone and does not float: checked on lxml separately, as the harness
-/// wrote the page without comments.)
+/// so the picture is not alone in its parent: `_float_wrapper` (kfxgen 840c590) then finds the
+/// parent itself floated and holding nothing else, and floats the picture. Checked on lxml
+/// separately, as the harness wrote the page without comments.)
 #[test]
 fn pictures_in_text_are_kfxgens() {
     let pages: &[(&str, &str, &[&[&str]])] = &[
@@ -906,7 +907,7 @@ fn pictures_in_text_are_kfxgens() {
             ".w{float:right;width:auto} .w2{float:left;width:40%} .w3{float:left;width:12ex}",
             &[
                 &["<IMG^OEBPS/a.png^^^right<|"],
-                &["<IMG^OEBPS/a.png^<|"],
+                &["<IMG^OEBPS/a.png^^^right<|"],
                 &["<IMG^OEBPS/a.png^^^right<|", " |"],
                 &["<IMG^OEBPS/a.png^^w=40%^left<|"],
                 &["<IMG^OEBPS/a.png^^w=10px^left<|"],
@@ -1570,5 +1571,96 @@ fn span_margins_are_left_in_vertical_text() {
     assert_eq!(
         walk("horizontal-tb"),
         ["words|run-margin-left=(2,$308) run-margin-right=(1,$308)"]
+    );
+}
+
+/// kfxgen 840c590's drawn tags beyond what the block walk takes: an `<svg>` or `<math>` beside
+/// the picture in its floated wrapper leaves the picture unfloated, and one outside the wrapper
+/// does not.
+#[test]
+fn a_wrapper_holding_an_svg_or_math_leaves_the_picture_unfloated() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\
+               <rect width=\"10\" height=\"10\"/></svg>";
+    let math = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>";
+    let img = "<img src=\"a.png\"/>";
+    let css = ".fr { float: right }";
+    for drawn in [svg, math] {
+        let body = format!("<div class=\"fr\"><div><p>{img}</p>{drawn}</div></div>");
+        assert_eq!(
+            walk_page_readable(&body, css),
+            [Ok(vec!["<IMG^OEBPS/a.png^<|".to_owned()])],
+            "{drawn}"
+        );
+        let outside = format!("<div class=\"fr\"><div><p>{img}</p></div></div>{drawn}");
+        assert_eq!(
+            walk_page_readable(&outside, css),
+            [Ok(vec!["<IMG^OEBPS/a.png^^^right<|".to_owned()])],
+            "{drawn}"
+        );
+    }
+}
+
+/// A floated `<div>`, `levels` empty `<div>`s in each other under it, and a `<p>` holding a
+/// picture at the bottom.
+fn nested_wrappers(levels: usize) -> (deckle_kfxgen::book::File, NodeId) {
+    let (mut dom, body) = empty_page();
+    let mut n = dom.append_child(body, "div");
+    dom.set_attr(n, "class", Some("fr"));
+    for _ in 0..levels {
+        n = dom.append_child(n, "div");
+    }
+    let p = dom.append_child(n, "p");
+    let img = dom.append_child(p, "img");
+    dom.set_attr(img, "src", Some("a.png"));
+    (file_of(dom, ".fr { float: right }"), p)
+}
+
+/// The units a walk of the `<p>` in `nested_wrappers(levels)` charges and what it gives, within
+/// `COST_LIMIT`; not a time, so the bound does not depend on the machine.
+fn wrapper_walk(levels: usize) -> (Result<Vec<Segment>, ItemError>, usize) {
+    let (file, p) = nested_wrappers(levels);
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials);
+    let start = Instant::now();
+    let got = walk.inline(p);
+    assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
+    (got, budget.charged())
+}
+
+/// The walk up from a picture looks through each ancestor's subtree, as kfxgen does, so empty
+/// wrappers nested `n` deep cost the square of `n`: each ancestor and each element looked at
+/// is charged. A chain of 10,000 stops at the file's budget with the book error (about 0.2 s
+/// in a debug build), never overflowing the stack; a chain of 200 reaches the wrapper.
+#[test]
+fn the_walk_up_from_a_picture_is_charged_for_what_it_looks_through() {
+    let (got, charged) = wrapper_walk(200);
+    let tokens: Vec<_> = got.unwrap().iter().map(|s| s.text.clone()).collect();
+    assert_eq!(tokens, ["\0IMG\u{1}OEBPS/a.png\u{1}\u{1}\u{1}right\0"]);
+    // The charge is in the nesting, not the document: 100 more levels cost a share of the
+    // square more than 200 do.
+    let (_, fewer) = wrapper_walk(100);
+    let (_, more) = wrapper_walk(300);
+    assert!(more - charged > charged - fewer, "{fewer} {charged} {more}");
+    // About the square of the levels: `levels² + 8 × levels + 14` units, so 703 levels pass
+    // the file's 500,000 and 704 do not (DIVERGENCES.md).
+    assert_eq!(charged, 200 * 200 + 8 * 200 + 14);
+    let (got, charged) = wrapper_walk(703);
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(charged, 703 * 703 + 8 * 703 + 14);
+    let (got, _) = wrapper_walk(704);
+    assert!(
+        matches!(got, Err(ItemError::Error(Error::Book(_)))),
+        "{got:?}"
+    );
+    let (got, charged) = wrapper_walk(10_000);
+    assert!(
+        matches!(got, Err(ItemError::Error(Error::Book(_)))),
+        "{got:?}"
+    );
+    assert!(
+        charged <= deckle_limits::MAX_CASCADE_DECLS + 10,
+        "{charged}"
     );
 }

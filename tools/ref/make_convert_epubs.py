@@ -78,6 +78,12 @@ And for kfxgen 987304d:
   which kfxgen splits round them: words on both sides, a raised initial, a drop cap, a
   paragraph opening with the picture, a linked and a floated span left whole, a blockquote.
 
+And for kfxgen 840c590:
+
+- wrapper_floats.epub (840c590): a picture floated with a floated wrapper further up: Euclid's
+  wrapper round an empty paragraph, one round a non-breaking space, one holding words, one
+  holding two pictures, and the first again in a link.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -1244,6 +1250,37 @@ def block_span_pictures(out):
     )
 
 
+def wrapper_floats(out):
+    """A picture that floats with a floated wrapper further up, which kfxgen 840c590 writes
+    (kfxgen #845): Euclid's wrapper holding an empty paragraph and the picture's, one holding
+    only a non-breaking space, one holding words and one a second picture (left unfloated), and
+    the first again in a link (kept as written, the wrapper's box). A list item and a table cell
+    are not here: the generator does not write a picture in either yet."""
+    img = '<img src="a.png" alt="A"/>'
+    wrapped = f'<div class="wr"><div><p></p><p>{img}</p></div></div>'
+    pics = page(
+        "Pictures",
+        "<h1>Wrapper floats</h1>\n"
+        f"{wrapped}\n"
+        f'<div class="wl"><p>&#160;</p><p>{img}</p></div>\n'
+        f'<div class="wl"><p>text</p><p>{img}</p></div>\n'
+        f'<div class="wl"><p>{img}<img src="b.png" alt="B"/></p></div>\n'
+        f'<a href="#x">{wrapped}</a>\n'
+        '<p id="x">The end.</p>',
+    )
+    book(
+        out,
+        "wrapper_floats",
+        "Wrapper Floats",
+        [("pictures", "Pictures", pics)],
+        files=[
+            ("a.png", png(40, 30, rgb=(200, 40, 40))),
+            ("b.png", png(30, 40, rgb=(40, 40, 200))),
+        ],
+        css=CSS + ".wr { float: right; width: 40% }\n.wl { float: left }\n",
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1267,6 +1304,7 @@ def main(out):
         pictures_ex,
         table_spacing,
         block_span_pictures,
+        wrapper_floats,
     ):
         build(out)
 
