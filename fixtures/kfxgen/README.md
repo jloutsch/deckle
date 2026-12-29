@@ -3,9 +3,21 @@
 Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference for the native
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
 kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
-#778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped from `d43b54f` with
-Deckle's own hook (`tools/ref/kfxgen_hook/`); `golden/` is the same at both commits. Nothing in
-the kfxgen repo is changed.
+#778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped, under calibre 9.21.0
+(since 2026-12-29; before that 9.18.0), from `82e5e7c`: `d43b54f` plus `plugin/kfxgen/font_table.py`
+as it is at `182f4df`, with Deckle's own hook (`tools/ref/kfxgen_hook/`). Without that one file
+kfxgen `d43b54f` embeds no fonts under calibre 9.20 or later (kfxgen's own fix for it is
+`182f4df`, the only commit from `d43b54f` to `8402740` that touches the file). `82e5e7c` is a
+commit made in a scratch clone (branch `deckle-base`, tree `e53ae87fcf96`), not one of kfxgen's;
+to dump again, make the same tree (`git checkout -b deckle-base d43b54f`, then take that one file with
+`git checkout 182f4df -- plugin/kfxgen/font_table.py`, and commit) and pass it as `KFXGEN_REF`: its hash will differ, and
+`KFXGEN_COMMIT` in `crates/deckle-kfxgen/src/convert/mod.rs` and the dumps' `KFXGEN_COMMIT` files
+must then name the new one. `golden/` is the same at both commits. Nothing in the kfxgen repo is
+changed.
+
+Calibre 9.21.0 reads a book's CSS with kgcss 1.5.0 (`kgcss.parse_stylesheet`, `kgcss.matching.Select`,
+its rule objects from `kgcss.cssom`); calibre 9.18.0 used css_parser and css_selectors. The port
+follows kgcss, so a fixture dumped under 9.21.0 and the port agree on the CSS of every book here.
 
 ## golden/
 
@@ -35,7 +47,8 @@ script stores gzip-compressed with no name or time in the header) and `expected.
 kfxgen's generator makes from them). `deckle_kfxgen::load` reads either form; corpus models
 stay plain `model.json`. `KFXGEN_COMMIT` names the kfxgen commit they came from, and
 `TOOLS` the Calibre (`ebook-convert --version`) and the kfxgen venv's Python and lxml that made
-them (calibre 9.18.0, Python 3.13.18, lxml 6.0.2). Regenerating expects the same Calibre: its CSS
+them (calibre 9.21.0, Python 3.13.18, lxml 6.2.1; under 9.18.0 it was Python 3.13.18 and lxml
+6.0.2). Regenerating expects the same Calibre: its CSS
 handling shapes a Calibre-path fixture's `model.json`, so another version can change those, and
 possibly their `expected.kfx`. Rebuild all of them with `tools/ref/kfxgen_models.sh`, or one
 committed source with `KFXGEN_ONLY=<name>` (also with `--cascade` and `--convert`: only that
@@ -49,7 +62,7 @@ argument of a book with several pictures, which calibre lists in another order f
 `vertical_pictures_761` on 2026-11-14, and `transparent_pngs` too on 2026-11-18; the committed
 models were kept). The script needs kfxgen `d43b54f` or later (the commit the port follows), and
 stops on a `KFXGEN_REF` that doesn't contain it. It exports commit `KFXGEN_REF` (default
-`d43b54f`) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
+`d43b54f`, which under calibre 9.20 or later embeds no fonts: pass the `82e5e7c` tree above) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
 `git archive`, puts the hook into the export
 (`tools/ref/kfxgen_hook/inject.py` adds a call at the top of `generate_full_book`, and the two
 calls `cascade/` needs, and stops if an anchor line has moved), and builds the Calibre plugin from that export. kfxgen's `convert`
@@ -182,10 +195,12 @@ the macOS app's).
 | `unreadable_values` | synthetic, the same script | one file per value kfxgen `ad38ec8` raised on or read as infinite: `1ın` in a text-indent, margin and width, `width="1.2.3%"` on a table and a cell, 400-digit sizes (a picture's width and height, a float's width, padding, a hidden rule's margin), a 308-digit `rgb()` percentage as text colour, fill, `background` and border colour; and how kfxgen b6d1fa5 reads them where else they reach: a 400-digit and a 1e307-inch `text-indent`, spans' margins (400 digits, `1ın`, 1e307 inches), `rgb()` channels of 50%, `1000` and `0001`, pictures sized 1e9 and more (width, height, a float's width), `<col width="1.2.3%">`, inline `<div>`s with a 400-digit padding, a 308-digit percentage border colour and `padding-left: 1.2.3px` (kfxgen b6d1fa5) |
 | `deep_nesting` | synthetic, the same script | a file of 201 nested `<div>`s (one set centred and italic with an id, one bordered; at 100, beside the chain, wrappers with a margin, a fill, `display: none`, words of their own, and a list) and one of 300, of which calibre keeps 256 levels (kfxgen 3641f3d) |
 
-What calibre 9.18.0 does not hand kfxgen as written, so `unreadable_values` cannot hold it (seen
+What calibre 9.18.0 did not hand kfxgen as written, so `unreadable_values` could not hold it (seen
 in the recordings and ebook-convert runs made for the move to kfxgen 3641f3d, each colour shape
 tried as a text colour, a fill, `background` and a border colour); kfxgen's readers for these
-are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`:
+are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`. Calibre 9.21.0 (kgcss 1.5.0)
+answers differently for most of them, probed on 2026-12-29 with `parse_style` and the Stylizer's
+`flatten_style`; the fixtures were not changed to hold them. Under 9.18.0:
 
 - A colour part of two points or none (`rgba(0,0,200,1.2.3)`, `rgba(0,0,200,.)`,
   `hsl(1.2.3,50%,50%)`): calibre's CSS parser drops the declaration, and the first-pass rules
@@ -198,6 +213,14 @@ are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`:
 - An `hsl()` hue of 400 digits: ebook-convert fails with `OverflowError: int too large to
   convert to float` (css_parser `css/value.py`, line 432).
 - `rgb(0001, 0, 200)` reaches kfxgen as `rgb(1, 0, 200)`, and `1İn` as `1i̇n` (lower-cased).
+
+Under 9.21.0, for `color`, `background-color`, `border-color` and `background`: the two-point
+and no-point colour parts are kept (`rgba(0, 0, 200, 1.2.3)`, `hsl(1.2.3, 50%, 50%)`); an
+`rgb()` percentage or `hsl()` hue of 400 digits is kept; an `rgb()` channel of 4,301 digits is
+kept except by `border`, `border-top` and `border-color`, where
+`normalize_css` raises `ValueError: Exceeds the limit (4300 digits) for integer string
+conversion` and ebook-convert fails; `rgb(0001, 0, 200)` is written `rgb(1, 0, 200)`; `1İn` is
+kept as written by `parse_style` (the lower-casing under 9.18.0 was not looked for again).
 
 The generator refuses three of these models, as it refuses any book needing a feature not ported
 yet (phase 3 plan, Decision 6): `block_edges`, `css_quirks` and `text_edges` (preformatted text).
@@ -257,7 +280,10 @@ byte: `DECKLE_KFXGEN_CORPUS=gutenberg/models cargo test -p deckle-kfxgen --test 
 The same command also runs `corpus_cascade`, which reads each book with `book::read_book` and
 compares it with its `cascade/` dump as `book::read_book_matches_every_dump` compares the
 fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from the corpus
-folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.18.0 in UTC.
+folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
+was made under calibre 9.18.0 and is not made again yet: `corpus_matches_calibre` and
+`corpus_matches_kfxgen` stop at that refusal, and `corpus_is_byte_identical` stops at the
+`KFXGEN_COMMIT` it compares with `models/`'s (`82e5e7c`) if the corpus was dumped from `d43b54f`.
 
 ## cascade/
 
@@ -266,7 +292,7 @@ What Calibre hands kfxgen, dumped inside a real conversion by `tools/ref/kfxgen_
 book's CSS: Calibre flattens it to one class per element first, and kfxgen builds its own
 `Stylizer` on the result. Rebuild with `tools/ref/kfxgen_models.sh --cascade` (under 40 s on an
 M-series Mac); two runs give the same bytes. `KFXGEN_COMMIT` and `TOOLS` are as in `models/`
-(calibre 9.18.0); `TOOLS` also says the dump ran with `TZ=UTC` (Calibre turns a date with no
+(calibre 9.21.0); `TOOLS` also says the dump ran with `TZ=UTC` (Calibre turns a date with no
 time into local midnight) and in which month (a year-only `dc:date` takes day 15 of the month
 of the run, so `package_quirks`'s date changes with it). The test harness refuses a dump whose
 `TOOLS` names another Calibre or no `TZ: UTC` (`tests/it/support.rs` `check_tools`).

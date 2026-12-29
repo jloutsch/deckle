@@ -2,9 +2,10 @@
 //! Selector matching (phase 2 plan Task 7) against Calibre's own engine: the matches recorded
 //! inside a kfxgen run under calibre 9.21 (`cascade/css_quirks`'s `selectors.xhtml`, where
 //! selector n sets `orphans: n`), the specificity calibre 9.21 gave every recorded rule,
-//! `data/css_select_probe.json`, Calibre 9.18's `css_selectors` answers for a page and 266
-//! selectors (some probed again in 9.21), and `data/css_select_kgcss_probe.json`, calibre 9.21's
-//! kgcss answers for attribute flags, `of` and siblings (how each was made is in the file).
+//! `data/css_select_probe.json`, calibre 9.21's kgcss answers for a page and 266 selectors (the
+//! file began as calibre 9.18's `css_selectors` answers; every case is 9.21's now), and
+//! `data/css_select_kgcss_probe.json`, calibre 9.21's kgcss answers for attribute flags, `of`
+//! and siblings (how each was made is in the file).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -237,7 +238,7 @@ fn selector_matches_agree_with_calibre() {
 #[test]
 fn recorded_selectors_have_calibres_specificity() {
     // key = [origin, a, b, c, index]: calibre 9.21's (ids, classes, types), the port's
-    // specificity, is key[1..4]. (Under css_parser, calibre 9.18's key had one more number
+    // specificity, is key[1..4]. (Under calibre 9.18's css_parser the key had one more number
     // before them, for a style attribute, always 0 for a rule.)
     let mut rules: Vec<Value> = read(&fixtures::kfxgen("cascade/ua_rules.json"))["rules"]
         .as_array()

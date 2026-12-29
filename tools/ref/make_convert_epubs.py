@@ -853,10 +853,12 @@ def cell_trailing_id(out):
 
 #: kfxgen b6d1fa5's unreadable values: a number of 400 digits (infinite as a float), and an
 #: rgb() percentage of 308 digits, finite but infinite once kfxgen takes 256 of it. calibre
-#: 9.18.0 lets through neither a colour part of two points or none (its CSS parser drops the
-#: declaration, in a rule, a <font color> or a bgcolor: fixtures/kfxgen/README.md), nor an rgb() channel over 4,300
-#: digits or a percentage of 400 (its parser raises and ebook-convert fails), nor a length in
-#: inches spelled with U+0130 (it is lower-cased to "i" and U+0307 first).
+#: 9.18.0 let through neither a colour part of two points or none (its CSS parser dropped the
+#: declaration, in a rule, a <font color> or a bgcolor), nor an rgb() channel over 4,300
+#: digits or a percentage of 400 (its parser raised and ebook-convert failed), nor a length in
+#: inches spelled with U+0130 (it was lower-cased to "i" and U+0307 first). calibre 9.21.0 keeps
+#: most of the CSS ones as written (probed 2026-12-29, fixtures/kfxgen/README.md); the fixtures
+#: were not made again to hold them.
 def clears(out):
     """CSS `clear` on each kind of block the generator writes it for (kfxgen #381)."""
     words = page(

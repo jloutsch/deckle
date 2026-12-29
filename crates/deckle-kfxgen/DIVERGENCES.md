@@ -244,12 +244,12 @@ them, and the port keeps its own behaviour:
 
 ## The month of a year-only date
 
-The `epub` module reads the book as Calibre 9.18 hands it to kfxgen (`oeb_view`). A `dc:date`
+The `epub` module reads the book as Calibre hands it to kfxgen (`oeb_view`). A `dc:date`
 that gives only a year takes the 15th of the current month in Calibre: `utils/date.py`
 `parse_date` fills what is missing from today's date, with the day set to 15. The port fills
 January 15, so the same book gives the same date whenever it is converted. A year and month
 take the 15th in both. The `cascade/` test compares such a date without its month
-(`package_quirks` was dumped in November 2026).
+(`package_quirks` was dumped in December 2026, under calibre 9.21.0).
 
 ## Dates in other forms
 

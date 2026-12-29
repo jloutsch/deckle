@@ -135,7 +135,7 @@ pub(crate) fn is_stylesheet(href: &str, written: &str) -> bool {
     OEB_STYLES.contains(&media_type(href, written).as_str())
 }
 
-/// `calibre.guess_type` for the extensions a book holds (asked of Calibre 9.18).
+/// `calibre.guess_type` for the extensions a book holds (asked of Calibre 9.21.0, every extension in the table).
 fn guess_type(href: &str) -> Option<&'static str> {
     let ext = splitext(href)
         .1
@@ -1828,7 +1828,7 @@ impl State {
     }
 }
 
-/// Calibre 9.18's book view of the EPUB `pkg` read from `zip`, as kfxgen's output plugin
+/// Calibre's book view of the EPUB `pkg` read from `zip`, as kfxgen's output plugin
 /// receives it.
 pub fn oeb_view(pkg: &Package, zip: &mut EpubReader) -> Result<Oeb, Error> {
     let opf = &pkg.opf;

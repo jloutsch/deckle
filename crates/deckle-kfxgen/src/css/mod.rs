@@ -13,7 +13,8 @@
 //! `ebooks/oeb/normalize_css.py`; the CSS parser's own behaviour, which is not in Calibre's
 //! source (kgcss's declarations, values, media queries, shorthands and value grammar), was read
 //! from calibre 9.21 and is described where it is ported. [`parse_selector`] and [`select`]
-//! match a rule's selector as Calibre's own engine, `css_selectors`, does (Task 7).
+//! match a rule's selector as calibre 9.21's own engine, kgcss's `Select`, does (Task 7; calibre
+//! 9.18 ran `css_selectors`, which this module began as a port of).
 //! [`cascade`] applies a file's rules and `style` attributes to its elements as the first-pass
 //! `Stylizer` does (Task 8).
 //! [`flatten`] turns each element's styles into a class as Calibre's `CSSFlattener` does and
@@ -95,7 +96,7 @@ pub enum Origin {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub origin: Origin,
-    /// The selector as css_parser writes it (`h3 + p`, `:is(p, li)`).
+    /// The selector as kgcss writes it (`h3 + p`, `:is(p, li)`).
     pub selector: String,
     /// The declarations of its CSS rule, shared by the selectors of one list (Calibre's
     /// `flatten_style` runs once per CSS rule).
@@ -109,7 +110,7 @@ pub struct Rule {
 /// A stylesheet with its imports inlined.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sheet {
-    /// Style rules, imported ones first (`css_parser.resolveImports`), `@media` rules that
+    /// Style rules, imported ones first (kgcss's `resolve_imports`), `@media` rules that
     /// apply flattened into them.
     pub rules: Vec<Rule>,
     /// `@font-face` rules of more than one property (`StylizerRules.flatten_rule`).

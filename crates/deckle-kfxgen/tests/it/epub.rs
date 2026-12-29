@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The package as Calibre presents it to kfxgen (phase 2 plan Task 3): the book view against the
-//! `cascade/<book>/oeb.json` dumps, Calibre 9.18's own view recorded inside a kfxgen run
+//! `cascade/<book>/oeb.json` dumps, Calibre 9.21's own view recorded inside a kfxgen run
 //! ([`check_oeb`], run on `read_book` by `book.rs` and `corpus_cascade.rs`), and `oeb_view` on
 //! hand-made packages.
 

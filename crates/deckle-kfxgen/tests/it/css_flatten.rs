@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The flattener (phase 2 plan Task 9): each spine file's first-pass styles turned into classes
-//! as Calibre 9.18's `CSSFlattener` turns them, `RemoveFakeMargins` over the book, and the
+//! as Calibre's `CSSFlattener` turns them, `RemoveFakeMargins` over the book, and the
 //! styles kfxgen's own `Stylizer` then reads, against the dumps under
 //! `fixtures/kfxgen/cascade/` (`styles/NNN.json` for the styles, `dom/NNN.xhtml` for the
 //! classes; [`check_specified`], run on `read_book` by `book.rs` and `corpus_cascade.rs`).
@@ -208,7 +208,7 @@ fn value<'a>(flat: &'a Flat, n: NodeId, name: &str) -> Option<&'a str> {
 
 #[test]
 fn invalid_values_are_kept() {
-    // Review Focus 5: css_parser keeps what it can read whatever the property, and so does
+    // Review Focus 5: kgcss keeps what it can read whatever the property (probed in calibre 9.21), and so does
     // the class it goes to.
     let (dom, flat) = flat_page(
         "",
@@ -312,7 +312,7 @@ fn font_tag_size_plus_one_is_13_5pt() {
         sizes,
         [
             ("span", Some("13.5pt")),
-            // Written `22.0pt`, read back by css_parser as `22pt`.
+            // Written `22.0pt`, read back by kgcss as `22pt`.
             ("span", Some("22pt")),
             // Not a size Calibre has: size 3's.
             ("span", Some("12pt")),
@@ -572,8 +572,8 @@ fn fake_margins_keep_every_class_of_the_same_name() {
 
 #[test]
 fn important_in_an_attribute_value_is_read_as_important() {
-    // Calibre writes `text-align: center !important` into stylesheet.css, and css_parser reads
-    // it back as an important `center`.
+    // Calibre writes `text-align: center !important` into stylesheet.css, and kgcss reads
+    // it back as an important `center` (probed in calibre 9.21).
     let (dom, flat) = flat_page(
         "",
         "<p align=\"center !important\">a</p><p><font face=\"A !important\">b</font></p>",

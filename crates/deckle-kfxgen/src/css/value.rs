@@ -694,7 +694,7 @@ pub(crate) fn abshref(sheet_href: &str, url: &str) -> String {
 }
 
 /// `href`, written relative to the sheet at `base`, made relative to the sheet `base` is
-/// relative to: how css_parser's `resolveImports` rewrites an imported sheet's addresses and
+/// relative to: how kgcss's `resolve_imports` rewrites an imported sheet's addresses and
 /// nested imports (`urljoin` with the import's address).
 pub(crate) fn rel_join(base: &str, href: &str) -> String {
     if has_scheme(href) || href.starts_with('/') || href.starts_with('#') {
@@ -708,8 +708,8 @@ pub(crate) fn rel_join(base: &str, href: &str) -> String {
 }
 
 /// An `@import`'s address relative to the top sheet, written one way: `./p.css`, `a/../p.css`
-/// and `p.css` are the same sheet (css_parser resolves each against the importing sheet's
-/// URL). An address with a scheme is kept as written.
+/// and `p.css` are the same sheet (kgcss resolves each against the importing sheet's
+/// address to `p.css`, probed in calibre 9.21). An address with a scheme is kept as written.
 pub(crate) fn import_key(href: &str) -> String {
     if has_scheme(href) {
         href.to_owned()

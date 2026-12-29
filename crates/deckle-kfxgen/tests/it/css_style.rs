@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Style values (phase 2 plan Task 10): what Calibre 9.18's `Style[prop]` gives kfxgen for each
+//! Style values (phase 2 plan Task 10): what Calibre's `Style[prop]` gives kfxgen for each
 //! element of the flattened files, against `computed` in the dumps under
 //! `fixtures/kfxgen/cascade/` (`styles/NNN.json`; [`check_computed`], run on `read_book` by
 //! `book.rs` and `corpus_cascade.rs`), and the cost of asking for them all on large pages.
@@ -344,7 +344,7 @@ fn colours_and_backgrounds() {
         styles.computed(a, "color").unwrap(),
         Value::Text("black".to_owned())
     );
-    // As css_parser writes it.
+    // As kgcss writes it (probed in calibre 9.21: `rgb(1,2,3)` is `rgb(1, 2, 3)`).
     assert_eq!(
         styles.computed(b, "color").unwrap(),
         Value::Text("rgb(1, 2, 3)".to_owned())

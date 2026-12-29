@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Style values: what Calibre 9.18's `Style` gives kfxgen for each element of a flattened file
+//! Style values: what Calibre's `Style` gives kfxgen for each element of a flattened file
 //! (phase 2 plan, Task 10). Ported from `ebooks/oeb/stylizer.py` (`Style`, lines 518-944) and
 //! `ebooks/__init__.py` (`unit_convert`); GPL v3, `NOTICE`.
 //!
@@ -659,7 +659,8 @@ mod tests {
     #[test]
     fn colours_are_read_as_calibres_validate_color_reads_them() {
         // Each answer read from Calibre 9.21's `validate_color` (`b1/pv.py`). Those marked
-        // `css_parser` are where Calibre 9.18 answered the other way.
+        // `was false` are where this test held `false`, calibre 9.18's answer (css_parser), until
+        // the move to 9.21.
         let nines = "9".repeat(400);
         let long = [
             format!("rgb({nines}%, 0, 0)"),
@@ -673,10 +674,10 @@ mod tests {
         let cases = [
             ("red", true),
             ("RED", true),
-            (" red", true), // css_parser
-            ("red ", true), // css_parser
+            (" red", true), // was false
+            ("red ", true), // was false
             ("#FFF", true),
-            ("#ffff", true), // css_parser
+            ("#ffff", true), // was false
             ("#ff00ff00", true),
             ("inherit", true),
             ("INHERIT", true),

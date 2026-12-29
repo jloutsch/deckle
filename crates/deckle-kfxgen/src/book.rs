@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! An EPUB as Calibre 9.18 hands it to kfxgen, from the file alone (phase 2 plan, Task 11).
+//! An EPUB as Calibre hands it to kfxgen, from the file alone (phase 2 plan, Task 11).
 //!
 //! [`read_book`] runs phase 2's steps in Calibre's order: the package and Calibre's view of it
 //! ([`crate::epub`]); each spine file parsed and its chapters marked
@@ -179,7 +179,7 @@ fn flatten_error(href: &str, e: css::Error) -> Error {
     }
 }
 
-/// The book at `path` as kfxgen receives it from Calibre 9.18.
+/// The book at `path` as kfxgen receives it from Calibre.
 pub fn read_book(path: &Path) -> Result<Book, Error> {
     let mut zip = EpubReader::open(path)?;
     let package = read_package(&mut zip).map_err(|e| match e {

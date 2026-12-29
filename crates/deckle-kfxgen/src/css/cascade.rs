@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The first cascade: a book file's rules applied to its elements as Calibre 9.18's first-pass
+//! The first cascade: a book file's rules applied to its elements as Calibre's first-pass
 //! `Stylizer` applies them, before its CSS flattener runs (phase 2 plan, Task 8). Ported from
 //! `ebooks/oeb/stylizer.py` (`Stylizer.__init__`, `StylizerRules.__init__`, `Style._update_style`,
 //! `Style._update_pseudo_class`, `Style._apply_style_attr`; GPL v3, `NOTICE`).
@@ -367,7 +367,7 @@ pub(crate) fn run(
 /// A rule with what applying it needs.
 struct Applied {
     rule: Rule,
-    /// css_parser's specificity of the selector, by which Calibre sorts.
+    /// kgcss's specificity of the selector, by which Calibre sorts.
     specificity: (u32, u32, u32),
     /// The selector and the pseudo-class it is stored under; None when Calibre's `Select`
     /// refuses it.
@@ -384,7 +384,7 @@ impl Applied {
                 pseudo,
                 specificity,
             } => (specificity, Some((selector, pseudo))),
-            // css_parser sorts it all the same.
+            // kgcss sorts it all the same.
             Parsed::Dropped => (
                 dropped_specificity(&rule.selector).unwrap_or((0, 0, 0)),
                 None,

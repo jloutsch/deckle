@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The flattener: each element's first-pass styles become one class, as Calibre 9.18's
+//! The flattener: each element's first-pass styles become one class, as Calibre's
 //! `CSSFlattener` makes them for kfxgen's conversion, and the styles kfxgen's own `Stylizer` then
 //! reads from those classes (phase 2 plan, Task 9). Ported from `ebooks/oeb/transforms/flatcss.py`
 //! (`CSSFlattener.stylize_spine`, `flatten_node`, `flatten_spine`, `flatten_head`; GPL v3,

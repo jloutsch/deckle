@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Stylesheets to rules (phase 2 plan Task 5): each spine file's stylesheets parsed as Calibre
-//! 9.18's first-pass Stylizer holds them, against `cascade/<book>/rules/NNN.json` and
-//! `cascade/ua_rules.json`, recorded inside a kfxgen run.
+//! Stylesheets to rules (phase 2 plan Task 5): each spine file's stylesheets parsed as Calibre's
+//! first-pass Stylizer holds them, against `cascade/<book>/rules/NNN.json` and
+//! `cascade/ua_rules.json`, recorded inside a kfxgen run under calibre 9.21.0.
 //!
-//! Expected strings not read from a dump were read from css_parser 1.1.1 inside calibre 9.18
-//! (`calibre-debug`), the parser Calibre runs.
+//! Expected strings not read from a dump were read from kgcss 1.5.0 inside calibre 9.21.0
+//! (`calibre-debug`), the parser Calibre runs. The 108 cases of `serialize_value_cases` were
+//! run through calibre 9.21.0's `parse_style` on 2026-12-29: all give the answer they hold.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -440,7 +441,7 @@ fn book_rules_match_calibre_in_text_and_order() {
 
 /// `rules/001.json` of `css_quirks` (`sheet.xhtml`) without the shorthands Task 6 expands:
 /// imports first, `@media` flattened, `mso-` dropped and `panose-1` kept, the values as
-/// css_parser writes them, the selector list split, one `@font-face` of two.
+/// kgcss writes them, the selector list split, one `@font-face` of two.
 #[test]
 fn sheet_quirks_match_calibre() {
     let path = fixtures::kfxgen("sources/css_quirks.epub");
@@ -632,7 +633,7 @@ fn serialize_value_cases() {
         ("\"a\\\\\\\nb\"", "\"a\\\\b\""),
         ("\"\\\\a\"", "\"\\\\a\""),
         ("\"\\\n31\"", "\"31\""),
-        // `url(` and more than one item: a function css_parser writes as it is.
+        // `url(` and more than one item: a function kgcss writes as it is.
         ("url('a''b')", "url(\"a\"\"b\")"),
         ("URL('a' b)", "url(\"a\" b)"),
         ("url('a', 'b')", "url(\"a\", \"b\")"),
@@ -643,7 +644,7 @@ fn serialize_value_cases() {
         ("U+0025-00FF", "U+0025-00FF"),
         ("10 px", "10 px"),
         ("foo", "foo"),
-        // Dropped: empty, or not a value css_parser reads.
+        // Dropped: empty. The rest kgcss writes back as it reads them.
         ("", ""),
         ("   ", ""),
         ("50.%", "50.%"),

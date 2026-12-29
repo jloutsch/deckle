@@ -34,7 +34,8 @@ Writes, into OUT_DIR (fixtures/kfxgen/sources):
   between the head's children (its whitespace reset), a rule inside a comment in a <style>
   (the Stylizer reads a child's text), a left-floated drop cap holding a comment beside one
   without (flatcss is_drop_cap counts children), and a comment before the first child of a
-  <div> whose children :first-child and :nth-child(2) pick (css_selectors counts it), and the
+  <div> whose children :first-child and :nth-child(2) pick (calibre 9.18's css_selectors counted it;
+  9.21's kgcss does not), and the
   same before an only element child (:only-child) and before a :first-of-type; and comments
   whose tails hold text, before and after an element.
 - refused_selector.epub: two vertical-rl files with the same margin, padding and a:link rules,

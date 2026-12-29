@@ -26,7 +26,9 @@
 #
 # Needs a kfxgen repo (KFXGEN, default ../kfxgen-public; only read) with its .venv, and calibre.
 # KFXGEN_REF is the kfxgen commit to take (default d43b54f, the one the port follows); it must
-# be d43b54f or later, since the port follows that commit. It is exported with git
+# be d43b54f or later, since the port follows that commit. Under calibre 9.20 or later
+# d43b54f embeds no fonts: the committed fixtures came from d43b54f plus 182f4df's font_table.py
+# (fixtures/kfxgen/README.md). It is exported with git
 # archive, and the dump hook (tools/ref/kfxgen_hook) is put into the export.
 # Nothing is written in the kfxgen repo. Calibre runs with its own config folder holding only
 # that export, so your installed plugins (and the Previewer-based "KFX Output") are neither

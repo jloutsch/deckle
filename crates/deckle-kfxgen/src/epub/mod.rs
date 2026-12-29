@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The EPUB as Calibre 9.18 hands it to kfxgen's output plugin (phase 2 plan, Task 3).
+//! The EPUB as Calibre hands it to kfxgen's output plugin (phase 2 plan, Task 3).
 //!
 //! [`read_package`] reads the package files as written: the OPF, the EPUB 3 nav and the NCX.
 //! [`oeb_view`] turns that into Calibre's book view after its conversion pipeline has run, as

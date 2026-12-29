@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Calibre's `DetectStructure` with the options an EPUB conversion runs it with (phase 2 plan,
 //! Task 8): the `<div>` before each chapter heading, and the contents Calibre makes for a book
-//! that has none. Ported from `ebooks/oeb/transforms/structure.py` (Calibre 9.18, GPL v3,
+//! that has none. Ported from `ebooks/oeb/transforms/structure.py` (Calibre, GPL v3,
 //! `NOTICE`), with `reader.py` `OEBReader._toc_from_spine` and `base.py`'s `TOC`; each rule
 //! names its function. The options are the defaults of `conversion/plumber.py`: `chapter` (its
 //! XPath, ported for its meaning only), `chapter_mark = 'pagebreak'`, no `level1_toc`,
@@ -544,7 +544,8 @@ fn fold_prefix(text: &str, word: &str) -> Option<usize> {
 }
 
 /// The parts of `urllib.parse.urlparse(href)` `create_toc_from_links` reads; `None` where it
-/// raises ValueError (calibre 9.18's Python 3.14, probed).
+/// raises ValueError (calibre 9.21.0's Python 3.14.10, probed; the kfxgen venv's Python 3.13.18 gives the same
+/// answers on the same 22 hrefs, but kfxgen runs under calibre's Python).
 struct UrlParts {
     scheme: String,
     path: String,

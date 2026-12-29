@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A book's XHTML file as an owned, mutable element tree, parsed and cleaned the way Calibre
-//! 9.18 parses it for its conversion pipeline (`ebooks/oeb/parse_utils.py` `parse_html`, phase 2
+//! parses it for its conversion pipeline (`ebooks/oeb/parse_utils.py` `parse_html`, phase 2
 //! plan Task 4).
 //!
 //! [`parse`] decodes the bytes ([`Error`] when it cannot), reads them as XML and, when they are
@@ -415,8 +415,9 @@ impl Dom {
         })
     }
 
-    /// `css_selectors` `is_empty`: no child element, no text, and no child (a comment) with a
-    /// tail.
+    /// `:empty` as kgcss matches it: no child element, no text, and no child (a comment) with a
+    /// tail (probed in calibre 9.21: `<!--c-->` alone is empty,
+    /// `<!--c-->t` and `<!--c--> ` are not).
     pub(crate) fn is_empty(&self, n: NodeId) -> bool {
         let e = self.el(n);
         e.text.is_empty()

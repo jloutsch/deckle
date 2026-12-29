@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A stylesheet's text to the rules Calibre's Stylizer holds (`stylizer.py`
 //! `StylizerRules.__init__` and `flatten_rule`), with its imports inlined as Calibre reads a
-//! book's sheets (`base.py` `_parse_css`, css_parser's `resolveImports`).
+//! book's sheets (`base.py` `_parse_css`, kgcss's `resolve_imports`).
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -137,7 +137,7 @@ pub(crate) fn parse_sheet_in(
 
 /// How a sheet's `url()`s are written: as they are ([`super::HTML_CSS`]), or book-absolute
 /// from the top sheet's `href`, an imported sheet's first made relative to the top sheet
-/// from its address `base` (css_parser's `resolveImports`).
+/// from its address `base` (kgcss's `resolve_imports`).
 #[derive(Clone, Copy)]
 enum Urls<'a> {
     Keep,
@@ -172,7 +172,7 @@ struct Parsed {
 
 #[derive(Clone)]
 enum Item {
-    /// A style rule: its selectors, as css_parser writes them, and the declarations they
+    /// A style rule: its selectors, as kgcss writes them, and the declarations they
     /// share.
     Style(Vec<String>, Arc<Decls>),
     FontFace(Decls),
@@ -341,7 +341,7 @@ fn parse_text(text: &str, urls: Urls<'_>, budget: &Budget) -> Parsed {
     top.parsed
 }
 
-/// Where in a sheet the parser is: css_parser reads `@import` only before any other rule but
+/// Where in a sheet the parser is: kgcss reads `@import` only before any other rule but
 /// `@charset`, and `@namespace` only before style rules.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {

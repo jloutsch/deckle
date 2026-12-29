@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The first cascade (phase 2 plan Task 8): each spine file's rules sorted and applied as
-//! Calibre 9.18's first-pass `Stylizer` applies them, the chapter marks `DetectStructure` puts
+//! Calibre's first-pass `Stylizer` applies them, the chapter marks `DetectStructure` puts
 //! in, and the contents it makes for a book with none, against the dumps under
 //! `fixtures/kfxgen/cascade/` ([`check_tree_and_rules`], run on `read_book` by `book.rs` and
 //! `corpus_cascade.rs`) and against `data/css_cascade_probe.json`, read from Calibre with

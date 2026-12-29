@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The OPF as written, read the way Calibre 9.18 reads it: its manifest, spine and guide
+//! The OPF as written, read the way Calibre reads it: its manifest, spine and guide
 //! (`ebooks/oeb/reader.py`), its metadata (`ebooks/metadata/opf2.py` for an EPUB 2 package,
 //! `ebooks/metadata/opf3.py` for EPUB 3), dates (`utils/date.py`), languages
 //! (`utils/localization.py`) and hrefs (`ebooks/oeb/base.py`).
@@ -911,7 +911,7 @@ pub(crate) fn parse_date(raw: &str, only_date_fix: bool) -> Option<Date> {
 // Languages
 // ---------------------------------------------------------------------------------------
 
-/// ISO 639-1 to ISO 639-3, Calibre 9.18's `iso639['2to3']` (from
+/// ISO 639-1 to ISO 639-3, Calibre's `iso639['2to3']` (the same 184 pairs in 9.21.0, probed; from
 /// `resources/localization/iso639.calibre_msgpack`, built from the iso-codes package): all
 /// 184 two-letter codes. Sorted for binary search.
 #[rustfmt::skip]
