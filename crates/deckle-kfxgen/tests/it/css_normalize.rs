@@ -1373,7 +1373,19 @@ fn a_4301_digit_channel_in_a_border_shorthand_is_kept_not_refused() {
         );
     }
     // Calibre keeps these without error, and so does the port.
-    for name in ["color", "background-color", "outline", "border-top-color"] {
+    for name in [
+        "color",
+        "background-color",
+        "background",
+        "outline",
+        "outline-color",
+        "column-rule",
+        "text-decoration-color",
+        "border-top-color",
+        "border-right-color",
+        "border-bottom-color",
+        "border-left-color",
+    ] {
         assert_eq!(
             norm(&format!("{name}: {colour}")),
             want(&[(name, &colour)]),

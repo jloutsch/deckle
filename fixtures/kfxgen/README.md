@@ -62,7 +62,8 @@ argument of a book with several pictures, which calibre lists in another order f
 `vertical_pictures_761` on 2026-11-14, and `transparent_pngs` too on 2026-11-18; the committed
 models were kept). The script needs kfxgen `d43b54f` or later (the commit the port follows), and
 stops on a `KFXGEN_REF` that doesn't contain it. It exports commit `KFXGEN_REF` (default
-`d43b54f`, which under calibre 9.20 or later embeds no fonts: pass the `82e5e7c` tree above) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
+`d43b54f`, which under calibre 9.20 or later embeds no fonts: pass the `82e5e7c` tree above) of
+the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
 `git archive`, puts the hook into the export
 (`tools/ref/kfxgen_hook/inject.py` adds a call at the top of `generate_full_book`, and the two
 calls `cascade/` needs, and stops if an anchor line has moved), and builds the Calibre plugin from that export. kfxgen's `convert`
@@ -216,11 +217,11 @@ answers differently for most of them, probed on 2026-12-29 with `parse_style` an
 
 Under 9.21.0, for `color`, `background-color`, `border-color` and `background`: the two-point
 and no-point colour parts are kept (`rgba(0, 0, 200, 1.2.3)`, `hsl(1.2.3, 50%, 50%)`); an
-`rgb()` percentage or `hsl()` hue of 400 digits is kept; an `rgb()` channel of 4,301 digits is
-kept except by `border`, `border-top` and `border-color`, where
-`normalize_css` raises `ValueError: Exceeds the limit (4300 digits) for integer string
-conversion` and ebook-convert fails; `rgb(0001, 0, 200)` is written `rgb(1, 0, 200)`; `1İn` is
-kept as written by `parse_style` (the lower-casing under 9.18.0 was not looked for again).
+`rgb()` percentage or `hsl()` hue of 400 digits is kept; an `rgb()` channel of 4,301 digits stops
+ebook-convert in some border shorthands and is kept elsewhere (the names are in
+`crates/deckle-kfxgen/DIVERGENCES.md`, "An rgb() channel over 4,300 digits in a border
+shorthand"); `rgb(0001, 0, 200)` is written `rgb(1, 0, 200)`; `1İn` is kept as written by
+`parse_style` (the lower-casing under 9.18.0 was not looked for again).
 
 The generator refuses three of these models, as it refuses any book needing a feature not ported
 yet (phase 3 plan, Decision 6): `block_edges`, `css_quirks` and `text_edges` (preformatted text).
