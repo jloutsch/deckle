@@ -323,3 +323,69 @@ fn a_long_book_in_cyrillic_without_page_breaks_is_split_whole() {
     assert_eq!(parts.matches('Ж').count(), 150_000);
     assert_eq!(parts.matches(&para).count(), 150);
 }
+
+/// U+E000 and U+E001 mark links inside the importer. A book whose own text held them panicked
+/// the link pass; they are now kept as characters, and links still resolve.
+#[test]
+fn private_use_characters_in_the_text_are_kept_and_links_still_resolve() {
+    let html = "<html><body><p>Open \u{E000} alone, and a pair \u{E000}x\u{E001}.</p>\
+        <p><a href=\"#end\u{E001}\">to the end</a></p><mbp:pagebreak/>\
+        <p id=\"end\">The end.</p></body></html>";
+    let bytes = build_mobi6(&Mobi6 {
+        title: "Private use",
+        html,
+        ..Default::default()
+    });
+    let (files, _) = import(&bytes);
+    let parts: String = files
+        .iter()
+        .filter(|(k, _)| k.contains("Text/"))
+        .map(|(_, v)| String::from_utf8(v.clone()).unwrap())
+        .collect();
+    assert_eq!(parts.matches("&#xE000;").count(), 2, "{parts}");
+    assert_eq!(parts.matches("&#xE001;").count(), 1, "{parts}");
+    assert!(
+        !parts.contains('\u{E000}') && !parts.contains('\u{E001}'),
+        "{parts}"
+    );
+    assert!(parts.contains("#end\""), "{parts}");
+}
+
+/// A lone U+E000 with no U+E001 after it: the book that panicked the importer.
+#[test]
+fn a_lone_private_use_character_does_not_stop_the_import() {
+    let bytes = build_mobi6(&Mobi6 {
+        title: "Lone",
+        html: "<html><body><p>Only \u{E000} here.</p></body></html>",
+        ..Default::default()
+    });
+    let (files, _) = import(&bytes);
+    assert!(
+        files.iter().any(|(k, v)| k.contains("Text/")
+            && String::from_utf8_lossy(v).contains("Only &#xE000; here."))
+    );
+}
+
+/// Repeated ids get numbered suffixes in order, skipping one the book already uses, and many
+/// repeats no longer take time that grows with their square.
+#[test]
+fn repeated_ids_are_numbered_in_order() {
+    let html = "<html><body><p id=x>a</p><p id=x-3>b</p><p id=x>c</p><p id=x>d</p></body></html>";
+    let bytes = build_mobi6(&Mobi6 {
+        title: "Ids",
+        html,
+        ..Default::default()
+    });
+    let (files, _) = import(&bytes);
+    let part = files
+        .iter()
+        .find(|(k, _)| k.contains("Text/"))
+        .map(|(_, v)| String::from_utf8(v.clone()).unwrap())
+        .unwrap();
+    let ids: Vec<&str> = part
+        .split(" id=\"")
+        .skip(1)
+        .map(|s| &s[..s.find('"').unwrap()])
+        .collect();
+    assert_eq!(ids, ["x", "x-3", "x-2", "x-4"], "{part}");
+}

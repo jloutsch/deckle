@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useCapabilities } from "./capabilities";
+import Icon from "./Icon";
 import { NO_DEVICE_REASON } from "./web/gates";
 import { useEffect, useState } from "react";
 import { api } from "./api";
@@ -46,6 +47,7 @@ export default function Unplugged() {
     return (
       <main className="kindle-main unplugged-empty">
         <div className="unplugged-welcome">
+          <Icon name="kindle" size={58}/>
           <h1>No Kindle plugged in</h1>
           <p>Plug one in to see every book on it, how far into each you are, its highlights and looked-up words, how much room is left, and which books Deckle can make better.</p>
           <p className="muted small">{connect}</p>

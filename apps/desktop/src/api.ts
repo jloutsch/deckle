@@ -23,6 +23,11 @@ export function coverRequest(c: CoverChoice | null): CoverRequest {
 }
 
 export const api = {
+  workshopPreview: (design: import("./Workshop").Design, paths: string[]) =>
+    invoke<import("./Workshop").Proof>("workshop_preview", { design, paths }),
+  workshopSave: (id: string, to: string) => invoke<void>("workshop_save", { id, to }),
+  directorsCut: (path: string, design: import("./cutDesign").Design, to: string | null = null, fingerprint: string | null = null) =>
+    invoke<import("./cutDesign").Proof>("directors_cut", { path, design, to, fingerprint }),
   appVersion: () => invoke<string>("app_version"),
   capabilities: () => invoke<Capabilities>("capabilities"),
   takePreloadedBooks: () => invoke<string[]>("take_preloaded_books"),
@@ -173,6 +178,16 @@ export const api = {
     listen<RunResult>("daily-finished", cb),
   scheduleGet: () => invoke<ScheduleStatus>("schedule_get"),
   scheduleSet: (at: string | null, paper: string | null = null) => invoke<ScheduleStatus>("schedule_set", { at, paper }),
+  serialEvidence: (paper: string | null, revision: number, through: string, action: import("./evidence").Action) =>
+    invoke<import("./evidence").Board>("serial_evidence", { paper, revision, through, action }),
+  serialAtlas: (paper: string | null, revision: number, through: string) =>
+    invoke<import("./serialMap").Event[]>("serial_atlas", { paper, revision, through }),
+  serialProfiles: (paper: string | null, revision: number, through: string) =>
+    invoke<import("./SerialProfiles").Profile[]>("serial_profiles", { paper, revision, through }),
+  serialCollect: (paper: string | null, revision: number, to: string, range?: import("./serialPlan").CatchRange) =>
+    invoke<void>("serial_collect", { paper, revision, to, range: range ?? null }),
+  dailySerial: (paper: string | null, change: import("./serialPlan").SerialAction) =>
+    invoke<import("./serialPlan").Run>("daily_serial", { paper, change }),
   dailyMagazine: (paper: string | null, change: MagazineAction & { revision: number; date: string }) =>
     invoke<PenBook>("daily_magazine", { paper, change }),
   dailyPen: (paper: string | null, change: PenChange | null = null) => invoke<PenBook>("daily_pen", { paper, change }),
@@ -184,6 +199,9 @@ export const api = {
   dailyProof: (paper: string | null, date: string, snapshot: number | null, section: string | null, studio: PaperDesign | null = null, desk: Desk | null = null) =>
     invoke<NewspaperProof | null>("daily_proof", { paper, date, snapshot, section, studio, desk }),
   dailyEdit: (paper: string | null, date: string, change: EditionChange) => invoke<NextPaper>("daily_edit", { paper, date, change }),
+  archivePage: (paper: string, date: string, page: number) =>
+    invoke<import("./archivePage").ArchivePage>("time_machine", { paper, date, page }),
+  archiveExport: (ids: string[], to: string) => invoke<void>("time_machine_export", { ids, to }),
   dailyNext: (paper: string | null = null) => invoke<NextPaper>("daily_next", { paper }),
   dailyNextRefresh: (paper: string | null = null) => invoke<NextPaper>("daily_next_refresh", { paper }),
   pressStop: (on: boolean, paper: string | null = null) => invoke<NextPaper>("press_stop", { on, paper }),

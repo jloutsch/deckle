@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.relations-range { flex:1; min-width:72px; accent-color:var(--accent) }
+.relations-bar { display:flex; flex-wrap:wrap; gap:14px; align-items:center; border-top:3px double; padding:14px 0 }
+.relations-bar select { max-width:100%; font-weight:600 }
+.relations-bar span,.relations-note { font:14px/1.45 system-ui; color:var(--muted) }
+.relations-bar div { margin-left:auto }
+.relations { display:grid; grid-template-columns:minmax(0,1.48fr) minmax(320px,1fr); gap:24px; --height:clamp(430px,52vh,650px) }
+.relations-chart { position:relative; height:var(--height); background:radial-gradient(ellipse at center,#fffdf6,#efe9d9); border:1px solid #a69a79; overflow:hidden; isolation:isolate; container-type:inline-size }
+.relations-chart svg { position:absolute; inset:0; width:100%; height:100%; fill:none }
+.relations-chart :is(path,circle) { vector-effect:non-scaling-stroke }
+.relations-chart circle { stroke:#ac957865; stroke-dasharray:2 5 }
+.relations-chart .spoke { stroke:#54847b }
+.relations-chart .shared { stroke:#868876; stroke-dasharray:4 5; opacity:.65 }
+.relations-chart .chosen,.relations-chart g:hover path:first-child { stroke:#aa4526; opacity:1; stroke-dasharray:none }
+.relations-chart .hit { stroke:transparent; cursor:pointer }
+.relations-chart button { position:absolute; transform:translate(-50%,-50%); border:0; padding:0; color:#143d36; background:transparent; display:grid; justify-items:center; align-items:center; white-space:normal }
+.relations-chart .relation-node { width:28%; font:600 clamp(14px,2.6cqw,18px)/1.15 var(--serif); gap:5px }
+.relation-node strong { background:#faf5e8; padding:2px 5px; border-radius:5px; overflow-wrap:anywhere; max-width:100% }
+.relation-node span { display:grid; place-items:center; border-radius:50%; width:clamp(38px,8cqw,54px); aspect-ratio:1; border:3px double #456960; background:#fffdf5; font:600 21px var(--serif); box-shadow:0 2px 6px #4e40241c }
+.relation-node[aria-pressed=true] span { color:#fffceb; background:#16493f; border-color:#c5b788; width:clamp(44px,10cqw,68px); font-size:25px }
+.relation-node:hover span { border-color:#a54b2b; color:#a54b2b; background:#fff }
+.relations-chart .relation-count { width:28px; height:28px; background:#fffdf6; border:1px solid #43786d; border-radius:50%; font:600 14px system-ui }
+.relations-chart .relation-count:is(:hover,[aria-pressed=true]),.relations-pairs button[aria-pressed=true] { color:white; background:#923a25; border-color:#923a25 }
+.relations-note { margin:10px 0 }
+.relations-detail { overflow-wrap:anywhere }
+.relations-detail h3 { font:600 25px var(--serif); margin:0 0 12px }
+.relations-pairs { display:flex; gap:6px; flex-wrap:wrap; max-height:142px; overflow:auto; margin-bottom:15px }
+.relations-pairs button { white-space:normal; padding:6px 9px; font-size:13px }
+.relations-citations { padding:16px 20px; background:var(--panel); border-block:3px double; max-height:calc(var(--height) - 185px); overflow:auto }
+.relations-names button { font:600 21px var(--serif); white-space:normal; color:var(--accent); border:none; padding:0; background:transparent }
+.relations-names button:hover { text-decoration:underline }
+.relations-citations small { display:block; margin-top:6px }
+.relations-citations strong { display:block; margin-top:18px; padding-top:16px; border-top:1px solid var(--line); font:600 17px var(--serif) }
+.relations-citations blockquote { margin:8px 0; font:18px/1.45 var(--serif) }
+@container (max-width:790px) {
+ .relations { grid-template-columns:minmax(0,1fr); gap:12px }
+ .relations-citations { max-height:none }
+ .cast-dates:has(.relations-range) label { width:100% }
+}

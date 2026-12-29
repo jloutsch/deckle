@@ -1,0 +1,19 @@
+@font-face{font-family:DCDisplay;src:url(display.ttf)}
+@font-face{font-family:DCText;src:url(roman.ttf)}
+@font-face{font-family:DCText;src:url(italic.ttf);font-style:italic}
+body {font-family:DCText,serif;line-height:1.5;margin:5%}
+.dc-head {text-align:center;break-inside:avoid;page-break-inside:avoid;page-break-after:avoid;clear:both;margin:1em auto .8em}
+.dc-head img {display:block;width:90%;max-width:29em;margin:0 auto 1.2em;border:4px double #957036;padding:3px;box-sizing:border-box}
+.dc-head h1,.dc-head h2,.dc-head h3 {font:normal 1.8em/1.05 DCText,serif!important;text-align:center!important;letter-spacing:.09em;margin:.25em auto!important;page-break-before:auto!important;break-before:auto!important}
+.dc-head small {font-size:.56em;letter-spacing:.08em;line-height:1.2}
+.dc-rule {margin:.6em auto;width:42%;font-size:1.05em;line-height:1.25;color:#933321;text-align:center;border-block:1px solid #af925c}
+p.dc-initial {text-indent:0!important}
+p.dc-initial::first-letter {float:left;font:3.45em/.9 DCDisplay,serif;color:#922638;margin:.05em .1em 0 0}
+.dc-leaf {border:5px double #ac8547;text-align:center;padding:8% 5%;margin:2% auto}
+.dc-leaf h1 {font:normal 3.9em/1.15 DCDisplay,serif;color:#812339;margin:.45em auto;overflow-wrap:anywhere}
+.dc-leaf p {text-indent:0;text-align:center;letter-spacing:.13em;font-size:.8em}
+.dc-leaf h2 {font:normal 1.3em DCText,serif;letter-spacing:.11em}
+.dc-leaf img {width:76%;max-width:22em;border:1px solid #ac8547;padding:3px}
+.dc-note {margin:10% 6%;border-top:4px double #ac8547}
+.dc-note h1 {font:normal 2em DCText,serif;text-align:center}
+.dc-note p {white-space:pre-wrap}

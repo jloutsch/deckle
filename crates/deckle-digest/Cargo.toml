@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+tempfile.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 deckle-limits = { workspace = true, features = ["xml"] }
 serde.workspace = true
@@ -44,6 +45,7 @@ uuid = { workspace = true, features = ["serde"] }
 deckle-highlights.workspace = true
 deckle-core.workspace = true
 deckle-xray.workspace = true
+deckle-kfx.workspace = true
 # Hyphenation for the PDF edition's columns (print layout design §4.5): English patterns only.
 hypher = { version = "0.1.8", default-features = false, features = ["english", "alloc"] }
 
@@ -60,7 +62,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 
 [dev-dependencies]
-tempfile.workspace = true
 # The feed tests write feeds in legacy encodings (Shift_JIS, GBK, Big5, ...).
 encoding_rs = "0.8.42"
 # The PDF edition's tests read it back through PDFium.

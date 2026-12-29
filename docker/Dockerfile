@@ -9,7 +9,7 @@
 
 # The web UI: the desktop app's frontend, built for the browser. pnpm pinned as in CI. The
 # output is plain files, so it's built once on the build machine's own architecture.
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS web
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable && corepack prepare pnpm@12.5.1 --activate
 WORKDIR /src/apps/desktop
@@ -22,7 +22,7 @@ COPY crates/deckle-digest/fonts /src/crates/deckle-digest/fonts
 RUN pnpm build:web
 
 # rust-toolchain.toml says stable; rust:1 tracks it.
-FROM rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS build
+FROM rust:1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS build
 ARG TARGETARCH
 # keyring's Secret Service backend links libdbus (unused in the container, still linked).
 RUN apt-get update \
@@ -47,7 +47,7 @@ RUN case "$TARGETARCH" in \
  && tools/fetch-pdfium.sh "$platform" \
  && cp target/pdfium/lib/libpdfium.so /out/libpdfium.so
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 # No Tauri/WebKit: the browser is the UI. Fonts are bundled in the binary; DejaVu covers anything
 # rendered outside it. tzdata so TZ names resolve; gosu to drop root after setup; tini as PID 1
 # so signals reach the daemon and its exited children are reaped.

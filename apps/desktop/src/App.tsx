@@ -10,6 +10,9 @@ import SettingsView, { type SettingsPage } from "./SettingsView";
 import BookDrawer, { type DrawerTab } from "./BookDrawer";
 import { presetSettings } from "./presets";
 import { setWatchError } from "./watchStatus";
+import Workshop from "./Workshop";
+import { Sidebar, PageTitle, useLayoutFlag, type Collection } from "./Shell";
+import type { Tool } from "./Workshop";
 import BindPanel from "./BindPanel";
 import Library from "./Library";
 import { bindable } from "./bindList";
@@ -138,6 +141,13 @@ function Deckle() {
   const [kindleQuery, setKindleQuery] = useState("");
   /** The picked Kindle's free space, once the Kindle tab has read it. */
   const [kindleFree, setKindleFree] = useState<number | null>(null);
+  const [workshop, setWorkshop] = useState<{tool: Tool; paths?: string[]} | null>(null);
+  const [rooms, setRooms] = useState<HTMLDivElement | null>(null);
+  const [compact, setCompact] = useLayoutFlag("compact");
+  const [list, setList] = useLayoutFlag("list");
+  const [inspect, setInspect] = useLayoutFlag("inspector");
+  const [collection, setCollection] = useState<Collection>("all");
+  const [review, setReview] = useState(false);
   const [bindOpen, setBindOpen] = useState(false);
   const [binding, setBinding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -171,6 +181,7 @@ function Deckle() {
   const settingsOpen = useRef(false);
 
   const addRows = useCallback((rows: BookRow[]) => {
+    if (rows.some(row => row.mode === "error")) setReview(true);
     setBooks((prev) => {
       const known = new Set(prev.map((b) => b.id));
       return [...prev, ...rows.filter((r) => !known.has(r.id)).map(toState)];
@@ -496,6 +507,14 @@ function Deckle() {
   const runnable = books.filter((b) => b.mode !== "error");
   // Library first, the queue docked beside it; with no library, the queue is the whole tab.
   const docked = !!catalog && catalog.entries.length > 0;
+  const expanded = docked && review;
+  const showQueue = () => { setTab("books"); setReview(true); };
+  const browse = (next: Collection) => {
+    setTab("books");
+    setCollection(next);
+    setQuery("");
+    setReview(false);
+  };
   const drawerBook = drawer ? books.find((b) => b.path === drawer.path) ?? null : null;
   const drawerEntry = drawer ? catalog?.entries.find((e) => e.path === drawer.path) ?? null : null;
   const parts = books.filter((b) => bindable(b.path, b.mode));
@@ -526,6 +545,7 @@ function Deckle() {
     // Nothing waits for Kindle Previewer: the built-in converter makes the other books, and a
     // fixed-layout book fails on its own row, saying it needs Previewer.
     setNotice(null);
+    setReview(true);
     setBusy(true);
     setBooks((prev) =>
       prev.map((b) => (b.mode === "error" ? b : { ...b, status: "queued", exported: target.kind === "folder", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null })),
@@ -626,7 +646,7 @@ function Deckle() {
   // Settings cover the tabs without unmounting them, so a running Daily send or an unsaved
   // edit is still there on Back.
   return (
-    <div className={`app ${dragging ? "dragging" : ""}`}>
+    <div data-os={/Win/.test(navigator.platform) ? "windows" : "system"} className={`app ${dragging ? "dragging" : ""}`}>
       {settingsPage && (
         <>
           {noticeBar}
@@ -658,25 +678,12 @@ function Deckle() {
         </>
       )}
       <div className="app-main" hidden={settingsPage !== null}>
+        <Sidebar rooms={setRooms} tab={tab} go={setTab} compact={compact} toggle={() => setCompact(!compact)}
+          collection={collection} browse={browse} entries={catalog?.entries ?? []}
+          connected={!!device} count={books.length} review={showQueue} settings={() => openSettings()} />
+        <div className="workspace">
         <header className="topbar">
-          <div className="brand">Deckle</div>
-          <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "books"} className={tab === "books" ? "on" : ""} onClick={() => setTab("books")}>
-              Books
-            </button>
-            <button role="tab" aria-selected={tab === "daily"} className={tab === "daily" ? "on" : ""} onClick={() => setTab("daily")}>
-              Daily
-            </button>
-            <button role="tab" aria-selected={tab === "cookbook"} className={tab === "cookbook" ? "on" : ""} onClick={() => setTab("cookbook")}>
-              Cookbook
-            </button>
-            <button role="tab" aria-selected={tab === "puzzles"} className={tab === "puzzles" ? "on" : ""} onClick={() => setTab("puzzles")}>
-              Puzzles
-            </button>
-            <button role="tab" aria-selected={tab === "kindle"} className={tab === "kindle" ? "on" : ""} onClick={() => setTab("kindle")}>
-              Devices
-            </button>
-          </div>
+          <PageTitle tab={tab}/>
           {previewerPill(previewer, books, caps.web) && (
             <button className="pill warn" onClick={() => openSettings("sending")}>
               Kindle Previewer not found
@@ -691,8 +698,9 @@ function Deckle() {
           {tab === "books" && docked && (
             <label className="top-search">
               <span className="visually-hidden">Search your library</span>
-              <input ref={searchInput} type="search" placeholder="Search titles, authors, series" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
-              <kbd aria-hidden="true">⌘F</kbd>
+              <Icon name="search" />
+              <input ref={searchInput} type="search" placeholder="Search books" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
+
             </label>
           )}
           {tab === "kindle" && device && !reader && (
@@ -707,10 +715,11 @@ function Deckle() {
               {device && kindleFree != null && <span className="muted">{size(kindleFree)} free</span>}
             </div>
           )}
+          {tab === "books" && <button className="ghost with-icon open-tools" aria-label="Book tools" title="Book tools" onClick={() => setWorkshop({tool:"rabbit"})} disabled={busy}><Icon name="tools" size={17}/><span>Book tools</span></button>}
           {tab === "books" && (
             <div className="split">
-              <button className="ghost with-icon" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} disabled={busy}>
-                <Icon name="plus" /> Add <Icon name="chevron-down" size={14} />
+              <button className="ghost with-icon" aria-label="Add" title="Add" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} disabled={busy}>
+                <Icon name="plus" size={18} />
               </button>
               {addOpen && (
                 <div className="menu" role="menu" onMouseLeave={() => setAddOpen(false)}>
@@ -722,12 +731,15 @@ function Deckle() {
               )}
             </div>
           )}
-          <button className="icon" aria-label="Settings" onClick={() => openSettings()}>
-            <Icon name="settings" size={18} />
-          </button>
+          {tab === "books" && docked && <>
+            <div className="view-switch" role="group" aria-label="Library view">
+              {(["grid","list"] as const).map(mode => <button key={mode} className="icon" aria-label={mode==="grid"?"Grid view":"List view"} title={mode==="grid"?"Grid view":"List view"} aria-pressed={list === (mode==="list")} onClick={() => {setList(mode === "list"); setReview(false);}}><Icon name={mode} size={17}/></button>)}
+            </div>
+            <button className="icon inspect-toggle" title="Inspector" aria-label="Inspector" aria-pressed={inspect && !expanded} onClick={() => { setInspect(expanded || !inspect); setReview(false); }}><Icon name="inspect" size={20}/></button>
+          </>}
         </header>
 
-        {tab === "daily" && <DailyView key={dailyEpoch} onNotice={setNotice} initialRoom={dailyRoom} onRoomTaken={() => setDailyRoom(null)} onOpenSettings={openSettings} />}
+        {tab === "daily" && <DailyView rooms={rooms} key={dailyEpoch} onNotice={setNotice} initialRoom={dailyRoom} onRoomTaken={() => setDailyRoom(null)} onOpenSettings={openSettings} />}
         {tab === "cookbook" && (
           <CookbookView
             onNotice={setNotice}
@@ -798,6 +810,7 @@ function Deckle() {
         )}
         {tab === "kindle" && reader && <ReaderView key={reader.key} reader={reader} onNotice={setNotice} />}
         {tab === "kindle" && !reader && <KindleView target={deviceTarget} targetKey={targetKey} device={device ?? null} busy={busy} onResend={resendFromLibrary} onNotice={setNotice} onRenamed={refreshDevices} query={kindleQuery} onFree={setKindleFree} />}
+        {tab === "books" && workshop && <Workshop books={books} initial={workshop} close={() => setWorkshop(null)} add={addPaths} />}
         {tab === "books" && articleOpen && (
           <ArticleField
             ref={articleInput}
@@ -812,15 +825,30 @@ function Deckle() {
           <BindPanel books={parts} busy={binding || busy} onBind={bindBooks} onCancel={() => setBindOpen(false)} />
         )}
         {tab === "books" && (
-        <div className={docked ? "books-split" : "books-whole"}>
-        {catalog && <Library catalog={catalog} hasKindle={!!device} queued={new Set(books.map((b) => b.path))} query={query} busy={busy} onAdd={(paths) => addPaths(paths).catch((e) => setNotice(String(e)))} onEdit={(path, cover) => setDrawer({ path, tab: "details", cover })} />}
+        <div className={docked ? (expanded ? "books-split expanded" : "books-split collapsed") : "books-whole"}>
+        {catalog && docked && <Library catalog={catalog} list={list} inspect={inspect && !expanded}
+          collection={collection} onBrowse={browse} onCloseInspector={() => setInspect(false)}
+          onCut={(path,cover) => setDrawer({path,cover,tab:"cut"})}
+          onTool={(tool,paths) => setWorkshop({tool,paths})}
+           hasKindle={!!device} queued={new Set(books.map((b) => b.path))} query={query} busy={busy} onAdd={(paths) => addPaths(paths).catch((e) => setNotice(String(e)))} onEdit={(path, cover) => setDrawer({ path, tab: "details", cover })} />}
         <main className={`tray ${docked ? "queue-dock" : ""} ${books.length === 0 ? "empty" : ""}`} aria-label="To send">
+          {docked && !expanded ? <div className="queue-bar">
+            <button className="queue-summary" onClick={showQueue} aria-expanded={false} aria-label="Review queue">
+              {books.length ? <span className="cover-stack">{books.slice(0,3).map(b=>b.cover?<img key={b.id} alt="" src={b.cover}/>:<span key={b.id}>{b.title.slice(0,1)}</span>)}</span> : <Icon name="queue" size={20}/>}
+              <strong>{books.length ? "To send ("+books.length+")" : "To send"}</strong><Icon name="chevron-right" size={14}/>
+            </button>
+            <div className="spacer"/>
+            {deviceControl}
+            <button className="quiet" disabled={busy || !runnable.length} onClick={exportToFolder}>Export…</button>
+            <button className="primary" disabled={busy || !device || !runnable.length} onClick={() => { showQueue(); sendToKindle(); }}>{busy?"Working…":runnable.length?"Send "+runnable.length+(runnable.length===1?" book":" books"):"Send to Kindle"}</button>
+          </div> : <>
           <div className="tray-scroll">
           {(docked || books.length > 0) && (
             <div className="tray-head">
               <h2>To send</h2>
               {books.length > 0 && <span className="muted">{books.length === 1 ? "1 book" : `${books.length} books`}</span>}
               <div className="spacer" />
+              {docked && <button className="icon" onClick={() => setReview(false)} title="Collapse queue" aria-label="Collapse queue"><Icon name="x"/></button>}
               {doneCount > 0 && !busy && (
                 <button className="quiet" onClick={clearDone}>
                   Clear done
@@ -834,7 +862,7 @@ function Deckle() {
                 <Icon name="download" size={18} />
               </div>
               <p className="dock-empty-title">Nothing to send yet</p>
-              <p className="muted small">Pick covers on the left, or drop EPUBs, PDFs and Word files here</p>
+              <p className="muted small">Select books in the library, or drop files here</p>
             </div>
           ) : books.length === 0 ? (
             <div className="dropzone-inner">
@@ -915,6 +943,7 @@ function Deckle() {
               </button>
             </div>
           </div>
+          </>}
           {dragging && <div className="drop-overlay">Drop to add</div>}
         </main>
         {drawer && (drawerBook || drawerEntry) && (
@@ -936,6 +965,7 @@ function Deckle() {
         )}
 
         {!settingsPage && noticeBar}
+        </div>
 
       </div>
       {!welcomeOpen && offerConverter(settings, previewer) && <ConverterOffer settings={settings} onSave={saveSettings} />}

@@ -97,7 +97,7 @@ pub fn fix_structural(book: &mut Book) -> Result<(), FixupError> {
     fix_resources(book);
 
     // 8. `$585` content features.
-    fix_features(book);
+    fix_features(book)?;
     Ok(())
 }
 
@@ -520,7 +520,7 @@ fn add_feature(features: &mut Vec<Value>, namespace: &str, name: &str, version: 
     features.push(Value::Struct(s));
 }
 
-fn fix_features(book: &mut Book) {
+fn fix_features(book: &mut Book) -> Result<(), FixupError> {
     let illustrated = book.is_illustrated_layout();
     let fixed_layout = book.is_fixed_layout();
     let has_pdf = book.has_pdf_resource();
@@ -586,13 +586,21 @@ fn fix_features(book: &mut Book) {
             .push(Fragment::root("$585", Value::Struct(s)));
     }
     let cf = book.fragments.get_single_mut(&cf_type).unwrap();
-    let s = cf.value.as_struct_mut().unwrap();
+    let Some(s) = cf.value.as_struct_mut() else {
+        return Err(FixupError::Malformed(
+            "the content features ($585) are not a struct".into(),
+        ));
+    };
     s.remove("$155");
     s.remove("$598");
     if !s.contains("$590") {
         s.insert("$590", Value::List(Vec::new()));
     }
-    let features = s.get_mut("$590").unwrap().as_list_mut().unwrap();
+    let Some(features) = s.get_mut("$590").and_then(Value::as_list_mut) else {
+        return Err(FixupError::Malformed(
+            "the content features' list ($590) is not a list".into(),
+        ));
+    };
     add_feature(features, "SDK.Marker", "CanonicalFormat", canonical);
     if fixed_layout {
         if has_pdf {
@@ -642,4 +650,5 @@ fn fix_features(book: &mut Book) {
     if has_textbook {
         add_feature(features, "com.amazon.yjconversion", "yj_textbook", (1, 0));
     }
+    Ok(())
 }

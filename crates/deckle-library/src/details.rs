@@ -46,10 +46,12 @@ pub fn normal_isbn(s: &str) -> Option<String> {
         .filter(|c| !matches!(c, '-' | ' '))
         .collect::<String>()
         .to_uppercase();
-    let ok = (n.len() == 13 && n.chars().all(|c| c.is_ascii_digit()))
-        || (n.len() == 10
-            && n[..9].chars().all(|c| c.is_ascii_digit())
-            && n[9..].chars().all(|c| c.is_ascii_digit() || c == 'X'));
+    // ASCII first: the lengths below count bytes, and `n[..9]` must not cut a character.
+    let ok = n.is_ascii()
+        && ((n.len() == 13 && n.chars().all(|c| c.is_ascii_digit()))
+            || (n.len() == 10
+                && n[..9].chars().all(|c| c.is_ascii_digit())
+                && n[9..].chars().all(|c| c.is_ascii_digit() || c == 'X')));
     ok.then_some(n)
 }
 
@@ -91,6 +93,17 @@ fn isbn_of(text: &str, scheme: Option<&str>) -> Option<String> {
         return normal_isbn(t).or_else(|| Some(t.to_owned()));
     }
     normal_isbn(t)
+}
+
+/// The year, year-month or date that `date` starts with, the forms [`check`] accepts: calibre
+/// and many publishers write a full timestamp (`2011-05-03T04:00:00+00:00`), which then failed
+/// the editor's own check until it was retyped. Anything else is kept as it is.
+fn date_part(date: &str) -> String {
+    Regex::new(r"^\d{4}(-\d{2}(-\d{2})?)?")
+        .unwrap()
+        .find(date)
+        .map_or(date, |m| m.as_str())
+        .to_owned()
 }
 
 /// A book's details as its OPF has them; every optional field is `Some`, empty when absent.
@@ -152,7 +165,13 @@ pub fn read(opf: &str) -> Result<Details, String> {
     let unique = doc.root_element().attribute("unique-identifier");
     // Another ISBN wins over the unique identifier's: that one names the file, not the edition.
     let isbns: Vec<(Option<String>, String)> = dc("identifier")
-        .filter_map(|i| isbn_of(&text(i), attr(i, "scheme").as_deref()).map(|n| (attr(i, "id"), n)))
+        // Only an ISBN the editor's own check accepts: one declared as an ISBN but not one
+        // failed that check until it was retyped.
+        .filter_map(|i| {
+            isbn_of(&text(i), attr(i, "scheme").as_deref())
+                .and_then(|n| normal_isbn(&n))
+                .map(|n| (attr(i, "id"), n))
+        })
         .collect();
     let isbn = isbns
         .iter()
@@ -174,10 +193,16 @@ pub fn read(opf: &str) -> Result<Details, String> {
         published: Some(
             dc("date")
                 .find(|d| attr(*d, "event").is_none_or(|e| e == "publication"))
-                .map(text)
+                .map(|d| date_part(&text(d)))
                 .unwrap_or_default(),
         ),
-        language: Some(dc("language").next().map(text).unwrap_or_default()),
+        // `en_US` as `en-US`, the form [`check`] accepts.
+        language: Some(
+            dc("language")
+                .next()
+                .map(|l| text(l).replace('_', "-"))
+                .unwrap_or_default(),
+        ),
         isbn: Some(isbn.unwrap_or_default()),
         title_sort: Some(
             named("calibre:title_sort")
@@ -242,13 +267,46 @@ pub fn rewrite_opf(opf: &str, d: &Details) -> Option<String> {
         *block = re.replace_all(block, "").into_owned();
     };
 
-    // Creators, and the EPUB 3 metas that refine them.
+    // The authors, as `read` lists them (a creator with no role or the role `aut`), and the
+    // EPUB 3 metas that refine them. Translators, illustrators and editors stay.
     let creator = Regex::new(r"(?is)\s*<dc:creator\b[^>]*?(?:/>|>.*?</dc:creator>)").unwrap();
-    let ids: Vec<String> = creator
+    let role_attr = Regex::new(r#"(?is)\b(?:[\w.-]+:)?role\s*=\s*["']([^"']*)["']"#).unwrap();
+    let meta = Regex::new(r"(?is)<meta\b([^>]*)>(.*?)</meta>").unwrap();
+    let has = |attrs: &str, name: &str, value: &str| {
+        Regex::new(&format!(
+            r#"(?is)\b{name}\s*=\s*["']{}["']"#,
+            regex::escape(value)
+        ))
+        .unwrap()
+        .is_match(attrs)
+    };
+    let role_of = |tag: &str| {
+        let open_tag = &tag[..tag.find('>').map_or(tag.len(), |i| i + 1)];
+        if let Some(c) = role_attr.captures(open_tag) {
+            return Some(c[1].trim().to_owned());
+        }
+        let id = id_of(open_tag)?;
+        meta.captures_iter(&block)
+            .find(|c| has(&c[1], "refines", &format!("#{id}")) && has(&c[1], "property", "role"))
+            .map(|c| c[2].trim().to_owned())
+    };
+    let authors: Vec<std::ops::Range<usize>> = creator
         .find_iter(&block)
-        .filter_map(|m| id_of(m.as_str()))
+        .filter(|m| role_of(m.as_str()).is_none_or(|r| r == "aut"))
+        .map(|m| m.range())
         .collect();
-    block = creator.replace_all(&block, "").into_owned();
+    let ids: Vec<String> = authors
+        .iter()
+        .filter_map(|r| id_of(&block[r.clone()]))
+        .collect();
+    let mut kept = String::with_capacity(block.len());
+    let mut from = 0;
+    for r in &authors {
+        kept.push_str(&block[from..r.start]);
+        from = r.end;
+    }
+    kept.push_str(&block[from..]);
+    block = kept;
     for id in &ids {
         drop_refines(&mut block, id);
     }
@@ -695,6 +753,65 @@ mod tests {
         assert_eq!(d.published.as_deref(), Some("1999"));
         assert_eq!(d.description.as_deref(), Some("<p>Old blurb</p>"));
         assert_eq!(d.author_sort.as_deref(), Some("Field, Ada"));
+    }
+
+    /// `n.len()` counted bytes and `n[..9]` cut by bytes: ten bytes that aren't ASCII panicked,
+    /// from an EPUB's `dc:identifier` or the ISBN typed in the editor.
+    #[test]
+    fn an_identifier_that_is_not_ascii_is_not_an_isbn_and_not_a_panic() {
+        for s in ["ééééé", "12345678é", "日本語の"] {
+            assert_eq!(normal_isbn(s), None, "{s}");
+        }
+        let opf = OPF2.replace("0-306-40615-2", "ééééé");
+        assert_eq!(read(&opf).unwrap().isbn.as_deref(), Some("9780000000002"));
+    }
+
+    /// A full timestamp and `en_US`, as calibre writes them, read as the editor accepts them.
+    #[test]
+    fn details_read_from_a_book_pass_the_editors_check() {
+        let opf = OPF2
+            .replace(">1999<", ">2011-05-03T04:00:00+00:00<")
+            .replace("<dc:language>en<", "<dc:language>en_US<");
+        let d = read(&opf).unwrap();
+        assert_eq!(d.published.as_deref(), Some("2011-05-03"));
+        assert_eq!(d.language.as_deref(), Some("en-US"));
+        assert!(check(&d).is_ok(), "{:?}", check(&d));
+        assert_eq!(date_part("2020"), "2020");
+        assert_eq!(date_part("2020-09"), "2020-09");
+        assert_eq!(date_part("Sept 2020"), "Sept 2020");
+    }
+
+    /// Fix details rewrites the authors only: an editor (EPUB 2 `opf:role`) and a translator
+    /// and illustrator (EPUB 3 refines) stay, with their refines.
+    #[test]
+    fn fix_details_keeps_creators_who_are_not_authors() {
+        let d = Details {
+            title: "New".into(),
+            authors: vec!["Bo Reed".into()],
+            ..Details::default()
+        };
+        let out = rewrite_opf(OPF2, &d).unwrap();
+        assert!(
+            out.contains("An Editor") && !out.contains("Ada Field"),
+            "{out}"
+        );
+        assert_eq!(read(&out).unwrap().authors, ["Bo Reed"]);
+        let epub3 = OPF.replace(
+            "<meta refines=\"#t\"",
+            "<dc:creator id=\"tr\">Tess Lator</dc:creator><meta refines=\"#tr\" property=\"role\" scheme=\"marc:relators\">trl</meta><dc:creator id=\"il\">Ivy Lustre</dc:creator><meta property=\"role\" refines=\"#il\">ill</meta><meta refines=\"#t\"",
+        );
+        let out = rewrite_opf(&epub3, &d).unwrap();
+        roxmltree::Document::parse(&out).unwrap();
+        for kept in [
+            "Tess Lator",
+            "refines=\"#tr\"",
+            "Ivy Lustre",
+            "refines=\"#il\"",
+        ] {
+            assert!(out.contains(kept), "{kept}: {out}");
+        }
+        assert!(!out.contains("Someone") && !out.contains("#c1"), "{out}");
+        assert_eq!(read(&out).unwrap().authors, ["Bo Reed"]);
     }
 
     #[test]

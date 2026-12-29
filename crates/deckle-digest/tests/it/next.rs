@@ -1990,3 +1990,122 @@ fn sunday_magazine_is_private_until_included_and_locked_with_the_paper() {
     approval::lock(&cfg, &g).unwrap();
     assert!(save(5, Action::Remove { id }).is_err());
 }
+
+#[test]
+fn serial_freezes_the_calendar_and_prints_only_the_scheduled_part() {
+    use deckle_digest::{
+        config::Day,
+        next::{approval, serial},
+        pdf::{self, Screen},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = paper_cfg();
+    cfg.press_path = Some(root.path().join("press.json"));
+    cfg.reading.queue_path = Some(root.path().join("queue.jsonl"));
+    cfg.sections = vec![SectionKind::Reading];
+    cfg.schedule.days = vec![Day::Mon, Day::Fri];
+    let start = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+    let monday = start.succ_opt().unwrap();
+    let friday = monday + Duration::days(4);
+    let path = root.path().join("story.epub");
+    let make = |name: &str| {
+        let body = format!(
+            "<!DOCTYPE html><html><body><nav>Ignore</nav><h2>Preface</h2><p>Intro</p><h2>{name}</h2><p>Safe &lt;script&gt; <i>here</i>.</p><p>{}</p><h2>Landing</h2><p>Future words</p></body></html>",
+            "wave ".repeat(200)
+        );
+        let files=vec![
+            ("mimetype".into(),b"application/epub+zip".to_vec()),
+            ("META-INF/container.xml".into(),br#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#.to_vec()),
+            ("book.opf".into(),br#"<package version="3.0"><metadata><title>The Crossing</title></metadata><manifest><item id="c" href="story.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>"#.to_vec()),
+            ("story.xhtml".into(),body.into_bytes())];
+        deckle_digest::epub::write(&path, &files).unwrap();
+    };
+    make("Departure");
+    let prepare = |minutes, selection| {
+        serial::prepare(&cfg, &path, start, minutes, selection)
+            .map(|v| serde_json::to_value(v).unwrap())
+    };
+    assert_eq!(
+        prepare(1, None).unwrap()["parts"].as_array().unwrap().len(),
+        4
+    );
+    let preview = prepare(0, None).unwrap();
+    assert_eq!(preview["parts"][0]["date"], monday.to_string());
+    assert_eq!(preview["parts"][1]["date"], friday.to_string());
+    let select = |dates| {
+        Some(serial::Selection {
+            revision: 0,
+            cards: false,
+            recap: false,
+            fingerprint: preview["fingerprint"].as_str().unwrap().into(),
+            first: 1,
+            dates,
+            previous: true,
+        })
+    };
+    assert!(prepare(0, select(vec![friday, monday])).is_err());
+    make("Changed");
+    assert!(prepare(0, select(vec![monday, friday])).is_err());
+    make("Departure");
+    prepare(0, select(vec![monday, friday])).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let gather =
+        |day| deckle_digest::gather_with(&cfg, day, t0(), &Counting::new(), &Default::default());
+    let g = gather(monday);
+    assert!(g.news.is_empty());
+    let article = &g.edition.sections.last().unwrap().articles[0];
+    assert_eq!(article.title, "Departure");
+    assert_eq!(
+        gather(monday).edition.sections.last().unwrap().articles[0].body,
+        article.body
+    );
+    assert!(
+        !gather(start)
+            .edition
+            .sections
+            .iter()
+            .any(|s| s.key == "serial")
+    );
+    let files = deckle_digest::render::render(&g, vec![]);
+    assert!(files.iter().any(|(name, bytes)| name.ends_with("style.css")
+        && String::from_utf8_lossy(bytes).contains("deckle-cap:first-letter")));
+    assert!(
+        files
+            .iter()
+            .any(|(_, b)| String::from_utf8_lossy(b).contains("Safe &lt;script&gt; here."))
+    );
+    assert!(
+        !files
+            .iter()
+            .any(|(_, b)| String::from_utf8_lossy(b).contains("Future words"))
+    );
+    let (pdf, review) = pdf::review(&g, Screen::A5, Screen::A5.photos());
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(review.pages.iter().any(|p| {
+        p.section
+            .as_deref()
+            .is_some_and(|s| s.contains("Serial") || s == "serial")
+    }));
+    let last = gather(friday);
+    let ending = &last.edition.sections.last().unwrap().articles[0].body;
+    assert!(ending.contains("Previously") && ending.contains("The End"));
+    approval::lock(&cfg, &g).unwrap();
+    assert!(serial::stop(&cfg, 0).is_err());
+    serial::stop(&cfg, 1).unwrap();
+    assert!(
+        !gather(friday)
+            .edition
+            .sections
+            .iter()
+            .any(|s| s.key == "serial")
+    );
+    assert!(
+        approval::load(&cfg, monday)
+            .unwrap()
+            .unwrap()
+            .edition
+            .sections
+            .iter()
+            .any(|s| s.key == "serial")
+    );
+}

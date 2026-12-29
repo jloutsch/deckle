@@ -1,0 +1,20 @@
+{
+  "resource": {
+    "segment_count": 14,
+    "image": "https://tile.loc.gov/image-services/iiif/service:ndnp:dlc:batch_dlc_keady_ver01:data:sn83030214:00206531526:1912041601:0303/full/pct:3.125/0/default.jpg",
+    "fulltext_file": "https://tile.loc.gov/text-services/word-coordinates-service?segment=/service/ndnp/dlc/batch_dlc_keady_ver01/data/sn83030214/00206531526/1912041601/0304.xml&format=alto_xml&full_text=1"
+  },
+  "segments": [
+    {
+      "date": "1912-04-16",
+      "number_lccn": [
+        "sn83030214"
+      ],
+      "url": "https://www.loc.gov/resource/sn83030214/1912-04-16/ed-1/?sp=2",
+      "access_restricted": false,
+      "image_url": [
+        "https://tile.loc.gov/image-services/iiif/service:ndnp:dlc:batch_dlc_keady_ver01:data:sn83030214:00206531526:1912041601:0304/full/pct:3.125/0/default.jpg#h=295&w=195"
+      ]
+    }
+  ]
+}

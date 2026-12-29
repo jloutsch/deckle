@@ -236,3 +236,33 @@ fn page_list_entry_landmarks_become_a_page_list() {
         1
     );
 }
+
+/// A malformed KPF is an error, not a panic: a navigation (`$389`) that is not a list, content
+/// features (`$585`) that are not a struct, and their list (`$590`) that is not a list.
+#[test]
+fn malformed_navigation_and_content_features_are_errors_not_panics() {
+    use deckle_kfx::fragment::Fragment;
+    use deckle_kfx::ion::{Struct, Value};
+
+    let (mut book, _) = prepared("deckle-mini-pdoc.golden.kfx");
+    book.fragments
+        .get_single_mut(&Sym::new("$389"))
+        .unwrap()
+        .value = Value::Int(0);
+    let e = add_approximate_pages(&mut book, None).unwrap_err();
+    assert!(e.to_string().contains("$389"), "{e}");
+
+    let kpf = || read_kpf(&deckle_kfx::fixtures::path("deckle-mini.kpf")).unwrap();
+    let mut features = Struct::new();
+    features.insert("$590", Value::Int(7));
+    for (value, names) in [
+        (Value::List(Vec::new()), "$585"),
+        (Value::Struct(features), "$590"),
+    ] {
+        let mut book = Book::from_kpf(kpf(), "id");
+        book.fragments.retain(|f| f.ftype != Sym::new("$585"));
+        book.fragments.push(Fragment::root("$585", value));
+        let e = fix_structural(&mut book).unwrap_err();
+        assert!(e.to_string().contains(names), "{e}");
+    }
+}

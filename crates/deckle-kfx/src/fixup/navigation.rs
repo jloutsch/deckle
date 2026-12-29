@@ -550,7 +550,12 @@ pub fn add_approximate_pages(book: &mut Book, desired: Option<u32>) -> Result<u3
         book.push_fragment(Fragment::root("$389", Value::List(vec![Value::Struct(bn)])));
     }
     let nav = book.fragments.get_single_mut(&nav_type).unwrap();
-    for book_nav in nav.value.as_list_mut().unwrap().iter_mut() {
+    let Some(navs) = nav.value.as_list_mut() else {
+        return Err(FixupError::Malformed(
+            "the navigation ($389) is not a list".into(),
+        ));
+    };
+    for book_nav in navs.iter_mut() {
         let Some(bs) = book_nav.as_struct_mut() else {
             continue;
         };

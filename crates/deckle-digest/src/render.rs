@@ -134,6 +134,18 @@ ul.strip-list li.day { padding: 0.25em 0; border-bottom: 1px solid black; }
 ul.strip-list img { width: 1.6em; height: 1.6em; vertical-align: middle; }
 "#;
 
+// The serial uses an initial even when news openings are plain. Only paragraphs
+// marked by story_opening receive the style.
+fn edition_css(e: &crate::Edition) -> String {
+    let mut design = e.design.clone();
+    if design.opening == crate::design::Opening::Plain
+        && e.sections.iter().any(|s| s.key == "serial")
+    {
+        design.opening = crate::design::Opening::Dropcap;
+    }
+    design.css(e.large_print)
+}
+
 /// The edition's stylesheet: [`STYLE`], then [`LARGE_STYLE`] for a large-print paper.
 pub(crate) fn stylesheet(large_print: bool) -> String {
     match large_print {
@@ -771,7 +783,7 @@ pub fn render_as(g: &Gathered, cover: Vec<u8>, photos: Photos) -> Files {
         ("OEBPS/content.opf".into(), opf(e, &uid, &grids)),
         ("OEBPS/toc.ncx".into(), ncx(e, &uid)),
         ("OEBPS/nav.xhtml".into(), nav(e)),
-        ("OEBPS/style.css".into(), e.design.css(e.large_print).into_bytes()),
+        ("OEBPS/style.css".into(), edition_css(e).into_bytes()),
         ("OEBPS/cover.jpg".into(), cover),
         ("OEBPS/front.xhtml".into(), front_page(g, &plan, &print, &labels)),
     ];

@@ -5,7 +5,7 @@
 //! the parts, and each part is parsed like a browser would (html5ever) and written out as a small
 //! whitelist of XHTML. The NCX index, else the headings, gives the contents.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use deckle_limits::MAX_DEPTH;
@@ -22,11 +22,16 @@ const SPLIT_BYTES: usize = 200_000;
 const OPEN: char = '\u{E000}';
 const CLOSE: char = '\u{E001}';
 
+/// `s` for XHTML text or an attribute value. [`OPEN`] and [`CLOSE`] in the book's own text are
+/// written as character references, so that only the placeholders this writer makes are read
+/// as links (a lone U+E000 in a book's text panicked the link pass).
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+        .replace(OPEN, "&#xE000;")
+        .replace(CLOSE, "&#xE001;")
 }
 
 /// An XML ID: letters, digits, `-`, `_` and `.`, starting with a letter or `_`.
@@ -48,24 +53,32 @@ fn sanitize(raw: &str) -> String {
 }
 
 /// Inserts an empty anchor `filepos{N}` at each byte position N, moving one that falls inside a
-/// tag to the tag's start.
+/// tag to the tag's start. One pass over the text in target order: an insert into the whole
+/// text per target made a book with 60,000 links take 15 s.
 fn insert_anchors(raw: &[u8], targets: &BTreeSet<usize>) -> Vec<u8> {
-    let mut out = raw.to_vec();
-    for &pos in targets.iter().rev() {
-        if pos > raw.len() {
-            continue;
+    let mut out = Vec::with_capacity(raw.len() + targets.len() * 24);
+    let (mut last_lt, mut last_gt) = (None, None);
+    let (mut scanned, mut copied) = (0, 0);
+    for &pos in targets.iter().take_while(|&&pos| pos <= raw.len()) {
+        for (i, &b) in raw[scanned..pos].iter().enumerate() {
+            match b {
+                b'<' => last_lt = Some(scanned + i),
+                b'>' => last_gt = Some(scanned + i),
+                _ => {}
+            }
         }
-        let mut at = pos;
-        let lt = raw[..pos].iter().rposition(|&b| b == b'<');
-        let gt = raw[..pos].iter().rposition(|&b| b == b'>');
-        if let Some(l) = lt
-            && gt.is_none_or(|g| g < l)
-        {
-            at = l;
-        }
-        let anchor = format!("<a id=\"filepos{pos}\"></a>");
-        out.splice(at..at, anchor.bytes());
+        scanned = pos;
+        // Inside a tag when the last `<` before it is not yet closed. Positions only grow, so
+        // the places do too.
+        let at = match last_lt {
+            Some(l) if last_gt.is_none_or(|g| g < l) => l,
+            _ => pos,
+        };
+        out.extend_from_slice(&raw[copied..at]);
+        out.extend_from_slice(format!("<a id=\"filepos{pos}\"></a>").as_bytes());
+        copied = at;
     }
+    out.extend_from_slice(&raw[copied..]);
     out
 }
 
@@ -73,6 +86,8 @@ fn insert_anchors(raw: &[u8], targets: &BTreeSet<usize>) -> Vec<u8> {
 struct Writer<'a> {
     images: &'a BTreeMap<u64, (String, &'static str)>,
     used_ids: HashSet<String>,
+    /// The last suffix [`Writer::unique`] gave each base id.
+    next_suffix: HashMap<String, usize>,
     headings: Vec<(usize, String, String)>,
     generated: usize,
     warnings: Vec<String>,
@@ -146,9 +161,11 @@ impl Writer<'_> {
 
     fn unique(&mut self, base: &str) -> String {
         let mut id = base.to_owned();
-        let mut n = 1;
+        // Suffixes below the one last given for `base` are all taken already: starting from 2
+        // each time made 60,000 elements sharing one id take 80 s.
+        let n = self.next_suffix.entry(base.to_owned()).or_insert(1);
         while self.used_ids.contains(&id) {
-            n += 1;
+            *n += 1;
             id = format!("{base}-{n}");
         }
         self.used_ids.insert(id.clone());
@@ -297,7 +314,9 @@ impl Writer<'_> {
         let mut attrs = String::new();
         match href.as_deref() {
             Some(h) if h.starts_with('#') && h.len() > 1 => {
-                attrs.push_str(&format!(" href=\"{OPEN}{}{CLOSE}\"", &h[1..]));
+                // Without the placeholder characters, which no written `id` holds.
+                let target = h[1..].replace([OPEN, CLOSE], "");
+                attrs.push_str(&format!(" href=\"{OPEN}{target}{CLOSE}\""));
             }
             Some(h)
                 if ["http://", "https://", "mailto:"]
@@ -514,6 +533,7 @@ pub fn rebuild(
     let mut w = Writer {
         images: &res.files,
         used_ids: HashSet::new(),
+        next_suffix: HashMap::new(),
         headings: Vec::new(),
         generated: 0,
         warnings: Vec::new(),
@@ -572,7 +592,13 @@ pub fn rebuild(
         while let Some(start) = rest.find(OPEN) {
             out.push_str(&rest[..start]);
             let after = &rest[start + OPEN.len_utf8()..];
-            let end = after.find(CLOSE).expect("placeholders are closed");
+            // `esc` keeps the book's own U+E000 out, so every OPEN is ours and closed; if not,
+            // the rest is kept as it is.
+            let Some(end) = after.find(CLOSE) else {
+                out.push_str(after);
+                rest = "";
+                break;
+            };
             let id = &after[..end];
             match placed.get(id) {
                 Some(&p) => out.push_str(&format!("{}#{id}", names[p])),
@@ -687,6 +713,51 @@ mod tests {
             String::from_utf8(out).unwrap(),
             "<p><a id=\"filepos3\"></a>ab</p><a id=\"filepos12\"></a><p class=x>cd</p>"
         );
+    }
+
+    /// The insert-per-target version this replaced, kept to check the one-pass version.
+    fn insert_anchors_by_splicing(raw: &[u8], targets: &BTreeSet<usize>) -> Vec<u8> {
+        let mut out = raw.to_vec();
+        for &pos in targets.iter().rev() {
+            if pos > raw.len() {
+                continue;
+            }
+            let mut at = pos;
+            let lt = raw[..pos].iter().rposition(|&b| b == b'<');
+            let gt = raw[..pos].iter().rposition(|&b| b == b'>');
+            if let Some(l) = lt
+                && gt.is_none_or(|g| g < l)
+            {
+                at = l;
+            }
+            let anchor = format!("<a id=\"filepos{pos}\"></a>");
+            out.splice(at..at, anchor.bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn anchors_land_where_the_splicing_version_put_them() {
+        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+        for _ in 0..2_000 {
+            let len = (next() % 60) as usize;
+            let raw: Vec<u8> = (0..len).map(|_| b"<>ab "[(next() % 5) as usize]).collect();
+            let targets: BTreeSet<usize> = (0..next() % 8)
+                .map(|_| (next() % (len as u64 + 3)) as usize)
+                .collect();
+            assert_eq!(
+                insert_anchors(&raw, &targets),
+                insert_anchors_by_splicing(&raw, &targets),
+                "{:?} {targets:?}",
+                String::from_utf8_lossy(&raw)
+            );
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "data/wordwise", "apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.17.0"
+version = "0.20.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/CasaVargas/deckle"
@@ -94,3 +94,7 @@ opt-level = 3
 
 [profile.dev.package.regex-syntax]
 opt-level = 3
+
+# See vendor/keyring-3.6.3/DECKLE.md. Keep crypto-rust on the sync provider.
+[patch.crates-io]
+keyring = { path = "vendor/keyring-3.6.3" }

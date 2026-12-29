@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The desktop host: Tauri's dialogs, opener, webview drops, updater and process plugins.
+// The desktop host: Tauri's dialogs, webview drops, updater and process plugins.
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Platform } from "../platform";
@@ -25,7 +25,7 @@ export const desktop: Platform = {
     return (await save({ defaultPath: defaultName, filters: filters(filterName, extensions) })) ?? null;
   },
   afterSave: async () => {},
-  openUrl: (url) => openUrl(url),
+  openUrl: (url) => invoke<void>("open_https", { url }),
   confirm: (message) => confirm(message, { kind: "warning" }),
   homeDir,
   onFileDrop: (h) =>

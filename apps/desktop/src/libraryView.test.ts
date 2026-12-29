@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { matchesMetadata, libraryItems, missingNumbers, ranges, seriesKey, seriesLine, shelfSlots, ownedNumbers, type SeriesGroup } from "./libraryView";
+import { orderShelf, matchesMetadata, libraryItems, missingNumbers, ranges, seriesKey, seriesLine, shelfSlots, ownedNumbers, type SeriesGroup } from "./libraryView";
 import type { CatalogEntry } from "./types";
 
 const e = (title: string, over: Partial<CatalogEntry> = {}): CatalogEntry => ({
@@ -80,4 +80,24 @@ describe("shelfSlots", () => {
 
 describe("seriesLine", () => {
   it("is just the name when no book has a whole number", () => expect(seriesLine(group([null, 2.5], []))).toBe("S"));
+});
+
+describe("library ordering", () => {
+  it("orders by author and preserves title order for ties", () => {
+    const items = libraryItems([e("C"), e("B"), e("Z", { authors: ["Ada"] })], "", "all", false);
+    const titles = orderShelf(items, "author", false).map(i => i.kind === "book" && i.book.title);
+    expect(titles).toEqual(["Z", "B", "C"]);
+    expect(orderShelf(items, "title", true)).toEqual([...items].reverse());
+  });
+
+  it("puts newest additions first and undated books last", () => {
+    const items = libraryItems([e("A"), e("B", {added:"2025-01-01"}), e("C", {added:"2026-01-01"})], "", "all", false);
+    expect(orderShelf(items, "recent", false)).toEqual([items[2], items[1], items[0]]);
+  });
+
+  it("keeps series in reading order when the shelf is reversed", () => {
+    const items = orderShelf(libraryItems(books, "", "all", true), "title", true);
+    const series = items.find(i => i.kind === "series");
+    expect(series?.books[0].title).toBe("Leviathan Wakes");
+  });
 });

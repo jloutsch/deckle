@@ -274,6 +274,17 @@ fn unicode_skips_its_replacement_characters() {
     );
 }
 
+/// A character past U+FFFF is two `\u`, the halves of a surrogate pair; each was dropped alone.
+#[test]
+fn a_surrogate_pair_is_one_character() {
+    let (files, _) = rtf("Smile \\u-10179?\\u-8704? and \\u55357?\\u56832?. Lone \\u-10179?x\\par");
+    assert!(
+        chapter(&files).contains("<p>Smile 😀 and 😀. Lone x</p>"),
+        "{}",
+        chapter(&files)
+    );
+}
+
 #[test]
 fn control_symbols() {
     let (files, _) = rtf("a\\~b\\_c\\-d \\{e\\} \\\\f\\par");

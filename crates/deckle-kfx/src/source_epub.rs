@@ -78,8 +78,8 @@ impl SourceEpub {
             .and_then(|n| n.text())
         {
             let date = date.trim();
-            if date.len() >= 10 {
-                let d = &date[..10];
+            // `get`, not a slice: ten bytes can end inside a character ("日本語の日付").
+            if let Some(d) = date.get(..10) {
                 let b = d.as_bytes();
                 let is_date = b.iter().enumerate().all(|(i, c)| {
                     if i == 4 || i == 7 {
@@ -117,6 +117,28 @@ mod tests {
         // Too little left for the OPF: the facts are empty, as for any unreadable EPUB.
         let mut budget = Budget::new(300);
         assert_eq!(SourceEpub::parse(&epub, &mut budget), SourceEpub::default());
+    }
+
+    /// The date's first ten bytes were sliced as text: a date in Japanese panicked.
+    #[test]
+    fn a_date_that_is_not_ascii_is_ignored_not_a_panic() {
+        const C: &[u8] =
+            br#"<container><rootfiles><rootfile full-path="o.opf"/></rootfiles></container>"#;
+        for (date, kept) in [
+            ("日本語の日付", None),
+            ("2011-05-03T04:00:00+00:00", Some("2011-05-03")),
+        ] {
+            let opf = format!(
+                r#"<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:date>{date}</dc:date></metadata></package>"#
+            );
+            let epub = crate::fixtures::stored_zip(&[
+                ("META-INF/container.xml", C, C.len() as u64),
+                ("o.opf", opf.as_bytes(), opf.len() as u64),
+            ]);
+            let mut budget = Budget::new(deckle_limits::MAX_BOOK_BYTES);
+            let parsed = SourceEpub::parse(&epub, &mut budget);
+            assert_eq!(parsed.issue_date.as_deref(), kept, "{date}");
+        }
     }
 
     #[test]
