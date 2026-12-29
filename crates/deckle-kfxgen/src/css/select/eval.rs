@@ -511,10 +511,8 @@ impl<'a> Engine<'a> {
                 b,
                 of,
             } => {
-                // `sibling_count` raises for the root: no match.
-                if ix.parent[i] == NONE {
-                    return Ok(false);
-                }
+                // The root is the first and only of its siblings, of its type and of an `of`
+                // list that holds it (kgcss; css_selectors matched it with none of these).
                 let (before, after) = if let Some(list) = *of {
                     let set = self.list_set(list)?;
                     let Ok(k) = set.binary_search(&p) else {
@@ -531,9 +529,6 @@ impl<'a> Engine<'a> {
                 nth_ok(*a, *b, i128::from(count) + 1)
             }
             Filter::Only { of_type } => {
-                if ix.parent[i] == NONE {
-                    return Ok(false);
-                }
                 if *of_type {
                     ix.type_before[i] == 0 && ix.type_after[i] == 0
                 } else {

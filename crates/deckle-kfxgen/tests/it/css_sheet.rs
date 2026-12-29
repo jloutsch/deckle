@@ -235,9 +235,11 @@ fn book_rules_match_calibre_in_text_and_order() {
         "{matched} of {total} files match; differences:\n{}",
         failed.join("\n")
     );
-    // Every spine file of the 26 books, with their 573 rules and 3 font faces.
+    // Every spine file of the 26 books, with their 712 rules under calibre 9.21 (573 under
+    // 9.18: kgcss follows `@import` cycles and keeps `[title="X" i]` and `:nth-child(2 of .k)`)
+    // and 3 font faces.
     assert_eq!((matched, total), (100, 100));
-    assert_eq!((rules_compared, faces_compared), (573, 3));
+    assert_eq!((rules_compared, faces_compared), (712, 3));
 }
 
 /// `rules/001.json` of `css_quirks` (`sheet.xhtml`) without the shorthands Task 6 expands:
@@ -1238,9 +1240,45 @@ fn selectors_as_css_parser_writes_them() {
         ("*|*", &["*|*"]),
         ("|p", &["|p"]),
         ("::before p", &["::before p"]),
+        // Attribute flags and `of`, which calibre 9.21's kgcss 1.5.0 reads and css_parser
+        // dropped, as kgcss writes them (probed in calibre 9.21).
+        ("p, [title=\"X\" i]", &["p", "[title=\"X\" i]"]),
+        ("[title=\"X\"   i]", &["[title=\"X\" i]"]),
+        ("[title=\"X\"\ti]", &["[title=\"X\" i]"]),
+        ("[title=\"X\"\n  i]", &["[title=\"X\" i]"]),
+        ("[title=\"X\"i]", &["[title=\"X\"i]"]),
+        ("[title = \"X\"i ]", &["[title=\"X\"i]"]),
+        ("[ title = \"X\" i ]", &["[title=\"X\" i]"]),
+        ("[title=X i]", &["[title=X i]"]),
+        ("[title=\"X\" I]", &["[title=\"X\" I]"]),
+        ("[title=\"X\" S]", &["[title=\"X\" S]"]),
+        ("[title|=\"X\" i]", &["[title|=\"X\" i]"]),
+        ("[title~=X s]", &["[title~=X s]"]),
+        ("[*|title=\"X\" i]", &["[*|title=\"X\" i]"]),
+        ("[title='a\"b' i]", &["[title=\"a\\\"b\" i]"]),
+        ("[title=\"X\" \\49]", &["[title=\"X\" \\49]"]),
+        ("li:nth-child(2 of .k)", &["li:nth-child(2 of .k)"]),
+        (":nth-child(2   of   .k)", &[":nth-child(2 of .k)"]),
+        (":nth-child( 2 of .k )", &[":nth-child(2 of .k)"]),
+        (":nth-child(2 of\t.k)", &[":nth-child(2 of .k)"]),
+        (":nth-child(2n + 1 of .k)", &[":nth-child(2n + 1 of .k)"]),
+        (":nth-child(2n+1 of .k,.j)", &[":nth-child(2n+1 of .k, .j)"]),
+        (
+            ":nth-child(2n+1 of .k ,  .j)",
+            &[":nth-child(2n+1 of .k, .j)"],
+        ),
+        (":nth-child(2 of .k>li)", &[":nth-child(2 of .k > li)"]),
+        (":NTH-CHILD(2 of .k)", &[":nth-child(2 of .k)"]),
+        (":nth-child(2 OF .k)", &[":nth-child(2 OF .k)"]),
+        (
+            ":nth-child(2 of :not( .a , .b ))",
+            &[":nth-child(2 of :not(.a, .b))"],
+        ),
+        (":nth-child(-2n+3 of .k)", &[":nth-child(-2n+3 of .k)"]),
+        (":nth-child(ODD of .k)", &[":nth-child(ODD of .k)"]),
+        (":nth-child(2N+1 of .k)", &[":nth-child(2N+1 of .k)"]),
+        (":nth-last-child(2 of .k)", &[":nth-last-child(2 of .k)"]),
         // A list with one bad selector is dropped whole.
-        ("p, [title=\"X\" i]", &[]),
-        ("li:nth-child(2 of .k)", &[]),
         (":lang(fr, de)", &[]),
         ("[a=1]", &[]),
         ("ns|p", &[]),

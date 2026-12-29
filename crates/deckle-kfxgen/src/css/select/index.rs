@@ -28,8 +28,9 @@ pub struct DocIndex {
     pub(super) parent: Vec<u32>,
     /// One past the last position in the element's subtree.
     pub(super) end: Vec<u32>,
-    /// The element's index among its parent's child nodes, and how many they are (the root: 0
-    /// of 1). Comments count, as in `sibling_count`, which reads lxml's `index` and `len`.
+    /// The element's index among its parent's child elements, and how many they are (the root:
+    /// 0 of 1). Comments, processing instructions and text do not count: kgcss's `Snapshot`
+    /// holds elements only (probed in calibre 9.21, where css_selectors counted comments).
     pub(super) child_index: Vec<u32>,
     pub(super) siblings: Vec<u32>,
     /// The root is in a namespace (Calibre's `'{' in self.root.tag`), so names drop theirs.
@@ -82,10 +83,10 @@ impl DocIndex {
             }
         }
         let end = (0..n).map(|i| at(i).saturating_add(size[i])).collect();
-        let child_index = nodes.iter().map(|&e| at(dom.node_index(e))).collect();
+        let child_index = nodes.iter().map(|&e| at(dom.index_in_parent(e))).collect();
         let siblings = nodes
             .iter()
-            .map(|&e| dom.parent(e).map_or(1, |p| at(dom.children(p).len())))
+            .map(|&e| dom.parent(e).map_or(1, |p| at(dom.element_count(p))))
             .collect();
         let root_ns = dom.namespace(dom.root()).is_some();
 

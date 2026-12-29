@@ -305,8 +305,12 @@ impl Builder {
             None => {}
             // "The pseudo-element ::%s is not supported"
             Some(PseudoElement::Functional) => return Err(Fail::Invalid),
-            // As a pseudo-element, `::root` filters (`select_selector`).
-            Some(PseudoElement::Named(name)) => self.pseudo(pseudo_fn(name)?, &mut tests),
+            // kgcss matches every element for a pseudo-element of `INAPPROPRIATE_PSEUDO_CLASSES`
+            // and refuses any other: "The pseudo-element ::first-child is not supported"
+            // (probed in calibre 9.21; css_selectors filtered by `::root`, `::first-child` and
+            // the other pseudo-classes).
+            Some(PseudoElement::Named(name)) if INAPPROPRIATE.contains(&name.as_str()) => {}
+            Some(PseudoElement::Named(_)) => return Err(Fail::Invalid),
         }
         self.compounds.push(tests);
         Ok(self.compounds.len() - 1)

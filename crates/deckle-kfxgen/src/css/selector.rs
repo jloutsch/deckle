@@ -6,9 +6,13 @@
 //! pseudo-class and pseudo-element names in lower case; attribute selectors without spaces,
 //! string values in double quotes; `:not()`, `:is()`, `:where()`, `:has()` holding selector
 //! lists, other functions (`:matches()` and `:any()` among them) an expression of identifiers,
-//! numbers, strings, `+` and `-`. A list css_parser cannot read in full is dropped whole: an
-//! attribute flag (`[a="b" i]`), a number as an attribute value, `of` in `:nth-child()`, an undeclared
-//! namespace prefix, anything after a pseudo-element.
+//! numbers, strings, `+` and `-`. A list css_parser cannot read in full is dropped whole: a
+//! number as an attribute value, an undeclared namespace prefix, anything after a
+//! pseudo-element.
+//!
+//! Calibre 9.21 reads selectors with kgcss 1.5.0, which also keeps an attribute flag
+//! (`[a="b" i]`) and `of` in `:nth-child()` and `:nth-last-child()`; those are written as kgcss
+//! writes them (`attribute`, `nth_expression`).
 
 use std::collections::BTreeSet;
 
@@ -215,10 +219,13 @@ fn simple(
                     }
                     let name = name.to_lowercase();
                     let selectors = !element && SELECTOR_FUNCTIONS.contains(&name.as_str());
+                    let nth = !element && matches!(name.as_str(), "nth-child" | "nth-last-child");
                     let arg = p
                         .parse_nested_block(|p| {
                             if selectors {
                                 list(p, ns, depth + 1, true).map(|l| l.join(", "))
+                            } else if nth {
+                                nth_expression(p, ns, depth)
                             } else {
                                 expression(p)
                             }
@@ -254,6 +261,28 @@ fn type_name(p: &mut Parser<'_, '_>) -> Result<String, ()> {
 /// written as they came with white space before the first kept as one space and after the
 /// last dropped.
 fn expression(p: &mut Parser<'_, '_>) -> Result<String, ()> {
+    expression_until_of(p, None)
+}
+
+/// The argument of `:nth-child()` and `:nth-last-child()`: an expression, as [`expression`]
+/// writes it, or `An+B of S` as kgcss 1.5.0 writes it, white space inside An+B kept as one
+/// space and none before it, `of` as spelt, S's selectors joined with `, ` (probed in calibre 9.21:
+/// `:nth-child( 2n + 1 of .k,.j )` is `:nth-child(2n + 1 of .k, .j)`; css_parser dropped the
+/// rule).
+fn nth_expression(
+    p: &mut Parser<'_, '_>,
+    ns: &BTreeSet<String>,
+    depth: usize,
+) -> Result<String, ()> {
+    expression_until_of(p, Some((ns, depth)))
+}
+
+/// [`expression`]; with `of`, an `of` identifier after the first item ends it, and the
+/// selector list after `of` is read with the namespaces and depth given.
+fn expression_until_of(
+    p: &mut Parser<'_, '_>,
+    of: Option<(&BTreeSet<String>, usize)>,
+) -> Result<String, ()> {
     let mut out = String::new();
     let mut space = false;
     let mut any = false;
@@ -266,6 +295,17 @@ fn expression(p: &mut Parser<'_, '_>) -> Result<String, ()> {
             Token::WhiteSpace(_) => {
                 space = true;
                 continue;
+            }
+            Token::Ident(v) if any && of.is_some() && v.eq_ignore_ascii_case("of") => {
+                let Some((ns, depth)) = of else {
+                    // INFALLIBLE: the guard checked `of`.
+                    return Err(());
+                };
+                // `of` as the source spells it (`2 OF .k` stays so).
+                let word = p.slice_from(start).to_owned();
+                let anb = out.trim_start_matches(' ');
+                let selectors = list(p, ns, depth + 1, false)?;
+                return Ok(format!("{anb} {word} {}", selectors.join(", ")));
             }
             Token::QuotedString(_) => {
                 serialize_string(&string_content(p.slice_from(start)).ok_or(())?)
@@ -349,9 +389,27 @@ fn attribute(p: &mut Parser<'_, '_>, ns: &BTreeSet<String>) -> Result<String, ()
         _ => return Err(()),
     };
     out.push_str(&value);
+    // The `i` or `s` flag, as kgcss writes it: after one space when white space comes before
+    // it, its letter as the source spells it (probed in calibre 9.21: `[title="X"   i]` is
+    // `[title="X" i]`, `[title="X" I]` and `[title="X"i]` stay so).
+    let before = p.position();
     p.skip_whitespace();
+    let spaced = p.position() != before;
     if !p.is_exhausted() {
-        return Err(());
+        let start = p.position();
+        match p.next_including_whitespace() {
+            Ok(Token::Ident(flag))
+                if flag.eq_ignore_ascii_case("i") || flag.eq_ignore_ascii_case("s") => {}
+            _ => return Err(()),
+        }
+        if spaced {
+            out.push(' ');
+        }
+        out.push_str(p.slice_from(start));
+        p.skip_whitespace();
+        if !p.is_exhausted() {
+            return Err(());
+        }
     }
     out.push(']');
     Ok(out)

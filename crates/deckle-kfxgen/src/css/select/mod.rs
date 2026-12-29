@@ -21,6 +21,14 @@
 //! reads only `lang`, not `xml:lang`; `:nth-*()` arguments are read by `parse_series`, so `ODD`
 //! is refused and `2 n` is `2n`; class lists split on Python's white space.
 //!
+//! Calibre 9.21 matches with kgcss 1.5.0's `Select` (quirks mode) instead. The port follows it
+//! so far where the calibre 9.21 fixtures need it (rows 9 to 11 of
+//! `docs/superpowers/notes/2026-12-29-calibre-9.21-baseline.md`): structural pseudo-classes
+//! count elements only, not comments or processing instructions, and take the root as the
+//! first and only child; `:nth-child(… of S)` counts S's specificity and needs white space
+//! before `of`; a pseudo-element outside `INAPPROPRIATE_PSEUDO_CLASSES` is refused. The rest
+//! above is css_selectors' until checked against kgcss.
+//!
 //! Hostile input: a selector longer than [`MAX_SELECTOR_BYTES`] is dropped unread; the reading
 //! is iterative but for selector lists, which stop at `MAX_NESTING` levels; a selector of more
 //! than [`MAX_PARTS`] parts is dropped. Evaluation starts each compound from the smallest set

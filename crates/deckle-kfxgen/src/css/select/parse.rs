@@ -259,8 +259,11 @@ impl Reader {
                 for (i, t) in toks.iter().enumerate() {
                     match t {
                         Tok::S => continue,
+                        // kgcss reads `2of` as one token, not An+B (probed in calibre 9.21:
+                        // "Expected an An+B argument, got '2of'"): `of` needs white space
+                        // before it.
                         Tok::Ident(v) if v.eq_ignore_ascii_case("of") => {
-                            if args.is_empty() {
+                            if args.is_empty() || i == 0 || toks[i - 1] != Tok::S {
                                 return Err(Fail::Invalid);
                             }
                             of = Some(self.strict_list(&toks[i + 1..], depth)?);
@@ -504,8 +507,10 @@ pub(super) fn add(a: Spec, b: Spec) -> Spec {
 /// css_parser's count, read from calibre 9.18 (`tests/it/css_select.rs`): ids; classes,
 /// attributes and pseudo-classes, functions of no selectors included; types and
 /// pseudo-elements. `:not()`, `:is()` and `:has()` count their most specific selector, compared
-/// as tuples, `:where()` nothing; css_parser reads `:matches()` as a function of no selectors,
-/// and `:nth-child(… of S)` as one pseudo-class, S adding nothing.
+/// as tuples, `:where()` nothing; css_parser reads `:matches()` as a function of no selectors.
+/// `:nth-child(… of S)` and `:nth-last-child(… of S)` count one pseudo-class and S's most
+/// specific selector, as kgcss 1.5.0 counts them (probed in calibre 9.21: `li:nth-child(2 of
+/// .k)` is (0, 2, 1); css_parser dropped the rule).
 pub(super) fn spec_complex(c: &Complex) -> Spec {
     c.0.iter()
         .flat_map(|(_, compound)| &compound.0)
@@ -536,6 +541,7 @@ fn spec_simple(s: &Simple) -> Spec {
             "where" => ZERO,
             _ => (0, 1, 0),
         },
-        Simple::Function { .. } => (0, 1, 0),
+        Simple::Function { of: Some(list), .. } => add((0, 1, 0), spec_max(list.iter())),
+        Simple::Function { of: None, .. } => (0, 1, 0),
     }
 }

@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Selector matching (phase 2 plan Task 7) against Calibre 9.18's own engine, `css_selectors`:
-//! the matches recorded inside a kfxgen run (`cascade/css_quirks`'s `selectors.xhtml`, where
-//! selector n sets `orphans: n`), the specificity css_parser gave every recorded rule, and
-//! `data/css_select_probe.json`, Calibre's answers for a page and 266 selectors (how it was
-//! made is in the file).
+//! Selector matching (phase 2 plan Task 7) against Calibre's own engine: the matches recorded
+//! inside a kfxgen run under calibre 9.21 (`cascade/css_quirks`'s `selectors.xhtml`, where
+//! selector n sets `orphans: n`), the specificity calibre 9.21 gave every recorded rule,
+//! `data/css_select_probe.json`, Calibre 9.18's `css_selectors` answers for a page and 266
+//! selectors (some probed again in 9.21), and `data/css_select_kgcss_probe.json`, calibre 9.21's
+//! kgcss answers for attribute flags, `of` and siblings (how each was made is in the file).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use deckle_kfx::epub_zip::EpubReader;
 use deckle_kfx::fixtures;
-use deckle_kfxgen::css::{DocIndex, Parsed, Selector, TooLarge, parse_selector, select};
+use deckle_kfxgen::css::{
+    DocIndex, Origin, Parsed, Selector, TooLarge, parse_selector, parse_sheet, select,
+};
 use deckle_kfxgen::dom::{self, Dom, NodeId};
 use deckle_limits::MAX_SELECTOR_WORK;
 use serde_json::Value;
@@ -172,7 +175,8 @@ fn selector_matches_agree_with_calibre() {
             ));
         }
     }
-    assert_eq!(compared, 39, "selectors.xhtml's rules");
+    // 41 under calibre 9.21: kgcss keeps `[title="X" i]` and `:nth-child(2 of .k)`.
+    assert_eq!(compared, 41, "selectors.xhtml's rules");
     assert!(
         failed.is_empty(),
         "{agreed} of {compared} agree; differ:\n{}",
@@ -298,9 +302,175 @@ fn probed_selectors_agree_with_calibre() {
     assert_eq!(agreed + PROBE_DIVERGENCES.len(), cases.len());
 }
 
+/// Cases of `data/css_select_kgcss_probe.json` the port does not follow yet, for a reason
+/// outside rows 9 to 11 of the calibre 9.21 baseline note: (selector, why).
+const KGCSS_LATER: [(&str, &str); 1] = [(
+    "#d [title=\"X\" /**/ i]",
+    "kgcss keeps a comment in the selector text; the port's sheet drops it, so its selector \
+     reader never sees one (Task 1e)",
+)];
+
+/// An element as the kgcss probe names it: its id, else the local names and element indexes
+/// from the root (`html0/body1`).
+fn probe_name(dom: &Dom, n: NodeId) -> String {
+    if let Some(id) = dom.attr(n, "id") {
+        return id.to_owned();
+    }
+    let mut parts = Vec::new();
+    let mut at = Some(n);
+    while let Some(e) = at {
+        parts.push(format!("{}{}", dom.tag(e), dom.index_in_parent(e)));
+        at = dom.parent(e);
+    }
+    parts.reverse();
+    parts.join("/")
+}
+
+/// Rows 9 to 11 of the calibre 9.21 baseline note, against kgcss 1.5.0's `Select` as calibre
+/// 9.21's Stylizer runs it (how the file was made is in it): the `i` and `s` attribute flags
+/// on every operator, `:nth-child(… of S)` and `:nth-last-child(… of S)` with their
+/// specificity, and comments, processing instructions and text between elements for every
+/// structural pseudo-class and combinator, the root among them. Each selector is also read as
+/// a sheet's rule, and the port must write the text kgcss writes.
+#[test]
+fn kgcss_answers_for_flags_of_and_siblings() {
+    let probe = read(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/it/data/css_select_kgcss_probe.json"),
+    );
+    let doms: BTreeMap<String, Dom> = probe["pages"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, body)| (name.clone(), page(body.as_str().unwrap())))
+        .collect();
+    let later: BTreeMap<&str, &str> = KGCSS_LATER.into_iter().collect();
+    let cases = probe["cases"].as_array().unwrap();
+    let mut failed = Vec::new();
+    for case in cases {
+        let selector = case["selector"].as_str().unwrap();
+        if later.contains_key(selector) {
+            continue;
+        }
+        let text = case["text"].as_str().unwrap();
+        let dom = &doms[case["page"].as_str().unwrap()];
+        let want_spec: Vec<u32> = serde_json::from_value(case["specificity"].clone()).unwrap();
+        let got = match parse_selector(text) {
+            Parsed::Ok {
+                selector: sel,
+                specificity,
+                ..
+            } => {
+                let names: Vec<String> = run(&sel, dom)
+                    .into_iter()
+                    .map(|n| probe_name(dom, n))
+                    .collect();
+                Some((names, specificity))
+            }
+            Parsed::Dropped => None,
+        };
+        let agrees = match (&got, case.get("matches")) {
+            (Some((names, spec)), Some(want)) => {
+                let want: Vec<String> = serde_json::from_value(want.clone()).unwrap();
+                *names == want && *spec == (want_spec[0], want_spec[1], want_spec[2])
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if !agrees {
+            failed.push(format!("{text:?}: got {got:?}, want {case}"));
+        }
+        // kgcss keeps a rule whose selector `Select` refuses; the port's sheet drops some of
+        // them (Task 1e), so only the selectors that match are read as rules here.
+        if case.get("matches").is_none() {
+            continue;
+        }
+        let sheet = parse_sheet(
+            &format!("{selector} {{ orphans: 1 }}"),
+            Origin::Book,
+            "",
+            0,
+            &mut |_| None,
+        )
+        .unwrap();
+        let written: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
+        if written != [text] {
+            failed.push(format!("{selector:?}: written {written:?}, want {text:?}"));
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {} differ:\n{}",
+        failed.len(),
+        cases.len(),
+        failed.join("\n")
+    );
+    assert_eq!(cases.len(), 667);
+}
+
+/// Row 11 of the calibre 9.21 baseline note, as in `comments_in_tree`: kgcss counts elements
+/// only, so a comment or processing instruction before an element leaves it the first child,
+/// and the root is the first and only child of its parent (probed in calibre 9.21).
+#[test]
+fn comments_are_not_siblings() {
+    let dom = page(
+        "<div id=\"a\"><!-- c --><p id=\"a1\">1</p><?pi x?></div>\
+         <div id=\"b\"><!-- c --><p id=\"b1\">1</p><!-- c --><p id=\"b2\">2</p></div>",
+    );
+    let names = |text: &str| -> Vec<String> {
+        let (sel, ..) = ok(text);
+        run(&sel, &dom)
+            .into_iter()
+            .map(|n| probe_name(&dom, n))
+            .collect()
+    };
+    assert_eq!(names("p:first-child"), ["a1", "b1"]);
+    assert_eq!(names("p:only-child"), ["a1"]);
+    assert_eq!(names("p:nth-child(2)"), ["b2"]);
+    assert_eq!(names("p:last-child"), ["a1", "b2"]);
+    assert_eq!(
+        names(":first-child"),
+        [
+            "html0",
+            "html0/head0",
+            "html0/head0/title0",
+            "a",
+            "a1",
+            "b1"
+        ]
+    );
+    assert_eq!(names(":root:only-child:nth-last-of-type(1)"), ["html0"]);
+}
+
+/// A hostile `:nth-child(… of S)` over 10,000 siblings with a comment between each two: every
+/// element tested is charged for every test of its compound, those a failed test skips
+/// included, so repeating it stops at the work limit instead of running on.
+#[test]
+fn nth_child_of_over_ten_thousand_siblings_stops_at_the_limit() {
+    let dom = page(&format!(
+        "<ul>{}</ul><p>x</p>",
+        "<li class=\"k\">a</li><!-- c --><li>b</li><?pi x?>".repeat(5_000)
+    ));
+    let index = DocIndex::new(&dom);
+    let (sel, ..) = ok("li:nth-child(2 of .k)");
+    assert_eq!(select(&sel, &dom, &index).unwrap().len(), 1);
+    let (sel, ..) = ok("li:nth-child(2 of :nth-child(odd of li:nth-last-child(n of *)))");
+    assert_eq!(select(&sel, &dom, &index).unwrap().len(), 1);
+    assert!(index.work() >= 20_000, "{}", index.work());
+    let hostile = format!(
+        "li:nth-child(2 of .k){}",
+        ":nth-child(2n+1 of .k, li:not(.k))".repeat(40)
+    );
+    let done = timed("hostile nth-child of", || {
+        until_too_large(&dom, std::iter::repeat_n(hostile, 10_000))
+    });
+    assert!(done < 1_000, "{done}");
+}
+
 #[test]
 fn specificity_cases() {
-    // From css_parser 1.1.1 inside calibre 9.18 (`Selector.specificity`).
+    // From css_parser 1.1.1 inside calibre 9.18 (`Selector.specificity`), but the `of` cases,
+    // from kgcss 1.5.0 inside calibre 9.21.
     for (text, want) in [
         ("*", (0, 0, 0)),
         ("svg|svg", (0, 0, 1)),
@@ -321,16 +491,19 @@ fn specificity_cases() {
         ("p::first-letter", (0, 0, 2)),
         ("p:first-line", (0, 0, 2)),
         (":before", (0, 0, 1)),
-        ("p::first-child", (0, 0, 2)),
         (":is(p::before, li)", (0, 0, 2)),
         (":where(p::before)", (0, 0, 0)),
         (":is(p:hover, li)", (0, 1, 1)),
         (":first-child:root", (0, 2, 0)),
         ("p:descendant(x)", (0, 1, 1)),
-        // The `of` list adds nothing: the pseudo-class counts as one class.
-        ("li:nth-child(2n+1 of li)", (0, 1, 1)),
-        (":nth-last-child(1 of span)", (0, 1, 0)),
-        (":nth-child(2 of li span)", (0, 1, 0)),
+        // kgcss 1.5.0 (calibre 9.21) counts the pseudo-class as one class plus the most
+        // specific selector of the `of` list; css_parser dropped these rules.
+        ("li:nth-child(2n+1 of li)", (0, 1, 2)),
+        (":nth-last-child(1 of span)", (0, 1, 1)),
+        (":nth-child(2 of li span)", (0, 1, 2)),
+        (":nth-last-child(2 of #a, .b c)", (1, 1, 0)),
+        (":nth-child(1 of :where(#a))", (0, 1, 0)),
+        (":nth-last-child(1 of :is(#a, p))", (1, 1, 0)),
         // css_parser reads :matches() as a function of no selectors.
         (":matches(p)", (0, 1, 0)),
         ("a > b + c ~ d", (0, 0, 4)),
@@ -366,6 +539,10 @@ fn marker_rule_is_dropped() {
         ":has(:has(b))",
         "li:nth-child(ODD)",
         "p:lang(en, fr)",
+        // kgcss refuses a pseudo-element outside INAPPROPRIATE_PSEUDO_CLASSES.
+        "p::first-child",
+        "::root",
+        "p::empty",
         "",
         "p >",
     ] {
