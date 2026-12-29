@@ -99,6 +99,20 @@ fn box_width_px(css: Option<&Resolved>) -> Result<Option<f64>, ItemError> {
     Ok(Some(py::py_float(&mag).unwrap_or(0.0) * px))
 }
 
+/// `_css_border(css), _box_padding(css) or {}`, as `_inline_layer` reads them of an inline
+/// element (kfxgen #859): the border as the model holds it (None when no side is drawn), and
+/// the padding's `(side, value)` pairs in `_BORDER_SIDES` order, none when it has none.
+pub(crate) fn border_and_padding(
+    css: Option<&Resolved>,
+) -> Result<(PyValue, Vec<(PyValue, PyValue)>), ItemError> {
+    let border = border_py(&css_border(css)?);
+    let padding = match box_padding(css)? {
+        PyValue::Dict(pairs) => pairs,
+        _ => Vec::new(),
+    };
+    Ok((border, padding))
+}
+
 /// `_box_padding(css)`: a box's padding per side, in its own ems or `("%", n)`, or None when
 /// it has none.
 pub(super) fn box_padding(css: Option<&Resolved>) -> Result<PyValue, ItemError> {

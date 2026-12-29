@@ -274,7 +274,7 @@ const FILL_TAGS: [&str; 9] = [
 /// `_BORDER_SIDES` (and `_SIDES`, the same four).
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
 /// `_VERTICAL_SLOTS`: the physical side each of kfxgen's slots takes in vertical-rl text.
-fn vertical_side(slot: &str) -> &'static str {
+pub(crate) fn vertical_side(slot: &str) -> &'static str {
     match slot {
         "top" => "right",
         "bottom" => "left",

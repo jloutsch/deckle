@@ -121,14 +121,23 @@ that Ion type, and for an entry whose kind or label isn't a string but whose key
 ## Directions and languages of another shape
 
 The converter writes a `bidi` dict of `lang`, `unicode_bidi` and `direction` strings and a
-`set_here` tuple of those names (`_bidi`, `converter.py:690`), and an inline element's
-direction flag as `("bidi", (serial, depth, ((key, value), ...)))` of the same keys
-(`make_bidi_flag`, `inline_style.py:429`). The port reads exactly those; anything else is a
+`set_here` tuple of those names (`_bidi`, `converter.py:690`). It writes an inline element's
+direction flag as `("bidi", (serial, depth, ((key, value), ...)))`, its keys sorted, of five
+keys at most (`make_bidi_flag`, `inline_style.py:489`; `_inline_layer`, `converter.py:2264`,
+kfxgen cbdec7b): `lang`, `unicode_bidi` and `direction` strings, and since cbdec7b (#859)
+`border` as `((side, (style, pt, colour or None)), ...)` and `padding` as `((side, ems or ("%",
+n)), ...)`, the sides sorted. The port reads exactly those; anything else is a
 `GenerateError::Model` naming the dict or the runs. So is a direction or unicode-bidi that
 `_BIDI_SYMBOLS` (`native_generator.py:72`) doesn't have, even where kfxgen would not write it:
 kfxgen raises `KeyError` only on one it writes, and writes a book for one `_bidi_diff` leaves
-out. kfxgen also writes a book for a key it doesn't read, which it ignores, and for a value of
-another type that `_bidi_diff` leaves out. A run carrying two languages alone is
+out. kfxgen also writes a book for a key it doesn't read, which it ignores (a block's `bidi`
+holding a `border`, say), and for a value of another type that `_bidi_diff` leaves out. Of a
+border or padding, kfxgen raises on a pair it can't unpack, a width or padding that isn't a
+number, and a side `_BORDER_SIDE_KEYS` or `_RUN_PADDING_KEYS` doesn't have, but only for a side
+it writes: it writes a book for an unknown side whose style it doesn't draw or whose padding is
+0, which the port refuses. A key the flag holds empty (`("lang", "")`) is unset in the port, so
+a layer whose border and padding a link's underline takes (`_is_link_underline`) and that holds
+only such a key is no layer, where kfxgen keeps it. A run carrying two languages alone is
 `GenerateError::Unsupported`: kfxgen would write the first in set order.
 
 ## Rubies of another shape

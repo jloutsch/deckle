@@ -666,13 +666,14 @@ fn a_fill_kfxgen_would_raise_on_is_read_as_calibre_passes_it() {
 
 /// 253 nested `<div>`s drawn inline, each holding a word of its own so that none is unwrapped,
 /// round "x" and empty `<span>`s: each `<div>` looks through all below it, charged to the
-/// file's budget (DIVERGENCES.md, "The block walk"). 1,832 spans convert; 1,833 are refused,
-/// where kfxgen makes its one paragraph.
+/// file's budget (DIVERGENCES.md, "The block walk"). 1,824 spans convert; 1,825 are refused,
+/// where kfxgen makes its one paragraph. Each span's border and padding, read since kfxgen
+/// cbdec7b (#859), are charged too.
 #[test]
 fn nested_divs_drawn_inline_round_many_spans_are_refused_past_the_budget() {
     let got = on_big_stack(|| {
         let dir = tempfile::tempdir().unwrap();
-        [1_832, 1_833].map(|spans| {
+        [1_824, 1_825].map(|spans| {
             let body = format!(
                 "<head><title>T</title><style>.w {{ display: inline }}</style></head>\
                  <body>{}x{}{}</body>",

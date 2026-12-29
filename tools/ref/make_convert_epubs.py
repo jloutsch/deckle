@@ -1281,6 +1281,47 @@ def wrapper_floats(out):
     )
 
 
+def inline_borders(out):
+    """Borders and the padding inside them on words in a sentence, which kfxgen cbdec7b writes
+    on one run (kfxgen #859): a box round bold words, one side in a colour, a line under exactly
+    a link's words (not drawn) and a box round a link (drawn), a box with a direction and a
+    language, a % padding in a heading, and boxes in a vertical-rl page, whose padding is in a
+    block's slots there: one even, one of four sides of their own."""
+    words = page(
+        "Borders",
+        "<h1>Inline borders</h1>\n"
+        '<p>a <span class="b">boxed <b>word</b></span> b</p>\n'
+        '<p><span class="s">side</span></p>\n'
+        '<p><a class="u" href="#t">link</a> and '
+        '<span class="b"><a href="#t">in box</a></span></p>\n'
+        '<p><span class="b" dir="rtl" lang="he">\u05e9\u05dc\u05d5\u05dd</span></p>\n'
+        '<h2>H <span class="p">pct</span></h2>\n'
+        '<p id="t">The end.</p>',
+    )
+    vertical = page(
+        "縦書き",
+        '<h1>縦書き</h1>\n<p>縦書きの<span class="b">囲み</span>文章です。</p>\n'
+        '<p>四辺<span class="v4">別々</span>です。</p>',
+        lang="ja",
+        body_attrs=' class="vrl"',
+    )
+    css = CSS + (
+        ".b { border: 1px solid red; padding: 0.2em }\n"
+        ".s { border-left: 2px solid blue }\n"
+        "a.u { border-bottom: 1px solid }\n"
+        ".p { border: 1px solid; padding: 5% }\n"
+        ".v4 { border: 1px solid; padding: 0.1em 0.2em 0.3em 0.4em }\n"
+        ".vrl { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl }\n"
+    )
+    book(
+        out,
+        "inline_borders",
+        "Inline Borders",
+        [("words", "Borders", words), ("vertical", "縦書き", vertical)],
+        css=css,
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1305,6 +1346,7 @@ def main(out):
         table_spacing,
         block_span_pictures,
         wrapper_floats,
+        inline_borders,
     ):
         build(out)
 

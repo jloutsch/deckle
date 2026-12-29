@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Inline runs, links and anchors against kfxgen's KFX (phase 1 plan, Task 6).
+use std::collections::HashMap;
+
+use deckle_kfx::ion::{Struct, Value};
+use deckle_kfxgen::convert::{ConvertOptions, convert};
 use deckle_kfxgen::generate::{GenerateError, generate};
 use deckle_kfxgen::load::load_model;
 use deckle_kfxgen::pyvalue::PyValue;
 
+use crate::convert_book::book_of_pages;
 use crate::generate_skeleton::matches_kfxgen;
 
 #[test]
@@ -47,6 +52,14 @@ fn links_matches_kfxgen() {
 #[test]
 fn span_margins_matches_kfxgen() {
     matches_kfxgen("span_margins");
+}
+
+/// Borders and the padding inside them on words in a sentence, one run each with what is
+/// inside layered on it, a line under exactly a link's words left out, and boxes in a
+/// vertical-rl page (#859, kfxgen cbdec7b).
+#[test]
+fn inline_borders_matches_kfxgen() {
+    matches_kfxgen("inline_borders");
 }
 
 /// The value at `key` of a Python dict.
@@ -215,4 +228,318 @@ fn a_run_margin_kfxgen_cant_write_is_a_model_error() {
         ))
     ));
     assert!(with_margins(vec![("run-margin-left", "1e300", "$319")]).is_ok());
+}
+
+/// The paragraph before the one a test reads, so that one is not the book's first.
+const FILLER: &str = "<p>Once upon a time there was a long opening paragraph.</p>";
+
+/// Each run of the paragraph "a INNER z" in a `tag` of a book styled `css`: its text and its
+/// `$157`, from the KFX the port makes of it. kfxgen cbdec7b's `_runs`
+/// (tests/unit/test_inline_borders.py), through the port's converter and calibre's cascade
+/// rather than a stub resolver, so each class is given in CSS.
+fn runs_of(inner: &str, css: &str, tag: &str) -> Vec<(String, Struct)> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.epub");
+    let page = format!(
+        "<head><title>T</title><style>.i {{ font-style: italic }}\n{css}</style></head>\
+         <body>{FILLER}<{tag}>a {inner} z</{tag}></body>"
+    );
+    book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    let kfx = generate(&got.model).unwrap();
+    let frags = || kfx.fragments.iter();
+    let named = |kind: &str| -> HashMap<String, &Value> {
+        frags()
+            .filter(|f| f.ftype.as_str() == kind)
+            .filter_map(|f| Some((f.fid.as_ref()?.as_str().to_owned(), &f.value)))
+            .collect()
+    };
+    let styles = named("$157");
+    let texts = named("$145");
+    let mut entries = Vec::new();
+    fn walk<'a>(v: &'a Value, out: &mut Vec<&'a Struct>) {
+        let Some(s) = v.as_struct() else { return };
+        out.push(s);
+        for kid in s.get("$146").and_then(Value::as_list).into_iter().flatten() {
+            walk(kid, out);
+        }
+    }
+    for f in frags().filter(|f| f.ftype.as_str() == "$259") {
+        walk(&f.value, &mut entries);
+    }
+    let sym = |v: Option<&Value>| v.and_then(Value::as_sym).map(|s| s.as_str().to_owned());
+    for e in entries {
+        let Some(r) = e.get("$145").and_then(Value::as_struct) else {
+            continue;
+        };
+        let content = texts[&sym(r.get("name")).unwrap()];
+        let index = r.get("$403").and_then(Value::as_int).unwrap() as usize;
+        let text = content
+            .as_struct()
+            .unwrap()
+            .get("$146")
+            .unwrap()
+            .as_list()
+            .unwrap()[index]
+            .as_str()
+            .unwrap();
+        if !text.starts_with("a ") {
+            continue;
+        }
+        let chars: Vec<char> = text.chars().collect();
+        return (e.get("$142").and_then(Value::as_list).into_iter().flatten())
+            .map(|run| {
+                let run = run.as_struct().unwrap();
+                let at = |k: &str| run.get(k).and_then(Value::as_int).unwrap() as usize;
+                let (start, len) = (at("$143"), at("$144"));
+                let style = sym(run.get("$157"))
+                    .and_then(|n| styles.get(&n)?.as_struct().cloned())
+                    .unwrap_or_default();
+                (chars[start..start + len].iter().collect(), style)
+            })
+            .collect();
+    }
+    panic!("no paragraph \"a ...\"")
+}
+
+/// A `$157` length as (magnitude, unit).
+fn length_of(style: &Struct, key: &str) -> (f64, String) {
+    let m = style.get(key).and_then(Value::as_struct).unwrap();
+    let Some(Value::Decimal(d)) = m.get("$307") else {
+        panic!("{key}: no decimal")
+    };
+    let n = d.coefficient as f64 * 10f64.powi(d.exponent);
+    let unit = m.get("$306").and_then(Value::as_sym).unwrap().as_str();
+    (n, unit.to_owned())
+}
+
+fn has(style: &Struct, key: &str) -> bool {
+    style.get(key).is_some()
+}
+
+fn symbol(style: &Struct, key: &str) -> String {
+    style
+        .get(key)
+        .and_then(Value::as_sym)
+        .unwrap()
+        .as_str()
+        .to_owned()
+}
+
+/// The texts of the runs `pick` keeps.
+fn texts(runs: &[(String, Struct)], pick: impl Fn(&Struct) -> bool) -> Vec<String> {
+    runs.iter()
+        .filter(|(_, s)| pick(s))
+        .map(|(t, _)| t.clone())
+        .collect()
+}
+
+/// One side or all drawn: `$93` all, `$94`..`$97` one each (#859's `_bordered`).
+fn bordered(style: &Struct) -> bool {
+    ["$93", "$94", "$95", "$96", "$97"]
+        .iter()
+        .any(|k| has(style, k))
+}
+
+/// kfxgen's BOX: an inline element with all four sides solid, 1px.
+const BOX: &str = ".b { border: 1px solid black }";
+/// kfxgen's LINE: only a line under the words, in red.
+const LINE: &str = ".b { border-bottom: 1px solid rgb(204, 0, 0) }";
+
+/// B01: a bordered run is written with its border, black written as no colour.
+#[test]
+fn a_bordered_run_is_written_with_its_border() {
+    let runs = runs_of(r#"<span class="b">one two</span>"#, BOX, "p");
+    let [(text, style)] = &runs[..] else {
+        panic!("{runs:?}")
+    };
+    assert_eq!(text, "one two");
+    assert_eq!(length_of(style, "$93"), (0.45, "$318".into()));
+    assert_eq!(symbol(style, "$88"), "$328");
+    assert!(!has(style, "$83"));
+}
+
+/// B07: the bottom side alone, dotted and green.
+#[test]
+fn a_bordered_run_of_one_side_has_its_colour() {
+    let css = ".b { border-bottom: 2px dotted rgb(0, 136, 0) }";
+    let runs = runs_of(r#"<span class="b">one</span>"#, css, "p");
+    let [(_, style)] = &runs[..] else {
+        panic!("{runs:?}")
+    };
+    assert_eq!(length_of(style, "$96"), (0.9, "$318".into()));
+    assert_eq!(symbol(style, "$91"), "$331");
+    assert_eq!(style.get("$86").and_then(Value::as_int), Some(0xFF00_8800));
+    for k in ["$93", "$88", "$94", "$95", "$97"] {
+        assert!(!has(style, k), "{k}");
+    }
+}
+
+/// B24: three runs of words, one box round them all.
+#[test]
+fn bold_and_italic_inside_a_border_stay_in_one_box() {
+    let inner = r#"<span class="b">one <i class="i">two</i> three</span>"#;
+    let runs = runs_of(inner, BOX, "p");
+    assert_eq!(texts(&runs, |s| has(s, "$93")), ["one two three"]);
+    assert_eq!(texts(&runs, |s| has(s, "$12") && !has(s, "$93")), ["two"]);
+}
+
+/// B25.
+#[test]
+fn a_box_inside_a_box_is_two_runs() {
+    let inner = r#"<span class="b">one <span class="b">two</span> three</span>"#;
+    let runs = runs_of(inner, BOX, "p");
+    assert_eq!(texts(&runs, |s| has(s, "$93")), ["one two three", "two"]);
+}
+
+/// Q01's two `<kbd>`.
+#[test]
+fn two_boxes_side_by_side_stay_two() {
+    let inner = r#"<span class="b">one</span><span class="b">two</span>"#;
+    let runs = runs_of(inner, BOX, "p");
+    assert_eq!(texts(&runs, |s| has(s, "$93")), ["one", "two"]);
+}
+
+/// G12: 8px is 3.6pt whatever the run's size, 0.15 of a 2em run's em.
+#[test]
+fn a_bordered_runs_padding_is_in_its_own_ems() {
+    let css = ".b { border: 1px solid black; font-size: 2em; padding: 8px 8px 8px 0.5em }";
+    let runs = runs_of(r#"<span class="b">one</span>"#, css, "p");
+    let [(_, style)] = &runs[..] else {
+        panic!("{runs:?}")
+    };
+    let em = |n: f64| (n, "$308".to_owned());
+    assert_eq!(length_of(style, "$52"), em(0.15));
+    assert_eq!(length_of(style, "$53"), em(0.5));
+    assert_eq!(length_of(style, "$54"), em(0.15));
+    assert_eq!(length_of(style, "$55"), em(0.15));
+}
+
+/// G02.
+#[test]
+fn a_bordered_runs_percentage_padding_stays_one() {
+    let css = ".b { border: 1px solid black; padding-left: 5% }";
+    let runs = runs_of(r#"<span class="b">one</span>"#, css, "p");
+    let [(_, style)] = &runs[..] else {
+        panic!("{runs:?}")
+    };
+    assert_eq!(length_of(style, "$53"), (5.0, "$314".into()));
+    assert!(!has(style, "$52"));
+}
+
+#[test]
+fn padding_without_a_border_is_not_written() {
+    let runs = runs_of(
+        r#"<span class="b">one</span>"#,
+        ".b { padding-left: 1em }",
+        "p",
+    );
+    assert!(runs.is_empty(), "{runs:?}");
+}
+
+/// G08.
+#[test]
+fn a_bordered_runs_language_and_direction_are_on_the_same_run() {
+    let inner = r#"<span class="b" dir="rtl" lang="fr">one</span>"#;
+    let runs = runs_of(inner, BOX, "p");
+    let [(_, style)] = &runs[..] else {
+        panic!("{runs:?}")
+    };
+    for k in ["$93", "$682", "$674", "$10"] {
+        assert!(has(style, k), "{k}");
+    }
+}
+
+/// H01.
+#[test]
+fn a_bordered_run_in_a_heading() {
+    let runs = runs_of(r#"<span class="b">one</span>"#, BOX, "h2");
+    assert_eq!(texts(&runs, |s| has(s, "$93")), ["one"]);
+}
+
+/// Previewer gives a line under exactly a link's words a colour that shows nothing, as the
+/// Kindle underlines links itself: J01, J07, N10 (the link's own), J10 (a web link), R01 (a
+/// span inside the link), R02 (a span round it), R12 (deeper round it).
+#[test]
+fn a_line_under_exactly_a_links_words_is_not_drawn() {
+    for inner in [
+        r##"<a class="b" href="#z">one <b>two</b></a>"##,
+        r#"<a class="b" href="http://example.com/">one</a>"#,
+        r##"<a href="#z"><span class="b">one</span></a>"##,
+        r##"<span class="b"><a href="#z">one</a></span>"##,
+        r##"<span class="b"><b><a href="#z">one</a></b></span>"##,
+    ] {
+        let runs = runs_of(&format!(r#"{inner}<i id="z"/>"#), LINE, "p");
+        assert!(texts(&runs, bordered).is_empty(), "{inner}: {runs:?}");
+    }
+}
+
+/// S01-S03, S05, S09: only a padding below the words brings the line back.
+#[test]
+fn side_and_top_padding_dont_bring_a_links_line_back() {
+    let css =
+        format!("{LINE}\n.b {{ padding-top: 0.2em; padding-left: 0.2em; padding-right: 0.2em }}");
+    let inner = r##"<a class="b" href="#z">one</a><i id="z"/>"##;
+    let runs = runs_of(inner, &css, "p");
+    assert!(texts(&runs, bordered).is_empty(), "{runs:?}");
+}
+
+/// As K01: the line round them is gone, not left as a run with the link alone and the box on
+/// a second.
+#[test]
+fn a_hidden_line_leaves_the_link_and_its_box_one_run() {
+    let css = format!("{LINE}\n.box {{ border: 1px solid black }}");
+    let inner = r##"<span class="b"><a class="box" href="#z">one</a></span><i id="z"/>"##;
+    let runs = runs_of(inner, &css, "p");
+    let [(text, style)] = &runs[..] else {
+        panic!("{runs:?}")
+    };
+    assert_eq!(text, "one");
+    assert!(has(style, "$93") && !has(style, "$96"));
+}
+
+#[test]
+fn a_direction_on_a_hidden_lines_run_stays() {
+    let inner = r##"<a class="b" dir="rtl" href="#z">one</a><i id="z"/>"##;
+    let runs = runs_of(inner, LINE, "p");
+    assert_eq!(texts(&runs, |s| has(s, "$682")), ["one"]);
+    assert!(texts(&runs, |s| has(s, "$96")).is_empty());
+}
+
+/// J04 (all sides), N01 (top and bottom), N03 (all but the bottom), N07, S04, S06 (a padding
+/// below the words).
+#[test]
+fn a_links_other_borders_are_drawn() {
+    for css in [
+        BOX.to_owned(),
+        format!("{LINE}\n.b {{ border-top: 1px solid black }}"),
+        ".b { border: 1px solid black; border-bottom: none }".to_owned(),
+        format!("{LINE}\n.b {{ padding-bottom: 1px }}"),
+    ] {
+        let inner = r##"<a class="b" href="#z">one</a><i id="z"/>"##;
+        let runs = runs_of(inner, &css, "p");
+        assert_eq!(texts(&runs, bordered), ["one"], "{css}");
+    }
+}
+
+/// N11 (no href), N12 (a named anchor), R04 (a span opening a link), and one ending it.
+#[test]
+fn a_line_under_words_that_are_not_just_a_link_is_drawn() {
+    for inner in [
+        r#"<a class="b">one</a>"#,
+        r#"<a class="b" id="n">one</a>"#,
+        r##"<a href="#z"><span class="b">one</span> two</a><i id="z"/>"##,
+        r##"<a href="#z">two <span class="b">one</span></a><i id="z"/>"##,
+    ] {
+        let runs = runs_of(inner, LINE, "p");
+        assert_eq!(texts(&runs, bordered), ["one"], "{inner}");
+    }
+}
+
+/// R03.
+#[test]
+fn a_line_under_a_link_and_more_is_drawn() {
+    let inner = r##"<span class="b">two <a href="#z">one</a></span><i id="z"/>"##;
+    let runs = runs_of(inner, LINE, "p");
+    assert_eq!(texts(&runs, bordered), ["two one"]);
 }

@@ -373,18 +373,20 @@ pub fn make_turn_flag(serial: i64, mode: &str, turned: &str, spans: &[Span]) -> 
     )
 }
 
-/// ("bidi", (serial, depth, ((key, value), ...))), the keys sorted (#710).
-pub fn make_bidi_flag(serial: i64, depth: i64, keys: &[(&str, &str)]) -> Flag {
+/// ("bidi", (serial, depth, ((key, value), ...))), the keys sorted (#710): border, direction,
+/// lang, padding, unicode_bidi, those set (#859). Each key is there once, so sorting the pairs
+/// is sorting the keys.
+pub fn make_bidi_flag(serial: i64, depth: i64, keys: &[(&str, PyValue)]) -> Flag {
     let mut keys = keys.to_vec();
-    keys.sort();
+    keys.sort_by(|a, b| a.0.cmp(b.0));
     pair(
         BIDI_FLAG,
         PyValue::Tuple(vec![
             PyValue::Int(serial),
             PyValue::Int(depth),
             PyValue::Tuple(
-                keys.iter()
-                    .map(|(k, v)| PyValue::Tuple(vec![text(k), text(v)]))
+                keys.into_iter()
+                    .map(|(k, v)| PyValue::Tuple(vec![text(k), v]))
                     .collect(),
             ),
         ]),
@@ -2047,7 +2049,7 @@ mod tests {
         // isdigit() and int() read any decimal digit.
         assert_eq!(nested_shift(&f("sub@\u{661}")), Some(("sub", 1, false)));
         assert_eq!(
-            make_bidi_flag(3, 1, &[("lang", "fr"), ("direction", "rtl")]).to_py(),
+            make_bidi_flag(3, 1, &[("lang", s("fr")), ("direction", s("rtl"))]).to_py(),
             PyValue::Tuple(vec![
                 s("bidi"),
                 PyValue::Tuple(vec![
@@ -2059,6 +2061,31 @@ mod tests {
                     ]),
                 ]),
             ])
+        );
+        // kfxgen cbdec7b's five keys, sorted: border, direction, lang, padding, unicode_bidi.
+        let keys = [
+            ("unicode_bidi", s("isolate")),
+            ("padding", PyValue::Tuple(Vec::new())),
+            ("lang", s("he")),
+            ("direction", s("rtl")),
+            ("border", PyValue::Tuple(Vec::new())),
+        ];
+        let PyValue::Tuple(flag) = make_bidi_flag(1, 1, &keys).to_py() else {
+            panic!("a tuple")
+        };
+        let PyValue::Tuple(value) = &flag[1] else {
+            panic!("a tuple")
+        };
+        let PyValue::Tuple(pairs) = &value[2] else {
+            panic!("a tuple")
+        };
+        let names: Vec<&str> = pairs
+            .iter()
+            .filter_map(|p| p.as_list()?.first()?.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["border", "direction", "lang", "padding", "unicode_bidi"]
         );
     }
 

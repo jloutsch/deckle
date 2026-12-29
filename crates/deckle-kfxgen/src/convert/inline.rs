@@ -26,8 +26,9 @@ use std::cell::Cell;
 
 use deckle_limits::MAX_DEPTH;
 
-use super::bidi::inline_bidi;
+use super::bidi::{InlineBidi, inline_bidi};
 use super::block_style::font_families;
+use super::blocks::border_and_padding;
 use super::font_table::{parse_style, parse_weight};
 use super::href::{external_target, resolve_link_target};
 use super::inline_style::{
@@ -46,7 +47,7 @@ use super::pictures::{
     svg_text_paragraphs,
 };
 use super::quotes::{QCss, QMarks, document_q_marks, plain_attr};
-use super::resolver::{Resolved, Resolver};
+use super::resolver::{Resolved, Resolver, vertical_side};
 use super::{Error, ItemError};
 use crate::book::File;
 use crate::css;
@@ -312,6 +313,65 @@ pub(super) fn keyword(css: Option<&Resolved>, key: &str) -> Result<String, ItemE
         return Ok(String::new());
     };
     Ok(py::strip(&text_of(css.get(key)?)).to_lowercase())
+}
+
+/// `_inline_layer(elem, css)` (kfxgen cbdec7b, #859): what an inline element writes as one run
+/// over its whole text, its direction (`_inline_bidi`) and, when it is drawn `inline` or
+/// `inline-block` and not floated, its border with the padding inside it. A vertical-rl
+/// file's padding is in a block's slots there (`_vertical_box`); a run's goes back to its own
+/// sides, unless the element is a vertical one in a horizontal block.
+fn inline_layer(dom: &Dom, n: NodeId, css: Option<&Resolved>) -> Result<InlineBidi, ItemError> {
+    let direction = keyword(css, "own-direction")?;
+    let unicode_bidi = keyword(css, "own-unicode-bidi")?;
+    let mut keys = inline_bidi(dom, n, &direction, &unicode_bidi);
+    let Some(css) = css else {
+        // `css or {}`: no border.
+        return Ok(keys);
+    };
+    // `str(css.get(key) or default).strip().lower()`.
+    let read = |key: &str, default: &str| -> Result<String, ItemError> {
+        let v = text_of(css.get(key)?);
+        let v = if v.is_empty() { default } else { v.as_ref() };
+        Ok(py::strip(v).to_lowercase())
+    };
+    // calibre gives None when no rule sets `display`: a block tag's always does.
+    if !matches!(
+        read("display", "inline")?.as_str(),
+        "inline" | "inline-block"
+    ) || read("float", "none")? != "none"
+    {
+        return Ok(keys);
+    }
+    let (border, padding) = border_and_padding(Some(css))?;
+    let PyValue::Dict(mut border) = border else {
+        // None: no side is drawn.
+        return Ok(keys);
+    };
+    let turned = dom.attr(n, V_AUTHOR).is_some() && dom.attr(n, VERTICAL).is_none();
+    let mut padding: Vec<(PyValue, PyValue)> = padding
+        .into_iter()
+        .map(|(slot, v)| match slot.as_str() {
+            Some(slot) if turned => (PyValue::Str(vertical_side(slot).to_owned()), v),
+            _ => (slot, v),
+        })
+        .collect();
+    // `tuple(sorted(d.items()))`: the sides are strings, each there once.
+    let sorted = |pairs: &mut Vec<(PyValue, PyValue)>| {
+        pairs.sort_by(|a, b| a.0.as_str().cmp(&b.0.as_str()));
+    };
+    sorted(&mut border);
+    sorted(&mut padding);
+    let tuple = |pairs: Vec<(PyValue, PyValue)>| {
+        PyValue::Tuple(
+            pairs
+                .into_iter()
+                .map(|(k, v)| PyValue::Tuple(vec![k, v]))
+                .collect(),
+        )
+    };
+    keys.border = Some(tuple(border));
+    keys.padding = Some(tuple(padding));
+    Ok(keys)
 }
 
 /// `" ".join(s.split())`.
@@ -1897,11 +1957,10 @@ impl<'a, 's> Walk<'a, 's> {
             cur.insert(make_mono_flag(&["monospace".to_owned()]));
         }
         if !root {
-            let direction = keyword(own_css, "own-direction")?;
-            let unicode_bidi = keyword(own_css, "own-unicode-bidi")?;
-            let keys = inline_bidi(dom, n, &direction, &unicode_bidi);
-            if keys.direction.is_some() || keys.unicode_bidi.is_some() {
-                // Its own direction: a run over its whole text, its language in it (#710).
+            let keys = inline_layer(dom, n, own_css)?;
+            if keys.makes_a_run() {
+                // Its own direction or border: a run over its whole text, its language in it
+                // (#710's P02, #859's G08).
                 let depth = 1 + cur.iter().filter(|f| is_kind(f, BIDI_FLAG)).count();
                 let serial = next(&mut self.serials.bidi);
                 cur.insert(make_bidi_flag(
@@ -2021,5 +2080,62 @@ impl<'a, 's> Walk<'a, 's> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::convert::resolver::TextBudget;
+
+    /// kfxgen cbdec7b's `test_its_padding_is_on_its_own_sides` (#859): an element of a
+    /// vertical-rl file holds its padding in a block's slots (`_vertical_box`); its run's go
+    /// back to their own sides (the left slot holds the top side's, the top slot the right
+    /// side's), but not those of a vertical element in a horizontal block there.
+    #[test]
+    fn a_bordered_runs_padding_is_on_its_own_sides() {
+        let s = |x: &str| PyValue::Str(x.to_owned());
+        let side = || PyValue::Tuple(vec![s("solid"), PyValue::Float(0.72), s("rgb(0, 0, 0)")]);
+        let budget = TextBudget::new();
+        for (marks, want) in [
+            ("", [("left", 2.0), ("top", 1.0)]),
+            (
+                r#" data-kfxgen-v-author="""#,
+                [("right", 1.0), ("top", 2.0)],
+            ),
+            (
+                r#" data-kfxgen-v-author="" data-kfxgen-vertical="1""#,
+                [("left", 2.0), ("top", 1.0)],
+            ),
+        ] {
+            let html = format!(
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><span{marks}>x</span></body></html>"
+            );
+            let dom = crate::dom::parse(html.as_bytes()).unwrap();
+            let span = dom.descendants().find(|&n| dom.tag(n) == "span").unwrap();
+            let css = Resolved::of(
+                vec![
+                    ("border-sides", PyValue::Tuple(vec![side(); 4])),
+                    (
+                        "padding-sides",
+                        PyValue::Tuple(vec![s("1em"), s("0"), s("0"), s("2em")]),
+                    ),
+                    ("font-size", PyValue::Int(16)),
+                ],
+                &budget,
+            );
+            let keys = inline_layer(&dom, span, Some(&css)).unwrap();
+            let Some(PyValue::Tuple(padding)) = keys.padding else {
+                panic!("{marks}: no padding")
+            };
+            let got: Vec<(&str, f64)> = padding
+                .iter()
+                .filter_map(|p| match p.as_list()? {
+                    [side, PyValue::Float(n)] if *n != 0.0 => Some((side.as_str()?, *n)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(got, want, "{marks}");
+        }
     }
 }

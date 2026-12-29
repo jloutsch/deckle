@@ -13,6 +13,7 @@ use super::styles::{Clear, StyleArgs, Styles, g6, write_clear};
 use super::table_chunks::CellInfo;
 use super::tables::{Border, ColumnWidths, Pad, Padding};
 use super::typography::Typography;
+use super::writing::LayerValue;
 use super::{Generator, ion_struct, measure, py, st, sym};
 
 /// The arguments of `build_table_style_157` the ported paths set.
@@ -93,7 +94,7 @@ pub(crate) fn marker_styles(
     marker: &Marker,
     bs: Option<&BlockStyle>,
     font_size: f64,
-    bidi: &[(&'static str, String)],
+    bidi: &[(&'static str, LayerValue)],
 ) -> (Option<String>, Option<String>) {
     match marker {
         Marker::Open(Node::Table(t)) => {

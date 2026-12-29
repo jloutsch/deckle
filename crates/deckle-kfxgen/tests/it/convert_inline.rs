@@ -96,7 +96,7 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 #[test]
 fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
-    assert_eq!(names.len(), 67, "the source fixtures");
+    assert_eq!(names.len(), 68, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = InlineCounts::default();
     for name in &names {
@@ -123,8 +123,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files, 231);
-    assert_eq!(calls + skipped, 2296);
+    assert_eq!(files, 233);
+    assert_eq!(calls + skipped, 2306);
 }
 
 /// What [`compare_inline`] compared, and the serial counters it moved.
@@ -1710,4 +1710,61 @@ fn pictures_after_many_paragraphs_of_words_cost_the_same_as_after_few() {
     // The same for each picture whatever comes before: a few dozen units, not the words.
     assert_eq!(large, few, "{large} {few}");
     assert!(small <= 200 * 20 && large <= 100 * 20, "{small} {large}");
+}
+
+/// Every direction flag in the model the port makes of a book of "a <span class=b>one</span>
+/// z" under `css`, as `(key, ...)` names.
+fn layer_flags(css: &str) -> Vec<Vec<String>> {
+    fn walk(v: &PyValue, out: &mut Vec<Vec<String>>) {
+        match v {
+            PyValue::Tuple(items) | PyValue::List(items) | PyValue::Set(items) => {
+                if let [PyValue::Str(kind), PyValue::Tuple(value)] = &items[..]
+                    && kind == "bidi"
+                    && let Some(PyValue::Tuple(keys)) = value.get(2)
+                {
+                    let names = (keys.iter())
+                        .filter_map(|k| Some(k.as_list()?.first()?.as_str()?.to_owned()))
+                        .collect();
+                    out.push(names);
+                }
+                items.iter().for_each(|x| walk(x, out));
+            }
+            PyValue::Dict(pairs) => pairs.iter().for_each(|(_, x)| walk(x, out)),
+            _ => {}
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.epub");
+    let page = format!(
+        "<head><title>T</title><style>{css}</style></head>\
+         <body><p>a <span class=\"b\">one</span> z</p></body>"
+    );
+    crate::convert_book::book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    let mut out = Vec::new();
+    walk(&got.model.args, &mut out);
+    out
+}
+
+/// kfxgen cbdec7b's `test_no_border_to_draw_on_the_run` (#859): no side drawn (B19, B20, B21,
+/// B30), a floated element, which Previewer writes as a container of its own or a drop cap
+/// with no border (G15, E07), and a block, which is its own box (G03), make no run of their
+/// own. A border drawn does, its keys sorted.
+#[test]
+fn a_border_with_nothing_to_draw_on_the_run_makes_no_run() {
+    for css in [
+        ".b { border: 1px none black }",
+        ".b { border: 1px hidden black }",
+        ".b { border: 0 solid black }",
+        ".b { border: 1px solid transparent }",
+        ".b { border: 1px solid black; float: left }",
+        ".b { border: 1px solid black; float: right }",
+        ".b { display: block; border: 1px solid black }",
+    ] {
+        assert_eq!(layer_flags(css), Vec::<Vec<String>>::new(), "{css}");
+    }
+    assert_eq!(
+        layer_flags(".b { border: 1px solid black; display: inline-block }"),
+        [["border", "padding"]]
+    );
 }

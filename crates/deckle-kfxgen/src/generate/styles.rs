@@ -15,7 +15,7 @@ use super::table_styles::{
     build_table_style_157,
 };
 use super::typography::{Typography, on_page};
-use super::writing::{BidiKeys, bidi_value, drop_default_left, rotate_margins};
+use super::writing::{BidiKeys, LayerValue, apply_layer, drop_default_left, rotate_margins};
 use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
 
@@ -222,13 +222,14 @@ impl Styles {
         self.allocate_in(g, kind, style, &[])
     }
 
-    /// With the direction and language `_bidi_diff` (:6927) gives it, written last.
+    /// With the direction and language `_bidi_diff` (:6927) gives it, or a run's
+    /// `_LAYER_KEYS`, written last.
     pub(crate) fn allocate_in(
         &mut self,
         g: &mut Generator,
         kind: &'static str,
         style: impl Into<StyleArgs>,
-        bidi: &[(&'static str, String)],
+        bidi: &[(&'static str, LayerValue)],
     ) -> String {
         let mut style = style.into();
         let colour = match &mut style {
@@ -312,9 +313,9 @@ impl Styles {
                 Rotation::Horizontal => drop_default_left(v),
                 Rotation::None => {}
             }
-            for (key, text) in bidi {
-                v.insert(*key, bidi_value(key, text));
-            }
+            // `_apply_layer` (cbdec7b :108): after the margins move, which a run's padding
+            // doesn't.
+            apply_layer(v, bidi);
         }
         g.push(Fragment::new("$157", Some(&name), value));
         self.cache

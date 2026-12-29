@@ -4,7 +4,7 @@ Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference fo
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
 kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
 #778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped, under calibre 9.21.0
-(since 2026-12-29; before that 9.18.0), from kfxgen `840c590` (5.25.0 plus #835 to #854), with
+(since 2026-12-29; before that 9.18.0), from kfxgen `cbdec7b` (5.25.0 plus #835 to #859), with
 Deckle's own hook (`tools/ref/kfxgen_hook/`). The port moves to `8402740` (v5.26.0) one commit group
 at a time, the fixtures dumped again at each step. Nothing in the kfxgen repo is changed.
 
@@ -195,6 +195,7 @@ the macOS app's).
 | `table_spacing` | synthetic, the same script | tables' border-collapse and cell spacing, which kfxgen writes as `$150`, `$456` and `$457`: kfxgen's own 26 cases (`cellspacing`, `border-spacing` in px, pt, em and other units, one and two lengths, collapse on the table and on a wrapper, calibre's own 2px against the book's), `rules="all"`, `1.23456789em`, `cellspacing="10000000"`, 1e307px, Unicode digits and an em space between two lengths (kfxgen 1bf329c) |
 | `block_span_pictures` | synthetic, the same script | pictures in spans drawn as blocks inside a paragraph, which kfxgen splits round them: words on both sides, a raised initial and a drop cap repeated on each piece of words, a paragraph opening with the picture, a linked and a floated span left whole, a blockquote split too (kfxgen 987304d) |
 | `wrapper_floats` | synthetic, the same script | a picture floated with a floated wrapper further up (Euclid's wrapper round an empty paragraph, 40% wide on the right; one round a non-breaking space on the left), one with words and one with a second picture left unfloated, and the first in a link, which keeps the wrapper's box (kfxgen 840c590). Not in a list item or table cell: the generator does not write a picture there yet |
+| `inline_borders` | synthetic, the same script | borders and the padding inside them on words in a sentence, which kfxgen writes on one run: a red box round bold words, one blue side, a line under exactly a link's words (not drawn) and a box round a link (drawn), a box with a direction and a language, a 5% padding in a heading, and two boxes in a vertical-rl page, one padded on four sides of their own (kfxgen cbdec7b) |
 
 What calibre 9.18.0 did not hand kfxgen as written, so `unreadable_values` could not hold it (seen
 in the recordings and ebook-convert runs made for the move to kfxgen 3641f3d, each colour shape
@@ -284,7 +285,7 @@ fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from 
 folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
 was made under calibre 9.18.0 and is not made again yet: `corpus_matches_calibre` and
 `corpus_matches_kfxgen` stop at that refusal, and `corpus_is_byte_identical` stops at the
-`KFXGEN_COMMIT` it compares with `models/`'s (`840c590`) if the corpus was dumped from `d43b54f`.
+`KFXGEN_COMMIT` it compares with `models/`'s (`cbdec7b`) if the corpus was dumped from `d43b54f`.
 
 ## cascade/
 

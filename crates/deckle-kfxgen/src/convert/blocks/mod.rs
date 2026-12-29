@@ -33,6 +33,7 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+pub(in crate::convert) use boxes::border_and_padding;
 pub(in crate::convert) use nesting::NEST_LIMIT;
 pub use nesting::flatten_deep_nesting;
 #[cfg(test)]
