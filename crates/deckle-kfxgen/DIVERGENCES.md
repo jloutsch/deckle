@@ -830,15 +830,18 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   file, with the reading kfxgen gives it from cbdec7b.
 - A picture not alone in a floated parent looks up through its ancestors for a floated element
   holding nothing else a reader sees (`_float_wrapper`, kfxgen 840c590), and at each looks
-  through everything below it for a drawn element and reads its words, as kfxgen does, so
-  empty wrappers nested `n` deep cost the square of `n`. Each ancestor is charged a unit of
-  the file's style text budget, each element looked at two, and the words it reads, so a
-  picture under many nested empty wrappers is refused where kfxgen makes the book. Smallest
-  input: a floated `<div>`, 704 empty `<div>`s in each other and a `<p>` holding a picture,
-  walked from the `<p>` (703 levels charge 499,847 of the 500,000 units, 704 charge 501,262).
-  That kfxgen makes this book is worked out (it has no such budget), not run. A book that
-  `read_book` takes has plain wrappers past 100 levels unwrapped and at most
-  `deckle_limits::MAX_DEPTH` levels, so each picture there costs at most about 70,000 units.
+  through what is below it for words or a drawn element, as kfxgen does. The port stops each
+  look at the first of either (kfxgen reads all the words, then looks for a drawn element, and
+  ends with None on either, so the result is the same), and charges each element looked at a
+  unit of the file's style text budget and each string read by its length. Only elements with
+  no words or drawn element, which kfxgen also looks through again for every picture, cost
+  much: empty wrappers nested `n` deep cost about `n²/2` units, so a picture under many of
+  them is refused where kfxgen makes the book. Smallest input: a floated `<div>`, 996 empty
+  `<div>`s in each other and a `<p>` holding a picture, walked from the `<p>` (995 levels
+  charge 499,499 of the 500,000 units, 996 charge 500,499). That kfxgen makes this book is
+  worked out (it has no such budget), not run. A book that `read_book` takes has plain
+  wrappers past 100 levels unwrapped and at most `deckle_limits::MAX_DEPTH` levels, so each
+  picture there costs at most about 33,000 units.
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies

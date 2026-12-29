@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Pictures in a paragraph's text: kfxgen's `_make_img_token`, `_strip_token_controls`,
-//! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`, `_img_float`, `_float_wrapper`,
-//! `_css_background_image`, `_svg_image_refs`, `_svg_text_paragraphs`, `_svg_own_style`,
-//! `_svg_draws_shapes_only` and `_resolve_img_src` (`converter.py`, at kfxgen `840c590`).
+//! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`,
+//! `_img_float`, `_float_wrapper`, `_css_background_image`, `_svg_image_refs`,
+//! `_svg_text_paragraphs`, `_svg_own_style`, `_svg_draws_shapes_only` and `_resolve_img_src`
+//! (`converter.py`, at kfxgen `840c590`).
 //!
 //! A picture goes into the text as a token (`_img_tokens.py`) naming it by href, with the size,
 //! float and extras its markup and CSS ask for. Nothing here opens a file or reads a picture's
@@ -325,19 +326,30 @@ const DRAWN_TAGS: [&str; 8] = [
     "img", "svg", "video", "object", "embed", "table", "hr", "math",
 ];
 
-/// Whether `n` or an element under it other than `img` is one of [`DRAWN_TAGS`]: Python's
-/// `any(... for d in n.iter())`, which stops at the first. The walk is lazy, a slice of
-/// children for each level, so it does the work of the elements it reaches and no more; each
-/// is charged two units, for this look and for the read of the words that follows it.
-fn draws_besides(
-    resolver: &Resolver,
-    dom: &Dom,
-    n: NodeId,
-    img: NodeId,
-) -> Result<bool, ItemError> {
-    let draws = |d: NodeId| d != img && !dom.is_comment(d) && DRAWN_TAGS.contains(&dom.tag(d));
-    resolver.charge(TEXT_UNIT.saturating_mul(2))?;
-    if draws(n) {
+/// Whether `n` holds more than `img` that a reader sees: an element other than `img` that is
+/// one of [`DRAWN_TAGS`], or words (not only white space) in `n`'s text or in the text or tail
+/// of anything under it, `n`'s own tail left out. Python checks the words first and the drawn
+/// tags second (`"".join(n.itertext()).strip()`, `any(... for d in n.iter())`), and either
+/// one ends [`float_wrapper`] with None, so the order changes no result.
+///
+/// The walk is lazy, a slice of children for each level, and stops at the first of either, so
+/// it does the work of the elements it reaches and no more. Each is charged a unit, and the
+/// strings it reads by their length.
+fn holds_more(resolver: &Resolver, dom: &Dom, n: NodeId, img: NodeId) -> Result<bool, ItemError> {
+    let more = |d: NodeId| -> Result<bool, ItemError> {
+        resolver.charge(TEXT_UNIT)?;
+        let tail = if d == n { "" } else { dom.tail(d) };
+        if dom.is_comment(d) {
+            resolver.charge(tail.len())?;
+            return Ok(!py::strip(tail).is_empty());
+        }
+        let text = dom.text(d);
+        resolver.charge(text.len().saturating_add(tail.len()))?;
+        Ok((d != img && DRAWN_TAGS.contains(&dom.tag(d)))
+            || !py::strip(text).is_empty()
+            || !py::strip(tail).is_empty())
+    };
+    if more(n)? {
         return Ok(true);
     }
     let mut levels = vec![dom.children(n).iter()];
@@ -346,8 +358,7 @@ fn draws_besides(
             levels.pop();
             continue;
         };
-        resolver.charge(TEXT_UNIT.saturating_mul(2))?;
-        if draws(d) {
+        if more(d)? {
             return Ok(true);
         }
         levels.push(dom.children(d).iter());
@@ -363,12 +374,11 @@ fn draws_besides(
 /// element; it returns the first element floated left or right.
 ///
 /// Hostile input: the walk is a loop, not a recursion, however deep the tree. Each ancestor
-/// is charged a unit, and each element of an ancestor's subtree two (the look for a drawn
-/// element and the read of its words, which Python also does again for every ancestor, so
-/// nested empty wrappers cost the square of their depth), and the words it copies as
-/// [`img_float`] charges a parent's. The look for a drawn element comes before the read of
-/// the words (both end the walk with None), so a floated paragraph of 50,000 pictures stops
-/// at the second picture each time.
+/// is charged a unit, and each element looked at in an ancestor's subtree one, and the
+/// strings read by their length ([`holds_more`]). The look at a subtree stops at the first
+/// word or drawn element, so an ordinary picture after many paragraphs of words costs the
+/// elements before the first word, not all of them; only empty elements, which Python also
+/// looks through again for every picture, cost the square of their number.
 fn float_wrapper(
     resolver: &Resolver,
     dom: &Dom,
@@ -387,13 +397,8 @@ fn float_wrapper(
         if matches!(dom.tag(n), "body" | "html") {
             return Ok(None);
         }
-        if draws_besides(resolver, dom, n, img)? {
-            return Ok(None);
-        }
         // A non-breaking space is no more than the empty paragraph.
-        let shown = dom.itertext(n);
-        resolver.charge(shown.len())?;
-        if !py::strip(&shown).is_empty() {
+        if holds_more(resolver, dom, n, img)? {
             return Ok(None);
         }
         let css = resolver.resolve(n)?;

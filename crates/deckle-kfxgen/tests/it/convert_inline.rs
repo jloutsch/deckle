@@ -1615,6 +1615,10 @@ fn nested_wrappers(levels: usize) -> (deckle_kfxgen::book::File, NodeId) {
     (file_of(dom, ".fr { float: right }"), p)
 }
 
+/// The fewest empty wrappers under a floated `<div>` that a walk up from a picture is refused
+/// at, in the file's 500,000 units.
+const REFUSED_AT: usize = 996;
+
 /// The units a walk of the `<p>` in `nested_wrappers(levels)` charges and what it gives, within
 /// `COST_LIMIT`; not a time, so the bound does not depend on the machine.
 fn wrapper_walk(levels: usize) -> (Result<Vec<Segment>, ItemError>, usize) {
@@ -1643,13 +1647,11 @@ fn the_walk_up_from_a_picture_is_charged_for_what_it_looks_through() {
     let (_, fewer) = wrapper_walk(100);
     let (_, more) = wrapper_walk(300);
     assert!(more - charged > charged - fewer, "{fewer} {charged} {more}");
-    // About the square of the levels: `levels² + 8 × levels + 14` units, so 703 levels pass
-    // the file's 500,000 and 704 do not (DIVERGENCES.md).
-    assert_eq!(charged, 200 * 200 + 8 * 200 + 14);
-    let (got, charged) = wrapper_walk(703);
+    // The charge is about half the square of the levels, so 995 pass and 996 do not
+    // (DIVERGENCES.md).
+    let (got, _) = wrapper_walk(REFUSED_AT - 1);
     assert!(got.is_ok(), "{got:?}");
-    assert_eq!(charged, 703 * 703 + 8 * 703 + 14);
-    let (got, _) = wrapper_walk(704);
+    let (got, _) = wrapper_walk(REFUSED_AT);
     assert!(
         matches!(got, Err(ItemError::Error(Error::Book(_)))),
         "{got:?}"
@@ -1663,4 +1665,49 @@ fn the_walk_up_from_a_picture_is_charged_for_what_it_looks_through() {
         charged <= deckle_limits::MAX_CASCADE_DECLS + 10,
         "{charged}"
     );
+}
+
+/// One `<div>` of `words` paragraphs of text and then `pictures` paragraphs each holding a
+/// picture: each picture's walk up stops at the first paragraph of words in the `<div>`, so
+/// the units charged do not grow with the words before it. kfxgen and the port before 840c590
+/// convert such a chapter; looking through every paragraph for each picture would refuse it
+/// at about the 50th picture.
+fn figures_after_words(
+    words: usize,
+    pictures: usize,
+) -> (Vec<Result<Vec<Segment>, ItemError>>, usize) {
+    let (mut dom, body) = empty_page();
+    let div = dom.append_child(body, "div");
+    for _ in 0..words {
+        let p = dom.append_child(div, "p");
+        dom.set_text(p, "Words.");
+    }
+    let mut figures = Vec::new();
+    for _ in 0..pictures {
+        let p = dom.append_child(div, "p");
+        let img = dom.append_child(p, "img");
+        dom.set_attr(img, "src", Some("a.png"));
+        figures.push(p);
+    }
+    let file = file_of(dom, "");
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials);
+    let start = Instant::now();
+    let got = figures.into_iter().map(|p| walk.inline(p)).collect();
+    assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
+    (got, budget.charged())
+}
+
+#[test]
+fn pictures_after_many_paragraphs_of_words_cost_the_same_as_after_few() {
+    let (got, small) = figures_after_words(5_000, 200);
+    assert!(got.iter().all(Result::is_ok));
+    let (got, large) = figures_after_words(20_000, 100);
+    assert!(got.iter().all(Result::is_ok));
+    let (_, few) = figures_after_words(1, 100);
+    // The same for each picture whatever comes before: a few dozen units, not the words.
+    assert_eq!(large, few, "{large} {few}");
+    assert!(small <= 200 * 20 && large <= 100 * 20, "{small} {large}");
 }
