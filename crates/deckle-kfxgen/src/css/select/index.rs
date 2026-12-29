@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! What [`super::select`] needs to know of a document, worked out once for all its selectors:
-//! `select.py`'s `element_map`, `id_map`, `class_map`, `attrib_map` and `lang_map`, the elements in document
-//! order with where each one's subtree ends, sibling positions, and the work charged so far.
+//! the elements by name, id, class and attribute, each element's language, the elements in
+//! document order with where each one's subtree ends, sibling positions, and the work charged
+//! so far.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 use deckle_limits::MAX_SELECTOR_WORK;
 
 use super::TooLarge;
-use super::compile::py_split;
+use super::compile::ascii_split;
 use crate::dom::{Dom, NodeId};
 
 /// No element: the root's parent, an element's that is not in the tree.
@@ -41,7 +42,10 @@ pub struct DocIndex {
     types: HashMap<String, u32>,
     /// Each name's elements, in document order (`element_map`).
     by_type: Vec<Vec<u32>>,
-    /// Each class's elements (`class_map`) and each id's (`id_map`), keys in ASCII lower case.
+    /// Each class's elements and each id's, keys in ASCII lower case: an element's class and
+    /// id are its first attribute whose local name is `class` or `id` in any case, in any
+    /// namespace, and its classes are split on ASCII white space (probed in calibre 9.21: on
+    /// `<p CLASS="x" class="y">` kgcss matches `.x`, not `.y`; `class="a&#160;c"` is one class).
     by_class: HashMap<String, Vec<u32>>,
     by_id: HashMap<String, Vec<u32>>,
     /// Each attribute name's elements, keyed as `attrib_map` keys them, in ASCII lower case:
@@ -51,8 +55,8 @@ pub struct DocIndex {
     /// same_type=True)`).
     pub(super) type_before: Vec<u32>,
     pub(super) type_after: Vec<u32>,
-    /// The element whose `lang` gives this one's language (`lang_map`: the nearest with a
-    /// non-empty `lang`; `xml:lang` is read and then overwritten); [`NONE`] for none.
+    /// The element whose language this one has: the nearest, itself included, with a language
+    /// attribute ([`lang_value`]); [`NONE`] when there is none or its value is empty.
     pub(super) lang_src: Vec<u32>,
     /// Steps charged by every [`super::select`] call so far.
     work: Cell<u64>,
@@ -144,12 +148,12 @@ impl DocIndex {
             self.type_id.push(id);
             self.by_type[id as usize].push(p);
 
-            if let Some(classes) = dom.attr(e, "class") {
-                for class in py_split(classes) {
+            if let Some(classes) = first_named(dom, e, "class") {
+                for class in ascii_split(classes) {
                     add(&mut self.by_class, &mut key, class, p);
                 }
             }
-            if let Some(v) = dom.attr(e, "id") {
+            if let Some(v) = first_named(dom, e, "id") {
                 add(&mut self.by_id, &mut key, v, p);
             }
             for (qname, ns, _) in dom.attrs(e) {
@@ -160,13 +164,13 @@ impl DocIndex {
                     Some(ns) => add(&mut self.by_attr, &mut key, &format!("{{{ns}}}{local}"), p),
                 }
             }
-            self.lang_src[i] = if dom.attr(e, "lang").is_some_and(|v| !v.is_empty()) {
-                p
-            } else {
-                match self.parent[i] {
+            self.lang_src[i] = match lang_value(dom, e) {
+                Some("") => NONE,
+                Some(_) => p,
+                None => match self.parent[i] {
                     NONE => NONE,
                     q => self.lang_src[q as usize],
-                }
+                },
             };
         }
     }
@@ -252,6 +256,33 @@ impl DocIndex {
         self.work.set(self.work.get().saturating_add(work));
     }
 }
+
+/// The value of `e`'s first attribute whose local name is `name` in ASCII lower case.
+fn first_named<'a>(dom: &'a Dom, e: NodeId, name: &str) -> Option<&'a str> {
+    dom.attrs(e)
+        .find(|(qname, ..)| {
+            let local = qname.split_once(':').map_or(*qname, |(_, l)| l);
+            local.eq_ignore_ascii_case(name)
+        })
+        .map(|(.., v)| v)
+}
+
+/// The language attribute kgcss reads for `:lang()`: `xml:lang` wherever it is written, else
+/// the first `lang` in no namespace, in any case (probed in calibre 9.21: `<p lang="en"
+/// xml:lang="fr">` is `fr`, `<p xml:lang="" lang="en">` has no language).
+pub(super) fn lang_value(dom: &Dom, e: NodeId) -> Option<&str> {
+    let mut lang = None;
+    for (qname, ns, v) in dom.attrs(e) {
+        match ns {
+            Some(XML_NS) if qname.ends_with(":lang") => return Some(v),
+            None if lang.is_none() && qname.eq_ignore_ascii_case("lang") => lang = Some(v),
+            _ => {}
+        }
+    }
+    lang
+}
+
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// Files element `p` under `name` in ASCII lower case, once.
 fn add(map: &mut HashMap<String, Vec<u32>>, key: &mut String, name: &str, p: u32) {

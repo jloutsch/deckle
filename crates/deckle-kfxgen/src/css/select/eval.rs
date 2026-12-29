@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Evaluating a compiled selector over a [`DocIndex`], as `css_selectors/select.py` does:
-//! sets of elements, held as sorted positions, mapped compound by compound.
+//! Evaluating a compiled selector over a [`DocIndex`]: sets of elements, held as sorted
+//! positions, mapped compound by compound.
 //!
 //! A compound's elements are looked for in the smallest set of the index that holds them (the
 //! elements of a name, class, id or attribute), else in every element. A combinator maps the
@@ -14,8 +14,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::TooLarge;
-use super::compile::{AttrMatch, AttrTest, Compiled, Filter, Test, lang_matches, nth_ok, py_split};
-use super::index::{DocIndex, NONE};
+use super::compile::{
+    AttrMatch, AttrTest, Compiled, Filter, Test, ascii_split, lang_matches, nth_ok,
+};
+use super::index::{DocIndex, NONE, lang_value};
 use super::parse::Comb;
 use crate::dom::{Dom, NodeId};
 
@@ -117,7 +119,6 @@ impl<'a> Engine<'a> {
                 Test::Never => return None,
                 Test::Filter(f) => match self.sel.filters[*f] {
                     Filter::All => {}
-                    Filter::Never => return None,
                     _ => tests.push(Ready::Filter(*f)),
                 },
             }
@@ -484,12 +485,11 @@ impl<'a> Engine<'a> {
         let i = p as usize;
         Ok(match &self.sel.filters[f] {
             Filter::All => true,
-            Filter::Never => false,
             Filter::AnyLink => {
                 matches!(ix.type_name(p), "a" | "area" | "link")
                     && self.dom.attr(ix.nodes[i], "href").is_some()
             }
-            Filter::Lang(want) => {
+            Filter::Lang(ranges) => {
                 let src = ix.lang_src[i];
                 if src == NONE {
                     return Ok(false);
@@ -498,9 +498,11 @@ impl<'a> Engine<'a> {
                 if let Some(hit) = cached {
                     return Ok(hit);
                 }
-                let lang = self.dom.attr(ix.nodes[src as usize], "lang").unwrap_or("");
-                ix.charge((lang.len() / VALUE_UNIT) as u64)?;
-                let hit = lang_matches(lang, want);
+                let lang = lang_value(self.dom, ix.nodes[src as usize]).unwrap_or("");
+                // Each range walks the tag's subtags at most once: charged before the walk.
+                let subtags = lang.bytes().filter(|&b| b == b'-').count() + 1;
+                ix.charge((ranges.len() as u64).saturating_mul(subtags as u64))?;
+                let hit = ranges.iter().any(|r| lang_matches(lang, r));
                 self.lang_hits.borrow_mut().insert((f, src), hit);
                 hit
             }
@@ -574,7 +576,7 @@ fn value_matches(a: &AttrTest, val: &str) -> bool {
     match a.op {
         AttrMatch::Exists => true,
         AttrMatch::Equal => same(v),
-        AttrMatch::Includes => py_split(val).any(|t| same(t.as_bytes())),
+        AttrMatch::Includes => ascii_split(val).any(|t| same(t.as_bytes())),
         AttrMatch::Dash => {
             same(v) || (v.len() > w.len() && same(&v[..w.len()]) && v[w.len()] == b'-')
         }

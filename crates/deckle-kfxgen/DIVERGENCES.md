@@ -534,17 +534,14 @@ and the rule holding it, empty. The port reads
 the address as `a)b.png`, written `url("a\)b.png")`, and keeps the rules after it
 (`an_escaped_parenthesis_in_a_url_keeps_the_sheet`).
 
-## Selectors that stop Calibre's conversion
+## Selectors of more than 256 parts
 
-Calibre's selector engine (`css_selectors`) raises an exception the Stylizer does not catch for a
-few selectors, and the conversion stops: a function named after one of its own dispatch
-functions that takes other arguments (`p:root()`, `p:empty()`, `:class(a)`), an attribute
-selector with `!=` (`[a!=b]`) or no name (`[*|=b]`), more than about 400 parts in one compound
-or 300 compounds (Python's recursion limit), a `:nth-*()` number past 10^308. The port drops
-the rule (`Parsed::Dropped`) and goes on. It also drops a selector of more than 256 parts in all
-(type, id, class, attribute and pseudo-class selectors and pseudo-elements, those inside
-`:is()`, `:not()`, `:has()` and `of` included; `css/select/mod.rs` `MAX_PARTS`), which bounds
-the tests matching makes per element; Calibre applies one of 257 to about 300 parts.
+The port drops a selector of more than 256 parts in all (type, id, class, attribute and
+pseudo-class selectors and pseudo-elements, those inside `:is()`, `:not()`, `:has()` and `of`
+included; `css/select/mod.rs` `MAX_PARTS`), which bounds the tests matching makes per element.
+Calibre 9.21's kgcss applies it (probed: `p` and 5,000 classes). kgcss raises only
+`SelectorError`, which the Stylizer catches (probed: `p:root()`, `[a!=b]`, `[*|=b]`, `:not()`
+nested 10,000 deep, an An+B of 5,000 digits), so no selector stops Calibre's conversion.
 
 ## Selectors longer than 64 KiB
 
@@ -558,44 +555,15 @@ of a selector) already bound how many such selectors a book file holds.
 The port counts the steps of matching every selector of a book file against it (an element a
 compound is tested on, times its tests; an element a combinator moves through; 64 bytes of an
 attribute value compared); past `deckle_limits::MAX_SELECTOR_WORK` `css::select` gives
-`css::TooLarge` for that file. Calibre has no such limit and takes as long as the selectors need
-(310 s for 50,000 simple selectors on a file of 100,000 elements, measured in the Task 7
-review). The limit is about 2 seconds of the port's slowest matching in a release build (a
-class test, `:has()`, `:nth-child(of)`: about 20 ns a step); 2,000 rules of the kinds books use
-on a file of 20,000 elements take 12% of it (`real_books_stay_far_below_the_work_limit`).
-
-## Unknown pseudo-classes Calibre never reaches
-
-Calibre evaluates a selector lazily: a class, id, `:is()` or `:has()` that no element passes
-ends the evaluation of the parts written before it in its compound, and a `:nth-*()` argument is
-read only when an element reaches it. An unknown pseudo-class or an unreadable argument raises
-only when evaluation reaches it, so whether the rule is skipped depends on the document:
-`:foo.zz` raises nothing where no element has class `zz`, and `:not(:foo.zz)` then matches
-every element. The port checks every
-part of a selector before matching and drops the rule whenever one would raise
-(`probed_selectors_agree_with_calibre` lists the probed cases). Parts before a `:root` or
-`:scope` in their compound are never evaluated by Calibre, and the port does not check them
-either.
-
-## The pseudo-class a rule is stored under
-
-`stylizer.py` finds the pseudo-class a rule's declarations are stored under with a regular
-expression whose alternatives come from a Python frozenset, in an order that changes from one
-run to the next (string hashing is randomised). For `:focus-within`, `:focus-visible` and
-`:target-within`, Calibre stores the rule under the full name or under `focus` or `target`,
-depending on the run; the port always reports the full name. The port also reports the name in
-lower case and folds case in ASCII only, where Calibre keeps the text's spelling and folds
-case as Python's `re.I` does (`ſ` for `s`); css_parser writes pseudo-class names in lower case,
-so only an attribute value or an escaped name in the selector can differ.
-
-## Numbers in :nth-child() and the like
-
-Calibre reads the `an+b` of `:nth-*()` with Python's `int()` and tests a position with true
-division. The port holds a number as an i64 that stops at ±(2^63 − 1) (`py::py_int`), and
-divides as f64, which is Python's result when both numbers are below 2^53 and can round
-differently past it. Calibre's `int()` refuses more than 4300
-digits, as the port does. A unicode escape naming a surrogate code point is read as U+FFFD,
-where Python keeps the surrogate.
+`css::TooLarge` for that file. The limit is about 2 seconds of the port's slowest matching in a
+release build (a class test, `:has()`, `:nth-child(of)`: about 20 ns a step); 2,000 rules of
+the kinds books use on a file of 20,000 elements take 12% of it
+(`real_books_stay_far_below_the_work_limit`). Calibre 9.21's kgcss has no such limit, and is
+native code: measured in Task 1e-1, it matched 50,000 class selectors on a file of 100,005
+elements in 0.23 s, and takes 0.06 s for `p` and 255 classes on 100,000 elements and 0.15 s for
+200 `*` compounds over 200 nested divs holding 100,000 elements, where the port stops after a
+few such selectors (`worst_case_selectors_are_refused`). A file with many of them converts in
+Calibre and is refused by the port.
 
 ## Chapter headings in other namespaces
 
@@ -613,12 +581,11 @@ address or `v<hex>.<text>`, or that has text before the bracket or anything but 
 it. `dom::generated_toc` refuses only unmatched brackets, so it lists such a link where Calibre
 skips it. The link points outside the book either way.
 
-## The order of rules Calibre's engine refuses
+## Comments in selectors
 
-Calibre sorts every rule by css_parser's specificity, then skips at matching the ones its
-selector engine refuses. A refused rule changes no style, only its place in `Cascaded::rules`.
-The port takes the specificity from its own reading of the selector where it gets that far
-(`li::marker`), and sorts a selector it cannot read at all as (0, 0, 0).
+kgcss keeps a comment inside a selector in the rule's text (`p/**/.a`, `[title="X" /**/ i]`);
+the port's sheet drops it from a selector it writes (`css/selector.rs`). Matching is the same
+either way; only the text in `Cascaded::rules` differs.
 
 ## Declarations one book file's cascade stores
 

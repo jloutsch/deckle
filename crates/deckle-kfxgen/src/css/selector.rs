@@ -1,35 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Selector lists as css_parser 1.1.1 reads and writes them (`Selector.selectorText`).
+//! A rule's selectors as calibre 9.21's kgcss 1.5.0 keeps them, each as its own rule, with the
+//! text it writes (`Selector` text), probed and listed in `tests/it/css_sheet.rs`: combinators
+//! written ` > `, ` + `, ` ~ ` and one space; names and identifiers as the source spells them,
+//! escapes kept (`.\31 x`), but function names, in lower case; attribute selectors without spaces, string values in double
+//! quotes; `:not()`, `:is()`, `:matches()`, `:where()`, `:has()` holding selector lists; An+B
+//! and `:lang()` as [`nth_expression`] and [`lang_ranges`] write them, other functions an
+//! expression of identifiers, numbers, strings, `+` and `-`.
 //!
-//! css_parser is not in Calibre's source; this follows what it does inside calibre 9.18, listed
-//! in `tests/it/css_sheet.rs`: combinators written ` > `, ` + `, ` ~ ` and one space;
-//! pseudo-class and pseudo-element names in lower case; attribute selectors without spaces,
-//! string values in double quotes; `:not()`, `:is()`, `:where()`, `:has()` holding selector
-//! lists, other functions (`:matches()` and `:any()` among them) an expression of identifiers,
-//! numbers, strings, `+` and `-`. A list css_parser cannot read in full is dropped whole: a
-//! number as an attribute value, an undeclared namespace prefix, anything after a
-//! pseudo-element.
-//!
-//! Calibre 9.21 reads selectors with kgcss 1.5.0, which also keeps an attribute flag
-//! (`[a="b" i]`) and `of` in `:nth-child()` and `:nth-last-child()`; those are written as kgcss
-//! writes them (`attribute`, `nth_expression`).
+//! kgcss keeps every selector of a list, one it cannot read as well: that one is refused at
+//! matching, sorted as (0, 0, 0) (probed: `p::before.a, li` styles `li`). A selector this writer
+//! does not write (`x|p` with `x` undeclared, `p:lang(en,)`) is kept as its source text, trimmed,
+//! which `css::select` reads as kgcss does.
 
 use std::collections::BTreeSet;
 
-use cssparser::{ParseError, Parser, Token};
+use cssparser::{Delimiter, ParseError, Parser, Token};
 
 use super::value::{MAX_NESTING, decode_escapes, serialize_string, string_content};
 
-/// Functional pseudo-classes whose argument css_parser reads as a selector list.
-const SELECTOR_FUNCTIONS: [&str; 4] = ["not", "is", "where", "has"];
+/// Functional pseudo-classes whose argument kgcss reads as a selector list.
+const SELECTOR_FUNCTIONS: [&str; 5] = ["not", "is", "matches", "where", "has"];
 
-/// The selectors of a rule's prelude, each as css_parser writes it; `Err` when css_parser
-/// drops the rule. `namespaces` are the prefixes the sheet declared.
+/// The selectors of a rule's prelude, each as kgcss writes it, or as the source has it where
+/// this writer does not write it; `Err` for a prelude of nothing but white space, which kgcss
+/// makes no rule of. `namespaces` are the prefixes the sheet declared.
 pub(crate) fn parse_list(
     p: &mut Parser<'_, '_>,
     namespaces: &BTreeSet<String>,
 ) -> Result<Vec<String>, ()> {
-    list(p, namespaces, 0, false)
+    let mut out = Vec::new();
+    loop {
+        let start = p.position();
+        let written = p.parse_until_before(Delimiter::Comma, |p| {
+            complex(p, namespaces, 0, false)
+                .map(|(text, _)| text)
+                .map_err(|()| p.new_custom_error::<(), ()>(()))
+        });
+        let source = p.slice_from(start).trim_matches(is_css_space);
+        out.push(written.unwrap_or_else(|_| source.to_owned()));
+        if p.next().is_err() {
+            break;
+        }
+    }
+    if out == [""] {
+        return Err(());
+    }
+    Ok(out)
+}
+
+/// CSS white space.
+fn is_css_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
 }
 
 fn list(
@@ -103,7 +124,8 @@ fn complex(
                     in_compound = false;
                     after_pseudo_element = false;
                 }
-                if after_pseudo_element {
+                // Only pseudo-classes and pseudo-elements follow a pseudo-element.
+                if after_pseudo_element && !matches!(tok, Token::Colon) {
                     return Err(());
                 }
                 let raw = p.slice_from(start).to_owned();
@@ -154,7 +176,7 @@ fn simple(
             let first = if matches!(tok, Token::Delim('*')) {
                 "*".to_owned()
             } else {
-                decode_escapes(raw)
+                raw.to_owned()
             };
             if p.try_parse(|p| match p.next_including_whitespace() {
                 Ok(Token::Delim('|')) => Ok(()),
@@ -162,7 +184,7 @@ fn simple(
             })
             .is_ok()
             {
-                if first != "*" && !ns.contains(&first) {
+                if first != "*" && !ns.contains(&decode_escapes(&first)) {
                     return Err(());
                 }
                 out.push_str(&first);
@@ -178,15 +200,14 @@ fn simple(
             match p.next_including_whitespace() {
                 Ok(Token::Ident(_)) => {
                     out.push('.');
-                    out.push_str(&decode_escapes(p.slice_from(start)));
+                    out.push_str(p.slice_from(start));
                     Ok(())
                 }
                 _ => Err(()),
             }
         }
         Token::IDHash(_) | Token::Hash(_) => {
-            out.push('#');
-            out.push_str(&decode_escapes(&raw[1..]));
+            out.push_str(raw);
             Ok(())
         }
         Token::SquareBracketBlock => {
@@ -210,22 +231,24 @@ fn simple(
             };
             out.push_str(if element { "::" } else { ":" });
             match tok {
-                Token::Ident(_) => {
-                    out.push_str(&decode_escapes(p.slice_from(start)).to_lowercase())
-                }
+                Token::Ident(_) => out.push_str(p.slice_from(start)),
                 Token::Function(name) => {
                     if depth + 1 > MAX_NESTING {
                         return Err(());
                     }
                     let name = name.to_lowercase();
                     let selectors = !element && SELECTOR_FUNCTIONS.contains(&name.as_str());
-                    let nth = !element && matches!(name.as_str(), "nth-child" | "nth-last-child");
+                    let nth = !element && name.starts_with("nth-");
+                    let of = nth && name.ends_with("-child");
+                    let lang = !element && name == "lang";
                     let arg = p
                         .parse_nested_block(|p| {
                             if selectors {
                                 list(p, ns, depth + 1, true).map(|l| l.join(", "))
                             } else if nth {
-                                nth_expression(p, ns, depth)
+                                nth_expression(p, of.then_some((ns, depth)))
+                            } else if lang {
+                                lang_ranges(p)
                             } else {
                                 expression(p)
                             }
@@ -239,7 +262,7 @@ fn simple(
                 }
                 _ => return Err(()),
             }
-            *after_pseudo_element = element;
+            *after_pseudo_element |= element;
             Ok(())
         }
         _ => Err(()),
@@ -250,39 +273,16 @@ fn simple(
 fn type_name(p: &mut Parser<'_, '_>) -> Result<String, ()> {
     let start = p.position();
     match p.next_including_whitespace() {
-        Ok(Token::Ident(_)) => Ok(decode_escapes(p.slice_from(start))),
+        Ok(Token::Ident(_)) => Ok(p.slice_from(start).to_owned()),
         Ok(Token::Delim('*')) => Ok("*".to_owned()),
         _ => Err(()),
     }
 }
 
-/// The argument of a functional pseudo-class css_parser has no selector rule for
-/// (`:nth-child( 2n + 1)`, `:lang("fr")`): identifiers, numbers, strings, `+` and `-`,
-/// written as they came with white space before the first kept as one space and after the
-/// last dropped.
+/// The argument of a functional pseudo-class with no rule of its own (`:foo(a, "b")`, `::x(2)`):
+/// identifiers, numbers, strings, `+` and `-`, written as they came with white space before the
+/// first kept as one space and after the last dropped.
 fn expression(p: &mut Parser<'_, '_>) -> Result<String, ()> {
-    expression_until_of(p, None)
-}
-
-/// The argument of `:nth-child()` and `:nth-last-child()`: an expression, as [`expression`]
-/// writes it, or `An+B of S` as kgcss 1.5.0 writes it, white space inside An+B kept as one
-/// space and none before it, `of` as spelt, S's selectors joined with `, ` (probed in calibre 9.21:
-/// `:nth-child( 2n + 1 of .k,.j )` is `:nth-child(2n + 1 of .k, .j)`; css_parser dropped the
-/// rule).
-fn nth_expression(
-    p: &mut Parser<'_, '_>,
-    ns: &BTreeSet<String>,
-    depth: usize,
-) -> Result<String, ()> {
-    expression_until_of(p, Some((ns, depth)))
-}
-
-/// [`expression`]; with `of`, an `of` identifier after the first item ends it, and the
-/// selector list after `of` is read with the namespaces and depth given.
-fn expression_until_of(
-    p: &mut Parser<'_, '_>,
-    of: Option<(&BTreeSet<String>, usize)>,
-) -> Result<String, ()> {
     let mut out = String::new();
     let mut space = false;
     let mut any = false;
@@ -295,17 +295,6 @@ fn expression_until_of(
             Token::WhiteSpace(_) => {
                 space = true;
                 continue;
-            }
-            Token::Ident(v) if any && of.is_some() && v.eq_ignore_ascii_case("of") => {
-                let Some((ns, depth)) = of else {
-                    // INFALLIBLE: the guard checked `of`.
-                    return Err(());
-                };
-                // `of` as the source spells it (`2 OF .k` stays so).
-                let word = p.slice_from(start).to_owned();
-                let anb = out.trim_start_matches(' ');
-                let selectors = list(p, ns, depth + 1, false)?;
-                return Ok(format!("{anb} {word} {}", selectors.join(", ")));
             }
             Token::QuotedString(_) => {
                 serialize_string(&string_content(p.slice_from(start)).ok_or(())?)
@@ -329,14 +318,95 @@ fn expression_until_of(
     Ok(out)
 }
 
-/// The inside of `[ … ]`: `[ns|name]`, `[name op value]`, as css_parser writes it.
+/// The argument of `:nth-child()` and the like as kgcss writes it (probed in calibre 9.21):
+/// its tokens as the source spells them, comments kept, with white space at the ends dropped
+/// and inside kept as one space, and a space on each side of a `+` or `-` that stands alone
+/// (`+n` is `+ n`, `2n+-1` is `2n + -1`, `2n+1` stays). With `of` given (`:nth-child()`,
+/// `:nth-last-child()`), an `of` after white space ends An+B and the selector list after it is
+/// read with those namespaces and depth, its selectors joined with `, `
+/// (`:nth-child( 2n + 1 of .k,.j )` is `:nth-child(2n + 1 of .k, .j)`).
+fn nth_expression(
+    p: &mut Parser<'_, '_>,
+    of: Option<(&BTreeSet<String>, usize)>,
+) -> Result<String, ()> {
+    let mut out = String::new();
+    let mut space = false;
+    let mut after_sign = false;
+    loop {
+        let start = p.position();
+        let Ok(tok) = p.next_including_whitespace_and_comments() else {
+            break;
+        };
+        let sign = matches!(tok, Token::Delim('+' | '-'));
+        match tok {
+            Token::WhiteSpace(_) => {
+                space = !out.is_empty();
+                continue;
+            }
+            Token::Ident(v) if space && v.eq_ignore_ascii_case("of") => {
+                if let Some((ns, depth)) = of {
+                    // `of` as the source spells it (`2 OF .k` stays so).
+                    let word = p.slice_from(start).to_owned();
+                    let selectors = list(p, ns, depth + 1, false)?;
+                    return Ok(format!("{out} {word} {}", selectors.join(", ")));
+                }
+            }
+            Token::Ident(_)
+            | Token::Number { .. }
+            | Token::Dimension { .. }
+            | Token::QuotedString(_)
+            | Token::Comment(_)
+            | Token::Delim('+' | '-') => {}
+            _ => return Err(()),
+        }
+        if !out.is_empty() && (space || sign || after_sign) {
+            out.push(' ');
+        }
+        out.push_str(p.slice_from(start));
+        space = false;
+        after_sign = sign;
+    }
+    if out.is_empty() {
+        return Err(());
+    }
+    Ok(out)
+}
+
+/// The argument of `:lang()` as kgcss writes it (probed in calibre 9.21): its ranges joined with
+/// `, `, an identifier as spelt, a string in double quotes (`:lang( en ,'fr' )` is
+/// `:lang(en, "fr")`).
+fn lang_ranges(p: &mut Parser<'_, '_>) -> Result<String, ()> {
+    let mut out = String::new();
+    loop {
+        p.skip_whitespace();
+        let start = p.position();
+        match p.next_including_whitespace().map_err(|_| ())? {
+            Token::Ident(_) => out.push_str(p.slice_from(start)),
+            Token::QuotedString(_) => out.push_str(&serialize_string(
+                &string_content(p.slice_from(start)).ok_or(())?,
+            )),
+            _ => return Err(()),
+        }
+        p.skip_whitespace();
+        match p.next_including_whitespace() {
+            Err(_) => return Ok(out),
+            Ok(Token::Comma) => out.push_str(", "),
+            Ok(_) => return Err(()),
+        }
+    }
+}
+
+/// The inside of `[ … ]`: `[ns|name]`, `[name op value]`, as kgcss writes it.
 fn attribute(p: &mut Parser<'_, '_>, ns: &BTreeSet<String>) -> Result<String, ()> {
     let mut out = String::from("[");
     p.skip_whitespace();
     let start = p.position();
     let first = p.next_including_whitespace().map_err(|_| ())?.clone();
     match first {
-        Token::Delim('|') => out.push_str(&attr_name(p)?),
+        Token::Delim('|') => {
+            out.push('|');
+            out.push_str(&attr_name(p)?);
+        }
         Token::Delim('*') => {
             match p.next_including_whitespace() {
                 Ok(Token::Delim('|')) => {}
@@ -346,7 +416,7 @@ fn attribute(p: &mut Parser<'_, '_>, ns: &BTreeSet<String>) -> Result<String, ()
             out.push_str(&attr_name(p)?);
         }
         Token::Ident(_) => {
-            let name = decode_escapes(p.slice_from(start));
+            let name = p.slice_from(start).to_owned();
             let prefixed = p
                 .try_parse(|p| match p.next_including_whitespace() {
                     Ok(Token::Delim('|')) => Ok(()),
@@ -354,7 +424,7 @@ fn attribute(p: &mut Parser<'_, '_>, ns: &BTreeSet<String>) -> Result<String, ()
                 })
                 .is_ok();
             if prefixed {
-                if !ns.contains(&name) {
+                if !ns.contains(&decode_escapes(&name)) {
                     return Err(());
                 }
                 out.push_str(&name);
@@ -384,7 +454,7 @@ fn attribute(p: &mut Parser<'_, '_>, ns: &BTreeSet<String>) -> Result<String, ()
     p.skip_whitespace();
     let start = p.position();
     let value = match p.next_including_whitespace().map_err(|_| ())? {
-        Token::Ident(_) => decode_escapes(p.slice_from(start)),
+        Token::Ident(_) => p.slice_from(start).to_owned(),
         Token::QuotedString(_) => serialize_string(&string_content(p.slice_from(start)).ok_or(())?),
         _ => return Err(()),
     };
@@ -418,7 +488,7 @@ fn attribute(p: &mut Parser<'_, '_>, ns: &BTreeSet<String>) -> Result<String, ()
 fn attr_name(p: &mut Parser<'_, '_>) -> Result<String, ()> {
     let start = p.position();
     match p.next_including_whitespace() {
-        Ok(Token::Ident(_)) => Ok(decode_escapes(p.slice_from(start))),
+        Ok(Token::Ident(_)) => Ok(p.slice_from(start).to_owned()),
         _ => Err(()),
     }
 }

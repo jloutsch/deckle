@@ -1215,33 +1215,33 @@ fn declarations_as_css_parser_lists_them() {
     );
 }
 
+/// A rule's selectors as kgcss 1.5.0 keeps and writes them, probed in calibre 9.21 (the Task 1e-1
+/// report): each selector of a list its own rule, one kgcss cannot read kept as its source text.
 #[test]
-fn selectors_as_css_parser_writes_them() {
+fn selectors_as_kgcss_writes_them() {
     let cases: &[(&str, &[&str])] = &[
         ("h3+p, h3>p,h3~p", &["h3 + p", "h3 > p", "h3 ~ p"]),
         ("a  >  b", &["a > b"]),
         ("a\tb", &["a b"]),
         ("[ a = b ]", &["[a=b]"]),
         ("[a='b']", &["[a=\"b\"]"]),
-        ("[|a]", &["[a]"]),
+        ("[|a]", &["[|a]"]),
         ("[*|a]", &["[*|a]"]),
-        ("P#X.y:HOVER::BEFORE", &["P#X.y:hover::before"]),
+        ("P#X.y:HOVER::BEFORE", &["P#X.y:HOVER::BEFORE"]),
         ("::first-letter", &["::first-letter"]),
         (":is(p ,li)", &[":is(p, li)"]),
         (":not( p )", &[":not(p)"]),
         (":has(>em)", &[":has(> em)"]),
         (":has(a+b)", &[":has(a + b)"]),
         (":NTH-CHILD(odd)", &[":nth-child(odd)"]),
-        (":nth-child(  2n  +  1  )", &[":nth-child( 2n + 1)"]),
+        (":nth-child(  2n  +  1  )", &[":nth-child(2n + 1)"]),
         (":nth-child(2N+1)", &[":nth-child(2N+1)"]),
         (":lang('fr')", &[":lang(\"fr\")"]),
-        (".\\31 x", &[".1x"]),
+        (".\\31 x", &[".\\31 x"]),
         (".a\\.b", &[".a\\.b"]),
         ("*|*", &["*|*"]),
         ("|p", &["|p"]),
         ("::before p", &["::before p"]),
-        // Attribute flags and `of`, which calibre 9.21's kgcss 1.5.0 reads and css_parser
-        // dropped, as kgcss writes them (probed in calibre 9.21).
         ("p, [title=\"X\" i]", &["p", "[title=\"X\" i]"]),
         ("[title=\"X\"   i]", &["[title=\"X\" i]"]),
         ("[title=\"X\"\ti]", &["[title=\"X\" i]"]),
@@ -1278,27 +1278,28 @@ fn selectors_as_css_parser_writes_them() {
         (":nth-child(ODD of .k)", &[":nth-child(ODD of .k)"]),
         (":nth-child(2N+1 of .k)", &[":nth-child(2N+1 of .k)"]),
         (":nth-last-child(2 of .k)", &[":nth-last-child(2 of .k)"]),
-        // A list with one bad selector is dropped whole.
-        (":lang(fr, de)", &[]),
-        ("[a=1]", &[]),
-        ("ns|p", &[]),
-        ("[ns|a]", &[]),
-        ("p::before:hover", &[]),
-        ("> p", &[]),
-        ("p >", &[]),
-        ("p > > a", &[]),
-        ("a,", &[]),
-        (",a", &[]),
-        (":foo()", &[]),
-        (":not()", &[]),
-        // css_parser reads no selector list in these: an expression of identifiers only.
-        ("p:matches(.a)", &[]),
-        ("p:any(.a)", &[]),
-        ("p:-moz-any(.a)", &[]),
-        ("p:-webkit-any(.a)", &[]),
-        ("p:any(a, b)", &[]),
-        ("p:MATCHES( a  b )", &["p:matches( a b)"]),
+        (":lang(fr, de)", &[":lang(fr, de)"]),
+        ("[a=1]", &["[a=1]"]),
+        ("ns|p", &["ns|p"]),
+        ("[ns|a]", &["[ns|a]"]),
+        ("p::before:hover", &["p::before:hover"]),
+        ("> p", &["> p"]),
+        ("p >", &["p >"]),
+        ("p > > a", &["p > > a"]),
+        ("a,", &["a", ""]),
+        (",a", &["", "a"]),
+        (":foo()", &[":foo()"]),
+        (":not()", &[":not()"]),
+        ("p:matches(.a)", &["p:matches(.a)"]),
+        ("p:any(.a)", &["p:any(.a)"]),
+        ("p:-moz-any(.a)", &["p:-moz-any(.a)"]),
+        ("p:-webkit-any(.a)", &["p:-webkit-any(.a)"]),
+        ("p:any(a, b)", &["p:any(a, b)"]),
+        ("p:MATCHES( a  b )", &["p:matches(a b)"]),
         ("p:-webkit-any(a)", &["p:-webkit-any(a)"]),
+        (".\\31 x .a", &[".\\31 x .a"]),
+        ("#\\31 x", &["#\\31 x"]),
+        ("p.\\31 x", &["p.\\31 x"]),
     ];
     let mut wrong = Vec::new();
     for (selector, want) in cases {
@@ -1779,7 +1780,7 @@ fn hostile_sheets_finish_or_are_refused() {
     });
     let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
     assert_eq!(sel, ["p.after"]);
-    // :not() nested 10,000 deep: the selector is dropped, nothing overflows.
+    // :not() nested 10,000 deep: nothing overflows.
     let deep = format!(
         "{}p{}{{a:1}} q{{a:2}}",
         ":not(".repeat(10_000),
@@ -1788,7 +1789,8 @@ fn hostile_sheets_finish_or_are_refused() {
     let sheet = timed(":not() 10,000 deep", || {
         parse_sheet(&deep, Origin::Book, "", 0, &mut |_| None).unwrap()
     });
-    assert_eq!(sheet.rules.len(), 1);
+    // kgcss keeps the selector, as its source text, and refuses it at matching.
+    assert_eq!(sheet.rules.len(), 2);
     // A function nested 10,000 deep in a value: the declaration is dropped.
     let deep = format!("p{{a:{}1{};b:2}}", "f(".repeat(10_000), ")".repeat(10_000));
     let sheet = timed("value 10,000 deep", || {
