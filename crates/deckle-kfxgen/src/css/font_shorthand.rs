@@ -8,6 +8,7 @@ use super::grammar::{
     Component, Kind, MathType, components, is_angle, is_length_percentage, is_number, keyword,
     math_type,
 };
+use super::value::serialize_string;
 
 /// `FONT_LONGHANDS` with calibre's `SHORTHAND_INITIAL_VALUES` for them, in their order.
 const FONT_INITIAL: [(&str, &str); 7] = [
@@ -226,26 +227,6 @@ fn serialize_family(name: &str) -> String {
     } else {
         serialize_string(name)
     }
-}
-
-/// `kgcss.escaping.serialize_string`: in double quotes, `"` and `\` escaped, a control
-/// character written as its code (`\a `), NUL as U+FFFD.
-fn serialize_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '\0' => out.push('\u{FFFD}'),
-            '\u{1}'..='\u{1f}' | '\u{7f}' => out.push_str(&format!("\\{:x} ", c as u32)),
-            '"' | '\\' => {
-                out.push('\\');
-                out.push(c);
-            }
-            _ => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// `expand_font(text, items, initial)`: the seven parts of `font`, in their order, or `None`

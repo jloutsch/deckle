@@ -16,7 +16,9 @@ use std::collections::BTreeSet;
 
 use cssparser::{Delimiter, ParseError, Parser, Token};
 
-use super::value::{MAX_NESTING, decode_escapes, serialize_string, string_content};
+use super::value::{
+    MAX_NESTING, decode_escapes, hex_escape_at_end, serialize_string, string_content,
+};
 
 /// Functional pseudo-classes whose argument kgcss reads as a selector list.
 const SELECTOR_FUNCTIONS: [&str; 5] = ["not", "is", "matches", "where", "has"];
@@ -43,7 +45,12 @@ pub(crate) fn parse_list(
                 .map_err(|()| p.new_custom_error::<(), ()>(()))
         });
         let source = p.slice_from(start).trim_matches(is_css_space);
-        out.push(written.unwrap_or_else(|_| source.to_owned()));
+        let mut text = written.unwrap_or_else(|_| source.to_owned());
+        // A hex escape at the end gets the space that ends it (probed: `#x\41{}` is `#x\41 `).
+        if hex_escape_at_end(&text) {
+            text.push(' ');
+        }
+        out.push(text);
         if p.next().is_err() {
             return Ok(out);
         }

@@ -493,46 +493,25 @@ and each sheet's text toward `MAX_STYLE_DECLS`.
 
 ## CSS nested past 32 levels
 
-A function inside a value (`f(g(h(…)))`) or a selector inside `:not()`, `:is()`, `:has()` and the
-like nests as deep as Python's recursion allows in css_parser. The port reads 32 levels and
-drops a declaration or selector list that goes deeper (`css/value.rs` `MAX_NESTING`). Only the
-first level of `@media` is read, as Calibre's `StylizerRules` reads it; a deeper `@media` is
-skipped without being parsed.
+kgcss writes a value nested as deep as it goes (`f(g(h(…)))`: 2,000 levels were kept), reads
+brackets in a media query at any depth, and calibre 9.21's `applicable_rules` applies `@media`
+rules inside each other as deep as Python's recursion allows (300 levels applied; at 500 it
+raises `RecursionError` and the conversion stops). The port reads 32 levels of each
+(`css/value.rs` `MAX_NESTING`): it drops a declaration whose value goes deeper, skips the
+rules of an `@media` more than 32 levels down without parsing them, and reads brackets more than
+32 levels down in a media query as a condition it does not know, which does not match
+(`css/media.rs`; `((((…(orientation)…))))` 40 deep applies in Calibre, not in the port).
+Selectors are the same in both: kgcss refuses one nested past 32 levels itself (probed: `:not()`
+33 deep raises "The selector is nested too deeply").
 
-## Malformed media queries
+## `@page` rules in a sheet imported under a media list
 
-Where css_parser cannot read an `@media` rule's query, it keeps the rule with no rules inside.
-A few malformed queries it cuts short instead and keeps the rules: `screen and color` is read
-as `screen and`, `screen and (orientation:)` as `screen and (orientation:`, and `media_ok`
-accepts those. The port drops the rules of any query that is not `[only|not] type [and
-(feature)]…` or `(feature) [and (feature)]…` (`css/media.rs` `media_list_valid`). A `media`
-attribute is not read by css_parser, and `media_ok` treats it the same in both.
-
-## CSS spellings css_parser reads its own way
-
-The port follows css_parser's reading of a book's CSS (`tests/it/css_sheet.rs` lists the cases
-checked against calibre). It differs on spellings books rarely use:
-
-- A comment between selectors with spaces around it (`a /**/ b`) is kept in the selector text by
-  css_parser; the port reads it as a space.
-- `url( a b )`, an address with a space and no quotes, is kept by css_parser; `cssparser`
-  reads it as a bad URL and the declaration is dropped.
-- An escape of a surrogate code point (`\D800`) is kept by Python; the port writes U+FFFD.
-- In `calc()`, the port follows css_parser on `+` and `-` (white space needed on both sides), on
-  what may stand between the operators (numbers and `var()`), and drops brackets and nested
-  functions as css_parser does; kgcss 1.5.0 keeps `calc(1px+2px)`. Like kgcss, it writes `*`
-  and `/` with the spacing the text has (`calc(1px*2)`).
-- An `@import` with a media query other than `all`, of a sheet holding `@font-face`, `@media`
-  or `@page` rules, is left unresolved by css_parser's `resolveImports` when the importing sheet
-  is linked, so Calibre loses the imported rules; the port imports them when the query applies.
-
-## An escaped parenthesis in url()
-
-css_parser misreads an unquoted address with an escaped closing parenthesis (`url(a\)b.png)`):
-the declaration and the rest of the stylesheet are lost, so Calibre keeps the rules before it
-and the rule holding it, empty. The port reads
-the address as `a)b.png`, written `url("a\)b.png")`, and keeps the rules after it
-(`an_escaped_parenthesis_in_a_url_keeps_the_sheet`).
+kgcss's `resolve_imports` puts the rules of a sheet imported with a media list (`@import "a.css"
+screen`) inside an `@media` rule, and `base.py` `_parse_css` then deletes only the `@page` rules
+at the top of a linked sheet, so the imported sheet's `@page` rules stay and apply where the
+query does (probed: the margins of `a.css`'s `@page` reach `StylizerRules.page_rule`). The port
+drops every imported sheet's `@page` rules, as Calibre does for a sheet imported without a media
+list.
 
 ## Selectors of more than 256 parts
 
@@ -547,8 +526,8 @@ nested 10,000 deep, an An+B of 5,000 digits), so no selector stops Calibre's con
 
 The port drops a selector whose text is longer than 64 KiB (`css/select/mod.rs`
 `MAX_SELECTOR_BYTES`) without reading it, so a long one never holds its tokens in memory; Calibre
-reads and applies it. css_parser's own limits (`MAX_STYLE_DECLS` counts a unit for each 64 bytes
-of a selector) already bound how many such selectors a book file holds.
+reads and applies it. The port's limit on a book file's CSS (`MAX_STYLE_DECLS`, which counts a
+unit for each 64 bytes of a selector) already bounds how many such selectors a file holds.
 
 ## Work on one book file's selectors
 
@@ -611,7 +590,7 @@ Calibre also holds every file's styles until the book is done, without limit. Th
 the units of all a book's files together against `deckle_limits::MAX_BOOK_CASCADE_DECLS` (3
 million, about 400 MB of styles) and refuses the book past it (`css::Error::BookCascade`): a book
 of 200 files of 6,000 elements with 2,000 styles of their own each is refused at its 78th file,
-in about 2 seconds. The fixture books use at most 4,196 units, 200 chapters of an ordinary novel
+in about 2 seconds. The fixture books use at most 14,680 units, 200 chapters of an ordinary novel
 135,800.
 
 ## Class names from letters outside ASCII
@@ -644,7 +623,7 @@ as positive and finite: where an element's font size is 0, infinite or NaN (`fon
 
 ## Values the flattener writes back
 
-Calibre writes each class as text (`.name {key: value; …}`) and css_parser reads `stylesheet.css`
+Calibre writes each class as text (`.name {key: value; …}`) and kgcss reads `stylesheet.css`
 back. The port reads each class's block back with its own declaration reader, so `;` and
 `!important` inside an attribute's value come back as Calibre's do. A `}` inside one (`<font
 face="a}b">`) ends the rule in Calibre's sheet and changes the rules after it; the port reads it
@@ -659,9 +638,10 @@ flattener made and edited, keeps the margin in the port.
 
 ## Property names in style values
 
-`css::Styles` answers a property by its CSS name only. Calibre's `Style[name]` first turns the
-name into a Python attribute name (`_toDOMname`), so `fontSize` or `font-Size` also reach the
-font size; kfxgen asks by CSS names.
+`css::Styles` answers a property by its CSS name only. calibre 9.21's `Style[name]` first turns
+the name into a Python attribute name (`dom_name`: `font-size` is `fontSize`) and answers by
+that attribute where `Style` has one, so `fontSize` also reaches the font size; kfxgen asks by
+CSS names.
 
 ## The nav and NCX kfxgen reads beside Calibre's OPF
 

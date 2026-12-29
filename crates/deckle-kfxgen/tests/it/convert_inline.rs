@@ -635,7 +635,9 @@ fn quote_marks_are_kfxgens() {
     assert_eq!(got, want);
 }
 
-/// kfxgen raises in `_q_marks` on an `attr()` lxml refuses and a CSS escape past U+10FFFF.
+/// kfxgen raises in `_q_marks` on an `attr()` lxml refuses. A CSS escape past U+10FFFF in a
+/// string no longer reaches it: calibre 9.21's kgcss reads it as U+FFFD (probed: `quotes:
+/// "\110000" "b"` is stored as `"\u{FFFD}" "b"`), so the quote marks are U+FFFD and `b`.
 #[test]
 fn quote_marks_kfxgen_raises_on_are_raised() {
     let empty = walk_page(
@@ -647,7 +649,14 @@ fn quote_marks_kfxgen_raises_on_are_raised() {
         "<p><q class=\"a\">x</q></p>",
         "q.a { quotes: \"\\110000\" \"b\" }",
     );
-    assert_eq!(past, [Err("ValueError".to_owned())]);
+    assert_eq!(
+        past,
+        [Ok(vec![
+            "\u{FFFD}|".to_owned(),
+            "x|".to_owned(),
+            "b|".to_owned()
+        ])]
+    );
 }
 
 /// Hidden content, `epub:switch`, white space and `<br>`. Expected values as in

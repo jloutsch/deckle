@@ -16,9 +16,11 @@ use cssparser::{
 use regex::{Captures, Regex};
 
 use super::budget::{Budget, TEXT_UNIT, decl_units};
-use super::media::{media_list_valid, media_ok};
+use super::media::media_ok;
 use super::selector::parse_list;
-use super::value::{abshref, declarations, import_key, rel_join};
+use super::value::{
+    AfterRule, MAX_NESTING, abshref, declarations, import_key, read_value, rel_join,
+};
 use super::{Decls, Error, Origin, Rule, Sheet};
 
 /// How many sheets of an import cycle are followed, from the first sheet of the cycle: calibre
@@ -367,11 +369,13 @@ impl TopParser<'_> {
     }
 
     /// A block's declarations, each charged as it is read.
-    fn declarations(&self, input: &mut Parser<'_, '_>) -> Decls {
+    fn declarations(&self, input: &mut Parser<'_, '_>, after_rule: AfterRule) -> Decls {
         let urls = self.urls;
         match urls {
-            Urls::Keep => declarations(input, Some(self.budget), None),
-            Urls::Book { .. } => declarations(input, Some(self.budget), Some(&|u| urls.map(u))),
+            Urls::Keep => declarations(input, Some(self.budget), None, after_rule),
+            Urls::Book { .. } => {
+                declarations(input, Some(self.budget), Some(&|u| urls.map(u)), after_rule)
+            }
         }
     }
 
@@ -384,13 +388,37 @@ impl TopParser<'_> {
         }
     }
 
-    /// A style rule's block.
+    /// A style rule's block: a rule nested in it ends its declarations.
     fn style_block(&mut self, selectors: Vec<String>, input: &mut Parser<'_, '_>) {
-        let decls = self.declarations(input);
+        let decls = self.declarations(input, AfterRule::Dropped);
         if !self.budget.over() {
             self.parsed
                 .items
                 .push(Item::Style(selectors, Arc::new(decls)));
+        }
+    }
+
+    /// An `@font-face` rule's block: `flatten_rule` ignores one of a single property (MS Word
+    /// writes them with only `font-family`).
+    fn font_face(&mut self, input: &mut Parser<'_, '_>) {
+        let decls = self.declarations(input, AfterRule::Kept);
+        self.at_rule((decls.len() > 1).then_some(Item::FontFace(decls)));
+    }
+
+    /// An `@page` rule's block.
+    fn page(&mut self, input: &mut Parser<'_, '_>) {
+        let decls = self.declarations(input, AfterRule::Kept);
+        self.at_rule(Some(Item::Page(decls)));
+    }
+
+    /// The rules of an `@media` that applies, `depth` levels of `@media` down.
+    fn media(&mut self, input: &mut Parser<'_, '_>, depth: usize) {
+        let mut inner = MediaParser { top: self, depth };
+        let mut rules = RuleBodyParser::new(input, &mut inner);
+        while rules.next().is_some() {
+            if rules.parser.top.budget.over() {
+                break;
+            }
         }
     }
 }
@@ -407,17 +435,21 @@ enum Prelude {
     Page,
 }
 
-/// Consumes the rest of a prelude and returns its text.
+/// Consumes the rest of a prelude and returns its text, without the CSS white space at either
+/// end (kgcss keeps an `@media` rule's query so).
 fn rest<'i>(input: &mut Parser<'i, '_>) -> &'i str {
     let start = input.position();
     while input.next().is_ok() {}
-    input.slice_from(start).trim()
+    input
+        .slice_from(start)
+        .trim_matches([' ', '\t', '\n', '\r', '\x0c'])
 }
 
 fn parse_at_prelude<'i>(
     name: &str,
     input: &mut Parser<'i, '_>,
     phase: &mut Phase,
+    budget: &Budget,
 ) -> Result<Prelude, ParseError<'i, ()>> {
     let name = name.to_ascii_lowercase();
     match name.as_str() {
@@ -429,6 +461,8 @@ fn parse_at_prelude<'i>(
                     .to_string(),
                 t => return Err(input.new_unexpected_token_error(t)),
             };
+            // kgcss leaves out the white space and comments before the media list.
+            input.skip_whitespace();
             Ok(Prelude::Import(href, rest(input).to_owned()))
         }
         "namespace" if *phase != Phase::Body => {
@@ -447,8 +481,7 @@ fn parse_at_prelude<'i>(
         }
         "media" => {
             *phase = Phase::Body;
-            let query = rest(input);
-            Ok(Prelude::Media(media_list_valid(query) && media_ok(query)))
+            Ok(Prelude::Media(media_applies(budget, rest(input))))
         }
         "font-face" => {
             *phase = Phase::Body;
@@ -464,10 +497,12 @@ fn parse_at_prelude<'i>(
     }
 }
 
-/// Whether an `@import`'s media list lets it apply: none (css_parser's `all`), or one
-/// css_parser reads and `media_ok` accepts.
-fn import_media_ok(media: &str) -> bool {
-    media.is_empty() || (media_list_valid(media) && media_ok(media))
+/// Whether the rules under a media list apply: the Stylizer's `media_ok` on the list as kgcss
+/// keeps it (an `@import`'s on the `@media` rule kgcss's `resolve_imports` wraps the imported
+/// rules in). The query is charged as it is read, a declaration unit for each [`TEXT_UNIT`]
+/// bytes: `media_ok` reads it once.
+fn media_applies(budget: &Budget, query: &str) -> bool {
+    budget.charge(0, query.len() / TEXT_UNIT) && media_ok(query)
 }
 
 impl<'i> AtRuleParser<'i> for TopParser<'_> {
@@ -480,13 +515,13 @@ impl<'i> AtRuleParser<'i> for TopParser<'_> {
         name: CowRcStr<'i>,
         input: &mut Parser<'i, 't>,
     ) -> Result<Prelude, ParseError<'i, ()>> {
-        parse_at_prelude(&name, input, &mut self.phase)
+        parse_at_prelude(&name, input, &mut self.phase, self.budget)
     }
 
     fn rule_without_block(&mut self, prelude: Prelude, _start: &ParserState) -> Result<(), ()> {
         match prelude {
             Prelude::Import(href, media) => {
-                if self.budget.charge(1, 0) && import_media_ok(&media) {
+                if self.budget.charge(1, 0) && media_applies(self.budget, &media) {
                     let href = match self.urls {
                         Urls::Book {
                             base: Some(base), ..
@@ -514,27 +549,17 @@ impl<'i> AtRuleParser<'i> for TopParser<'_> {
     ) -> Result<(), ParseError<'i, ()>> {
         match prelude {
             Prelude::Media(true) => {
-                let mut inner = MediaParser { top: self };
-                let mut rules = RuleBodyParser::new(input, &mut inner);
-                while rules.next().is_some() {
-                    if rules.parser.top.budget.over() {
-                        break;
-                    }
-                }
+                self.media(input, 1);
                 Ok(())
             }
             // The rules of a query Calibre rejects are not read.
             Prelude::Media(false) => Ok(()),
             Prelude::FontFace => {
-                let decls = self.declarations(input);
-                // `flatten_rule`: an `@font-face` of one property (MS Word writes them with
-                // only `font-family`) is ignored.
-                self.at_rule((decls.len() > 1).then_some(Item::FontFace(decls)));
+                self.font_face(input);
                 Ok(())
             }
             Prelude::Page => {
-                let decls = self.declarations(input);
-                self.at_rule(Some(Item::Page(decls)));
+                self.page(input);
                 Ok(())
             }
             Prelude::Import(..) | Prelude::Namespace(_) => Err(input.new_custom_error(())),
@@ -566,15 +591,26 @@ impl<'i> QualifiedRuleParser<'i> for TopParser<'_> {
     }
 }
 
-/// The rules inside an `@media` that applies: style rules and `@page`. css_parser drops an
-/// `@font-face` there; a nested `@media` holds nothing Calibre reads (`StylizerRules`
-/// flattens one level).
+/// The rules inside an `@media` that applies, as `applicable_rules` reads them: style rules,
+/// `@font-face` and `@page` rules, and the rules of an `@media` inside it that applies, as far
+/// as [`MAX_NESTING`] levels down (DIVERGENCES.md, "CSS nested past 32 levels"). The block is
+/// read as a block's contents, so a declaration there (`a: 1;`) is read and left out, as
+/// `StylizerRules` leaves out kgcss's nested declarations rule.
 struct MediaParser<'a, 'b> {
     top: &'a mut TopParser<'b>,
+    depth: usize,
+}
+
+/// A rule inside an `@media` that Calibre reads.
+enum Inner {
+    /// `@media`, and whether its rules apply.
+    Media(bool),
+    FontFace,
+    Page,
 }
 
 impl<'i> AtRuleParser<'i> for MediaParser<'_, '_> {
-    type Prelude = ();
+    type Prelude = Inner;
     type AtRule = ();
     type Error = ();
 
@@ -582,23 +618,32 @@ impl<'i> AtRuleParser<'i> for MediaParser<'_, '_> {
         &mut self,
         name: CowRcStr<'i>,
         input: &mut Parser<'i, 't>,
-    ) -> Result<(), ParseError<'i, ()>> {
-        if name.eq_ignore_ascii_case("page") {
-            rest(input);
-            Ok(())
-        } else {
-            Err(input.new_custom_error(()))
-        }
+    ) -> Result<Inner, ParseError<'i, ()>> {
+        let name = name.to_ascii_lowercase();
+        let inner = match name.as_str() {
+            "media" => Inner::Media(
+                self.depth < MAX_NESTING && media_applies(self.top.budget, rest(input)),
+            ),
+            "font-face" => Inner::FontFace,
+            "page" => Inner::Page,
+            _ => return Err(input.new_custom_error(())),
+        };
+        rest(input);
+        Ok(inner)
     }
 
     fn parse_block<'t>(
         &mut self,
-        _prelude: (),
+        prelude: Inner,
         _start: &ParserState,
         input: &mut Parser<'i, 't>,
     ) -> Result<(), ParseError<'i, ()>> {
-        let decls = self.top.declarations(input);
-        self.top.at_rule(Some(Item::Page(decls)));
+        match prelude {
+            Inner::Media(true) => self.top.media(input, self.depth + 1),
+            Inner::Media(false) => {}
+            Inner::FontFace => self.top.font_face(input),
+            Inner::Page => self.top.page(input),
+        }
         Ok(())
     }
 }
@@ -629,11 +674,27 @@ impl<'i> QualifiedRuleParser<'i> for MediaParser<'_, '_> {
 impl<'i> cssparser::DeclarationParser<'i> for MediaParser<'_, '_> {
     type Declaration = ();
     type Error = ();
+
+    /// A declaration directly in the `@media` block is read, to tell it from a rule, and left
+    /// out.
+    fn parse_value<'t>(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i, 't>,
+        _start: &ParserState,
+    ) -> Result<(), ParseError<'i, ()>> {
+        let start = input.position();
+        read_value(input, name.starts_with("--")).map_err(|()| input.new_custom_error(()))?;
+        self.top
+            .budget
+            .charge(0, decl_units(&name, input.slice_from(start).len()));
+        Ok(())
+    }
 }
 
 impl<'i> RuleBodyItemParser<'i, (), ()> for MediaParser<'_, '_> {
     fn parse_declarations(&self) -> bool {
-        false
+        true
     }
     fn parse_qualified(&self) -> bool {
         true

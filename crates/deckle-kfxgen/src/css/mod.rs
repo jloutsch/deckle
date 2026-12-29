@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A book's stylesheets as the rules Calibre 9.18's Stylizer holds (phase 2 plan, Tasks 5 to
+//! A book's stylesheets as the rules calibre 9.21's Stylizer holds (phase 2 plan, Tasks 5 to
 //! 7).
 //!
-//! Calibre parses CSS with css_parser 1.1.1 and keeps what it reads in that library's form:
-//! property names in lower case, values written back by its serializer (`.5em` as `0.5em`,
+//! Calibre parses CSS with kgcss 1.5.0 and keeps what it reads in that library's form: ASCII
+//! property names in lower case, values written back by its `TokenWriter` (`.5em` as `0.5em`,
 //! strings in double quotes), one rule for each selector of a list. [`parse_sheet`] reads a
 //! stylesheet into that form with `cssparser`'s tokenizer and rule parser; [`serialize_value`]
-//! writes a value as css_parser writes it; [`normalize`] expands shorthands and font-size
+//! writes a value as kgcss writes it; [`normalize`] expands shorthands and font-size
 //! keywords as `StylizerRules.flatten_style` does. The rules are ported from Calibre's
 //! `ebooks/oeb/stylizer.py` (`StylizerRules`, `media_ok`), `ebooks/oeb/base.py` (`_parse_css`,
-//! `abshref`), `ebooks/conversion/preprocess.py` (`CSSPreProcessor`),
-//! `ebooks/oeb/normalize_css.py` and `tinycss/media3.py`; the CSS parser's own behaviour, which
-//! is not in Calibre's source (css_parser in Calibre 9.18, kgcss 1.5.0 in Calibre 9.21, whose
-//! shorthands, value grammar and number writing are followed), was read from Calibre and is
-//! described where it is ported. [`parse_selector`] and [`select`] match a rule's selector as
-//! Calibre's own engine, `css_selectors`, does (Task 7). [`cascade`] applies a file's rules
+//! `abshref`), `ebooks/conversion/preprocess.py` (`CSSPreProcessor`) and
+//! `ebooks/oeb/normalize_css.py`; the CSS parser's own behaviour, which is not in Calibre's
+//! source (kgcss's declarations, values, media queries, shorthands and value grammar), was read
+//! from calibre 9.21 and is described where it is ported. [`parse_selector`] and [`select`]
+//! match a rule's selector as Calibre's own engine, `css_selectors`, does (Task 7). [`cascade`] applies a file's rules
 //! and `style` attributes to its elements as the first-pass `Stylizer` does (Task 8).
 //! [`flatten`] turns each element's styles into a class as Calibre's `CSSFlattener` does and
 //! cascades the classes again as kfxgen's `Stylizer` reads them; [`remove_fake_margins`] then
@@ -63,12 +62,12 @@ pub(crate) use sheet::parse_sheet_in;
 pub use style::{Styles, Value};
 pub use value::{parse_style_attr, serialize_value};
 
-/// A rule's declarations: property names in lower case, each once, in the order css_parser
-/// lists them (where the name was last declared), with the value it keeps (the last
-/// `!important` one, else the last).
+/// A rule's declarations: ASCII property names in lower case, each once, in the order
+/// `flatten_style` lists kgcss's (where the name was last declared), with the value it keeps
+/// (the last `!important` one, else the last).
 pub type Decls = Vec<(String, Decl)>;
 
-/// A declaration's value, as css_parser writes it, and its priority.
+/// A declaration's value, as kgcss writes it, and its priority.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decl {
     pub value: String,

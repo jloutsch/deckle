@@ -403,20 +403,20 @@ fn serialize_value_cases() {
         ("url('a b.png')", "url(\"a b.png\")"),
         (
             "url(data:image/png;base64,iVBOR=)",
-            "url(\"data:image/png;base64,iVBOR=\")",
+            "url(data:image/png;base64,iVBOR=)",
         ),
         ("URL(a.png)", "url(a.png)"),
         ("12px / 30px Georgia", "12px / 30px Georgia"),
         ("1em  2em", "1em 2em"),
         ("url(x.png)no-repeat", "url(x.png)no-repeat"),
         ("#fff#000", "#fff#000"),
-        ("a /* c */ b", "a b"),
-        ("\\41 bc", "Abc"),
+        ("a /* c */ b", "a /* c */ b"),
+        ("\\41 bc", "\\41 bc"),
         ("a\\:b", "a\\:b"),
-        ("CALC( 100%  -  2em )", "CALC(100% - 2em)"),
+        ("CALC( 100%  -  2em )", "calc(100% - 2em)"),
         ("calc(1px*2)", "calc(1px*2)"),
         // `calc()`: `+` and `-` need white space on both sides; numbers and `var()` only.
-        ("CALC( 1px + 2px )", "CALC(1px + 2px)"),
+        ("CALC( 1px + 2px )", "calc(1px + 2px)"),
         ("calc(1px - -2px)", "calc(1px - -2px)"),
         ("calc(-2px + 1px)", "calc(-2px + 1px)"),
         ("calc(1px + +2px)", "calc(1px + +2px)"),
@@ -434,7 +434,7 @@ fn serialize_value_cases() {
         ("\"a\\\r\nb\"", "\"ab\""),
         ("\"a\\\u{c}b\"", "\"ab\""),
         ("\"a\\\\\\\nb\"", "\"a\\\\b\""),
-        ("\"\\\\a\"", "\"\""),
+        ("\"\\\\a\"", "\"\\\\a\""),
         ("\"\\\n31\"", "\"31\""),
         // `url(` and more than one item: a function css_parser writes as it is.
         ("url('a''b')", "url(\"a\"\"b\")"),
@@ -444,45 +444,45 @@ fn serialize_value_cases() {
         ("F(a)", "f(a)"),
         ("counter(a,upper-roman)", "counter(a, upper-roman)"),
         ("alpha(opacity=50)", "alpha(opacity=50)"),
-        ("U+0025-00FF", "u+0025-00ff"),
+        ("U+0025-00FF", "U+0025-00FF"),
         ("10 px", "10 px"),
         ("foo", "foo"),
         // Dropped: empty, or not a value css_parser reads.
         ("", ""),
         ("   ", ""),
-        ("50.%", ""),
-        ("#", ""),
-        ("#abcd", ""),
-        ("@foo", ""),
-        ("[a]", ""),
-        ("a + b", ""),
-        ("a,", ""),
-        ("--x", ""),
-        ("var(--x)", ""),
-        ("f(a=b)", ""),
-        ("rgb(a, b, c)", ""),
-        ("'unterminated", ""),
-        ("url(a'b)", ""),
-        ("calc(1px+2px)", ""),
-        ("calc(1px -2px)", ""),
-        ("calc(1px +2px)", ""),
-        ("calc(1px+ 2px)", ""),
-        ("calc(50% -1px)", ""),
-        ("calc(1px 2px)", ""),
-        ("calc(1px +)", ""),
-        ("calc(+ 1px)", ""),
-        ("calc(1px * * 2)", ""),
-        ("calc((1px + 2px) * 2)", ""),
-        ("calc(1px + calc(2px))", ""),
-        ("calc(a + b)", ""),
-        ("calc(\"a\" + 1px)", ""),
-        ("calc(foo(x) + 1px)", ""),
-        ("calc(var(x)+1px)", ""),
-        ("calc(1px, 2px)", ""),
-        ("calc()", ""),
-        ("url('a' + 'b')", ""),
-        ("url('a'/'b')", ""),
-        ("url(\"a\" , )", ""),
+        ("50.%", "50.%"),
+        ("#", "#"),
+        ("#abcd", "#abcd"),
+        ("@foo", "@foo"),
+        ("[a]", "[a]"),
+        ("a + b", "a + b"),
+        ("a,", "a,"),
+        ("--x", "--x"),
+        ("var(--x)", "var(--x)"),
+        ("f(a=b)", "f(a=b)"),
+        ("rgb(a, b, c)", "rgb(a, b, c)"),
+        ("'unterminated", "\"unterminated\""),
+        ("url(a'b)", "url(a'b)"),
+        ("calc(1px+2px)", "calc(1px+2px)"),
+        ("calc(1px -2px)", "calc(1px -2px)"),
+        ("calc(1px +2px)", "calc(1px +2px)"),
+        ("calc(1px+ 2px)", "calc(1px+ 2px)"),
+        ("calc(50% -1px)", "calc(50% -1px)"),
+        ("calc(1px 2px)", "calc(1px 2px)"),
+        ("calc(1px +)", "calc(1px +)"),
+        ("calc(+ 1px)", "calc(+ 1px)"),
+        ("calc(1px * * 2)", "calc(1px * * 2)"),
+        ("calc((1px + 2px) * 2)", "calc((1px + 2px) * 2)"),
+        ("calc(1px + calc(2px))", "calc(1px + calc(2px))"),
+        ("calc(a + b)", "calc(a + b)"),
+        ("calc(\"a\" + 1px)", "calc(\"a\" + 1px)"),
+        ("calc(foo(x) + 1px)", "calc(foo(x) + 1px)"),
+        ("calc(var(x)+1px)", "calc(var(x)+1px)"),
+        ("calc(1px, 2px)", "calc(1px, 2px)"),
+        ("calc()", "calc()"),
+        ("url('a' + 'b')", "url(\"a\" + \"b\")"),
+        ("url('a'/'b')", "url(\"a\"/\"b\")"),
+        ("url(\"a\" , )", "url(\"a\",)"),
     ];
     let mut wrong = Vec::new();
     for (input, want) in cases {
@@ -1138,7 +1138,7 @@ fn numbers_and_units_as_kgcss_writes_them() {
 }
 
 #[test]
-fn declarations_as_css_parser_lists_them() {
+fn declarations_as_kgcss_lists_them() {
     let decls = |s: &str| -> Vec<(String, String, bool)> {
         parse_style_attr(s)
             .into_iter()
@@ -1146,8 +1146,8 @@ fn declarations_as_css_parser_lists_them() {
             .collect()
     };
     let t = |k: &str, v: &str, i: bool| (k.to_owned(), v.to_owned(), i);
-    // A name is listed where it was last declared; the last !important value wins, else the
-    // last value.
+    // Probed in calibre 9.21 (`parse_style`, `Style.MS_PAT`, `flatten_style`). A name is listed
+    // where it was last declared; the last !important value wins, else the last value.
     assert_eq!(
         decls("margin-left: .5em; COLOR: red; margin-left: 3em"),
         vec![t("color", "red", false), t("margin-left", "3em", false)]
@@ -1156,28 +1156,46 @@ fn declarations_as_css_parser_lists_them() {
         decls("color: red !important; color: blue; width: 1px ! IMPORTANT"),
         vec![t("color", "red", true), t("width", "1px", true)]
     );
-    // `mso-` declarations go; so do custom properties and names that are not identifiers.
+    // `mso-` declarations go, and a name that is not an identifier (`*zoom`); a custom
+    // property stays, its name and value as written.
     assert_eq!(
         decls("mso-foo: 1; --x: 1; *zoom: 1; _height: 1px"),
-        vec![t("_height", "1px", false)]
+        vec![t("--x", "1", false), t("_height", "1px", false)]
     );
-    // A priority other than important is not important; the value before the `!` is kept.
-    assert_eq!(decls("x: 1 !foo"), vec![t("x", "1", false)]);
-    for junk in [
-        "!important!important",
-        "!important !important",
-        "!",
-        "!1",
-        "!important x",
-        "!foo !important",
-        "!(x)",
+    assert_eq!(
+        decls("--X: A  B ; --x: 1"),
+        vec![t("--X", "A  B", false), t("--x", "1", false)]
+    );
+    // `MS_PAT` is matched on the name kgcss keeps, in lower case.
+    assert_eq!(
+        decls(
+            "MSO-foo: 1; Mso-x: 2; panose-1: 3; text-underline-style: x; tab-interval: 1; \
+             TEXT-UNDERLINE: y; mso-foo: 1 !important"
+        ),
+        vec![]
+    );
+    // Only a final `!important` is a priority; anything else after a `!` stays in the value.
+    for (junk, value, important) in [
+        ("!foo", "red !foo", false),
+        ("!important!important", "red !important", true),
+        ("!important !important", "red !important", true),
+        ("!", "red !", false),
+        ("!1", "red !1", false),
+        ("!important x", "red !important x", false),
+        ("!foo !important", "red !foo", true),
+        ("!(x)", "red !(x)", false),
     ] {
         assert_eq!(
             decls(&format!("color:red {junk}")),
-            vec![t("color", "red", false)],
+            vec![t("color", value, important)],
             "{junk}"
         );
     }
+    // A `}` outside brackets ends the attribute.
+    assert_eq!(
+        decls("color: red; } width: 1px"),
+        vec![t("color", "red", false)]
+    );
     assert_eq!(
         decls("color:red ! important"),
         vec![t("color", "red", true)]
@@ -1208,10 +1226,10 @@ fn declarations_as_css_parser_lists_them() {
     ] {
         assert_eq!(decls(style), want, "{style}");
     }
-    // css_parser drops `calc(1px+2px)`, so the first width stays.
+    // Any value kgcss reads is kept, so the last width wins.
     assert_eq!(
         decls("width:CALC( 1px + 2px ); width:calc(1px+2px)"),
-        vec![t("width", "CALC(1px + 2px)", false)]
+        vec![t("width", "calc(1px+2px)", false)]
     );
 }
 
@@ -1342,46 +1360,208 @@ fn selectors_as_kgcss_writes_them() {
     assert_eq!(sheet.rules[0].selector, "[epub|type~=footnote]");
 }
 
+/// Which media queries Calibre applies CSS under: calibre 9.21's `media_ok`, with kgcss 1.5.0's
+/// `media_matches`, probed in calibre 9.21. The media type is read in any case; a feature
+/// other than sizes, colour and resolution is true; `not` turns a known answer round; a
+/// condition kgcss cannot read is unknown, and an unknown or malformed query does not match.
 #[test]
 fn media_queries() {
-    assert!(media_ok("screen"));
-    assert!(!media_ok("print"));
-    assert!(!media_ok("screen and (min-width: 600px)"));
-    assert!(media_ok("amzn-kf8"));
-    // Calibre's own `test_media_ok`.
-    assert!(media_ok(""));
-    assert!(!media_ok("amzn-mobi"));
-    assert!(media_ok("only screen"));
-    assert!(!media_ok("not screen"));
-    assert!(!media_ok("(device-width:10px)"));
-    assert!(media_ok("screen, (device-width:10px)"));
-    assert!(!media_ok("screen and (device-width:10px)"));
-    // The media type is compared as written; features other than sizes, colour and
-    // resolution pass.
-    assert!(!media_ok("SCREEN"));
-    assert!(media_ok("all and (orientation: portrait)"));
-    assert!(!media_ok("screen and (min-aspect-ratio: 16/9)"));
-    assert!(media_ok("not all and (monochrome)"));
-    assert!(media_ok("(MIN-WIDTH: 10px)"));
-    // A malformed query is read as `not all`.
-    assert!(!media_ok("garbage!!"));
-    // A query that leaves a bracket or string open swallows the `{}` Calibre parses it with,
-    // so tinycss finds no rule and `media_ok` returns true.
-    for open in [
-        "(",
-        "screen and (",
-        "all and (color",
-        "[",
-        "f(",
-        "\"",
-        "screen /*",
-    ] {
-        assert!(media_ok(open), "{open}");
+    let cases = [
+        ("", true),
+        (" ", true),
+        ("screen", true),
+        ("SCREEN", true),
+        ("Screen", true),
+        ("all", true),
+        ("ALL", true),
+        ("print", false),
+        ("screen, print", true),
+        ("print, screen", true),
+        ("only screen", true),
+        ("ONLY screen", true),
+        ("not screen", false),
+        ("NOT screen", false),
+        ("not print", true),
+        ("only", false),
+        ("not", false),
+        ("and", false),
+        ("or", false),
+        ("layer", false),
+        ("not not", false),
+        ("not only screen", false),
+        ("only not screen", false),
+        ("screen and", false),
+        ("screen and color", false),
+        ("screen and (color)", false),
+        ("screen AND (orientation: portrait)", true),
+        ("screen and (orientation:)", false),
+        ("(color)", false),
+        ("(min-width: 10px)", false),
+        ("(MIN-WIDTH: 10px)", false),
+        ("(orientation)", true),
+        ("(orientation: portrait)", true),
+        ("(ORIENTATION)", true),
+        ("screen and (min-width: 600px)", false),
+        ("amzn-kf8", true),
+        ("AMZN-KF8", true),
+        ("amzn-mobi", false),
+        ("AMZN-MOBI", false),
+        ("garbage!!", false),
+        ("screen garbage", false),
+        ("screen,", true),
+        (",screen", true),
+        ("screen,,print", true),
+        (",", false),
+        ("(", false),
+        ("screen and (", false),
+        ("all and (color", false),
+        ("[", false),
+        ("f(", false),
+        ("\"", false),
+        ("screen /*", true),
+        ("screen and (min-aspect-ratio: 16/9)", false),
+        ("not all and (monochrome)", true),
+        ("not (color)", true),
+        ("(not (color))", true),
+        ("screen and not (color)", true),
+        ("screen and not (orientation)", false),
+        ("not (orientation)", false),
+        ("(orientation) or (color)", true),
+        ("(color) or (orientation)", true),
+        ("(color) and (orientation)", false),
+        ("(orientation) and (hover)", true),
+        ("(orientation) and (color) or (hover)", false),
+        ("screen and (orientation) or (hover)", false),
+        ("screen and ((orientation) or (hover))", true),
+        ("(foo bar)", false),
+        ("not (foo bar)", false),
+        ("(orientation) and (foo bar)", false),
+        ("(color) and (foo bar)", false),
+        ("(orientation) or (foo bar)", true),
+        ("(color) or (foo bar)", false),
+        ("f(x)", false),
+        ("screen and f(x)", false),
+        ("not f(x)", false),
+        ("screen and [x]", false),
+        ("screen and (orientation) and", false),
+        ("(width < 10px)", false),
+        ("(10px < width)", false),
+        ("(10px < width < 20px)", false),
+        ("(10px < width > 20px)", false),
+        ("(10px <= orientation <= 20px)", true),
+        ("(10px < = orientation)", false),
+        ("(10px <= orientation)", true),
+        ("(orientation: 1/2)", true),
+        ("(orientation: -1/2)", false),
+        ("(orientation: 1 / 2)", true),
+        ("(orientation: 1px/2)", false),
+        ("(orientation: 50%)", false),
+        ("(orientation: \"x\")", false),
+        ("(orientation: #fff)", false),
+        ("(orientation: calc(1px)", true),
+        ("(orientation: calc(1px))", true),
+        ("(orientation: a b)", false),
+        ("(orientation = 1)", true),
+        ("(1 = orientation)", true),
+        ("(a = b)", true),
+        ("(1 = 2)", false),
+        ("(<)", false),
+        ("(orientation <)", false),
+        ("(< orientation)", false),
+        ("(orientation < 1 <)", false),
+        ("(orientation:)", false),
+        ("((orientation))", true),
+        ("(((orientation)))", true),
+        ("((color))", false),
+        ("not ((color))", true),
+        ("(not (orientation))", false),
+        ("(not orientation)", false),
+        ("(orientation and (hover))", false),
+        ("(-webkit-min-device-pixel-ratio: 2)", false),
+        ("(-webkit-max-device-pixel-ratio: 2)", true),
+        ("(prefers-color-scheme: dark)", true),
+        ("screen and (-webkit-min-device-pixel-ratio:0)", false),
+        ("(WİDTH)", true),
+        ("scréen", false),
+        ("speech", false),
+        ("tv", false),
+        ("handheld", false),
+        ("aural", true),
+        ("aural and (color)", false),
+        ("not aural", false),
+        ("screen\t", true),
+        ("\tscreen", true),
+        ("screen ,print", true),
+        ("screen, (color)", true),
+        ("(color), screen", true),
+        ("screen and (color), print", false),
+        ("only print", false),
+        ("only screen and (orientation)", true),
+        ("not screen and (color)", true),
+        ("not screen and (orientation)", false),
+        ("not print and (color)", true),
+        ("not print and (foo bar)", true),
+        ("not screen and (foo bar)", false),
+        ("screen and (foo bar)", false),
+        ("screen and (orientation) and (foo bar)", false),
+        ("/**/", true),
+        ("screen/**/and/**/(orientation)", true),
+        ("screen and(orientation)", false),
+        ("screen and (orientation)(hover)", false),
+        ("{}", false),
+        ("screen {", false),
+        (";", false),
+        ("screen;", false),
+        ("all and", false),
+        ("not all", false),
+        ("not all and (orientation)", false),
+        ("@x", false),
+        ("1", false),
+        ("screen 1", false),
+        ("(1)", false),
+        ("(orientation 1)", false),
+        ("(orientation:1:2)", false),
+        ("(orientation <= 1)", true),
+        ("(orientation < = 1)", false),
+        ("(1 >= orientation)", true),
+        ("(1 < orientation > 2)", false),
+        ("(1 < 2 < 3)", false),
+        ("(a < b < c)", true),
+        ("(orientation: 1/-2)", false),
+        ("(orientation: f(x)", true),
+        ("((orientation) and (color))", false),
+        ("((orientation) or (color))", true),
+        ("(not (foo bar))", false),
+        ("not ((foo bar))", false),
+    ];
+    let mut wrong = Vec::new();
+    for (query, want) in cases {
+        if media_ok(query) != want {
+            wrong.push(format!("{query:?}: want {want}"));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Brackets nested up to 32 levels are read as kgcss reads them; deeper ones are read as
+/// unknown, where kgcss reads any depth (DIVERGENCES.md, "CSS nested past 32 levels").
 #[test]
-fn media_rules_are_flattened_one_level() {
+fn media_query_brackets_past_32_levels_are_unknown() {
+    let nested = |n: usize, inner: &str| format!("{}{inner}{}", "(".repeat(n), ")".repeat(n));
+    // Probed in calibre 9.21: true, true, false.
+    assert!(media_ok(&nested(31, "orientation")));
+    assert!(media_ok(&nested(32, "orientation")));
+    assert!(!media_ok(&nested(33, "color")));
+    // calibre 9.21 applies these; the port does not.
+    assert!(!media_ok(&nested(40, "orientation")));
+    assert!(!media_ok(&format!("not {}", nested(40, "color"))));
+}
+
+/// The rules of an `@media` that applies, as calibre 9.21's `applicable_rules` reads them
+/// (probed): style rules, `@page` and `@font-face` rules, and the rules of an `@media` inside
+/// it that applies; a declaration directly in the block is left out.
+#[test]
+fn media_rules_are_flattened_at_any_depth() {
     let css = "@media print { p.pr { a: 1 } }\n\
                @media screen { p.sc { a: 2 } @media all { p.nested { a: 3 } } @page { margin: 1em } }\n\
                @media screen and { p.bad { a: 4 } }\n\
@@ -1393,7 +1573,10 @@ fn media_rules_are_flattened_one_level() {
                p.z { a: 8 }";
     let sheet = parse_sheet(css, Origin::Book, "", 0, &mut |_| None).unwrap();
     let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
-    assert_eq!(sel, ["p.sc", "p.np", "p.z"]);
+    assert_eq!(
+        sel,
+        ["p.sc", "p.nested", "p.upper", "p.np", "p.empty", "p.z"]
+    );
     assert_eq!(sheet.page.len(), 1);
     // One property named twice is one declaration: that @font-face is dropped.
     assert_eq!(sheet.font_face.len(), 1);
@@ -1402,6 +1585,25 @@ fn media_rules_are_flattened_one_level() {
         .map(|(k, d)| (k.as_str(), d.value.as_str()))
         .collect();
     assert_eq!(ff, [("src", "url(x)"), ("font-family", "a")]);
+
+    let css = "@media screen { a: 1; p.d { b: 2 } @font-face { font-family: f; src: url(f) } \
+               @font-face { font-family: g } @media print { p.x { c: 1 } } \
+               @media screen { @media all { p.deep { d: 1 } } } @page { margin: 2em } \
+               @foo { p.f { e: 1 } } }";
+    let sheet = parse_sheet(css, Origin::Book, "", 0, &mut |_| None).unwrap();
+    let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
+    assert_eq!(sel, ["p.d", "p.deep"]);
+    assert_eq!(sheet.page.len(), 1);
+    let ff: Vec<Vec<(&str, &str)>> = sheet
+        .font_face
+        .iter()
+        .map(|f| {
+            f.iter()
+                .map(|(k, d)| (k.as_str(), d.value.as_str()))
+                .collect()
+        })
+        .collect();
+    assert_eq!(ff, [[("font-family", "f"), ("src", "url(f)")]]);
 }
 
 #[test]
@@ -1540,6 +1742,7 @@ fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let out = f();
     let took = start.elapsed();
+    eprintln!("{what}: {took:?}");
     assert!(took < crate::support::COST_LIMIT, "{what} took {took:?}");
     out
 }
@@ -1684,9 +1887,8 @@ fn rule_index_runs_on_across_sheets() {
     assert_eq!(b.next_index, 5);
 }
 
-/// `url(a\)b.png)` makes css_parser drop that declaration and the rest of the sheet; the port
-/// reads on
-/// (DIVERGENCES.md, "An escaped parenthesis in url()").
+/// kgcss reads `url(a\)b.png)` as the address `a)b.png`, written as a string, and reads on
+/// (probed in calibre 9.21).
 #[test]
 fn an_escaped_parenthesis_in_a_url_keeps_the_sheet() {
     let sheet = parse_sheet(
@@ -1702,7 +1904,65 @@ fn an_escaped_parenthesis_in_a_url_keeps_the_sheet() {
         .iter()
         .map(|r| (r.selector.as_str(), r.decls[0].1.value.as_str()))
         .collect();
-    assert_eq!(got, [("p", "url(\"a\\)b.png\")"), ("q", "red")]);
+    assert_eq!(got, [("p", "url(\"a)b.png\")"), ("q", "red")]);
+}
+
+/// The walks kgcss's reading adds: rules nested in a style rule, declarations in an `@media`
+/// block, media queries, custom properties written as the text has them, and a `style`
+/// attribute cut at a `}`. Each finishes in linear time.
+#[test]
+fn hostile_kgcss_reading_finishes() {
+    // One declaration, then 100,000 nested rules and a declaration after them, which goes.
+    let nested = format!("p{{a:1;{}c:2}}", "q{b:1}".repeat(100_000));
+    let sheet = timed("100,000 rules nested in a style rule", || {
+        parse_sheet(&nested, Origin::Book, "", 0, &mut |_| None).unwrap()
+    });
+    let names: Vec<&str> = sheet.rules[0]
+        .decls
+        .iter()
+        .map(|(k, _)| k.as_str())
+        .collect();
+    assert_eq!(names, ["a"]);
+    // 100,000 declarations directly in an @media block: read, charged and left out.
+    let media = format!("@media screen{{{}p{{x:1}}}}", "a:1;".repeat(100_000));
+    let sheet = timed("100,000 declarations in @media", || {
+        parse_sheet(&media, Origin::Book, "", 0, &mut |_| None).unwrap()
+    });
+    assert_eq!(sheet.rules.len(), 1);
+    // A 1 MB media query, and one of brackets 100,000 deep.
+    let long = format!(
+        "@media screen{}{{p{{x:1}}}}",
+        " and (orientation)".repeat(1 << 20 >> 4)
+    );
+    let sheet = timed("1 MB media query", || {
+        parse_sheet(&long, Origin::Book, "", 0, &mut |_| None).unwrap()
+    });
+    assert_eq!(sheet.rules.len(), 1);
+    let deep = format!(
+        "@media {}orientation{}{{p{{x:1}}}} q{{y:1}}",
+        "(".repeat(100_000),
+        ")".repeat(100_000)
+    );
+    let sheet = timed("media query 100,000 brackets deep", || {
+        parse_sheet(&deep, Origin::Book, "", 0, &mut |_| None).unwrap()
+    });
+    let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
+    assert_eq!(sel, ["q"]);
+    // A 1 MB custom property inside `url(` 31 deep, written as the text has it.
+    let custom = format!(
+        "p{{--x:{}{}{}}}",
+        "url(".repeat(31),
+        "a ".repeat(1 << 19),
+        ")".repeat(31)
+    );
+    let sheet = timed("1 MB custom property in url() 31 deep", || {
+        parse_sheet(&custom, Origin::Book, "", 0, &mut |_| None).unwrap()
+    });
+    assert!(sheet.rules[0].decls[0].1.value.len() > 1 << 20);
+    // A 1 MB style attribute with a stray `}` at the end.
+    let style = format!("{}}} b: 2", "a: 1; ".repeat(1 << 20 >> 3));
+    let decls = timed("1 MB style attribute", || parse_style_attr(&style));
+    assert_eq!(decls.len(), 1);
 }
 
 #[test]
@@ -1782,7 +2042,7 @@ fn hostile_sheets_finish_or_are_refused() {
             Err(Error::TooLarge(_))
         ));
     });
-    // @media nested 10,000 deep: only the first level is read.
+    // @media nested 10,000 deep: the first 32 levels are read; p.deep is past them.
     let nested = format!(
         "{}p.deep{{a:1}}{}p.after{{a:2}}",
         "@media screen{".repeat(10_000),

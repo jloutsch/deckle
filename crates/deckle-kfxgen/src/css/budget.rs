@@ -73,7 +73,8 @@ mod tests {
     use cssparser::{Parser, ParserInput};
 
     use super::*;
-    use crate::css::value::declarations;
+    use crate::css::Origin;
+    use crate::css::value::{AfterRule, declarations};
 
     /// Each declaration is charged as it is read, before its value is written, and reading
     /// stops where the budget runs out, not after the block is held.
@@ -92,10 +93,33 @@ mod tests {
                 written.set(written.get() + 1);
                 u.to_owned()
             }),
+            AfterRule::Dropped,
         );
         assert_eq!(written.get(), 10);
         assert!(decls.is_empty());
         assert!(budget.over());
         assert!(matches!(budget.error(), Error::TooLarge(MAX_STYLE_DECLS)));
+    }
+
+    /// A media query is charged a unit for each [`TEXT_UNIT`] bytes as `media_ok` reads it, on
+    /// top of the sheet's text; declarations in an `@media` block and after a nested rule are
+    /// charged as they are read, though they are left out.
+    #[test]
+    fn media_queries_and_left_out_declarations_are_charged() {
+        let spent = |css: &str| {
+            let budget = Budget::default();
+            crate::css::parse_sheet_in(&budget, css, Origin::Book, "", 0, &mut |_| None)
+                .map(|_| budget.spent().1)
+        };
+        let query = " and (orientation)".repeat(1 << 16);
+        let css = format!("@media screen{query}{{}}");
+        let text = css.len() / TEXT_UNIT;
+        let got = spent(&css).ok();
+        eprintln!("1.1 MB media query: {got:?} units");
+        assert_eq!(got, Some(text + ("screen".len() + query.len()) / TEXT_UNIT));
+        let css = format!("@media screen{{{}}}", "a:1;".repeat(1000));
+        assert_eq!(spent(&css).ok(), Some(css.len() / TEXT_UNIT + 1000));
+        let css = format!("p{{q{{}}{}}}", "a:1;".repeat(1000));
+        assert_eq!(spent(&css).ok(), Some(css.len() / TEXT_UNIT + 1000));
     }
 }
