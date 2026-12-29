@@ -3,6 +3,85 @@
 The README has the overview. This page lists everything Deckle turns into a book, and the book
 styles.
 
+## Book tools
+
+Open **Books → Book tools** on desktop or the web. Preview an edition, then
+**Save EPUB**. **Add to Books** queues the new file for your reader. Originals
+stay untouched. Previews are temporary, up to six at a time for 30 minutes.
+Rebuild an expired preview before saving.
+
+### The Rabbit Hole
+
+Start with an English Wikipedia article title such as *Titanic*. Choose one to
+three levels and a 5, 15, 30 or 60 minute reading budget. **Build preview**
+contacts English Wikipedia and Wikimedia Commons. Deckle follows up to nine
+articles in total, removes duplicate paragraphs and selects whole paragraphs
+at roughly 220 words a minute. Expand **Read opening** to sample each chapter.
+
+The offline EPUB includes a reading map, links between chapters, a glossary,
+source credits, and dated excerpts when at least two different years turn up.
+Dates come from the text and can refer to later commentary. Illustrations
+depend on available public-domain Commons photographs. The text is excerpted
+from Wikipedia contributors under CC BY-SA 4.0. Source links lead to the
+article histories. Try a more specific title if the starting page is ambiguous.
+
+### The Book Surgeon
+
+Pick a text PDF or reflowable EPUB. **Review repairs** compares examples of
+broken lines, split dialogue, missing navigation and repeated running heads.
+For PDFs the first comparison shows extracted lines against reflowed prose.
+The estimate out of 100 deducts points for these detected problems and likely
+OCR errors. It cannot judge the accuracy of the original text. Suspicious
+spellings are flagged and left intact.
+
+Save a separate text edition when the samples look right. The Surgeon assumes
+English prose. It can misread poetry, numbers or intentional repetition. It
+omits artwork, original styles and note links. Image-only pages need OCR
+before import.
+
+### The Omnibus Builder
+
+Start with queued EPUBs or **Add EPUBs**. Name the collection, choose serif
+or sans serif, then use the arrows to arrange 2–20 reflowable volumes (up to
+256 MiB total). Each gets a title page and its original cover when available.
+The contents include the books and their first two navigation levels.
+
+**Where we left off** quotes the preceding volume's ending. Expand it only
+after reading that volume. The character index links likely names to their
+volumes. Name matching runs locally and may split aliases or miss characters.
+For a simple collection that keeps each book's typography, use **Bind into
+one book**.
+
+## The Director’s Cut
+
+In **Books**, select an EPUB and choose **Edit details → Director’s Cut**.
+The same tab is available from the book’s details in **To send**.
+
+1. Choose oxblood or forest cloth and one of three engraved landscapes.
+   The binding and title page share the same picture and imprint.
+2. Set the chapter illustrations and drop caps independently. Edit or clear
+   the optional note. Bram Stoker’s *Dracula* starts with a short introduction.
+   **Remember design** keeps the settings on this device without the note.
+3. Compare the binding, title page and first matching opening. The preview
+   quotes the source in a sandbox without running book scripts or loading
+   its styles. The saved book keeps the original markup and styles, so
+   spacing and pagination can vary by reader.
+4. Choose **Save new EPUB**. Pick an unused filename on desktop. The web
+   app downloads a copy from Deckle/Exports. The source is never replaced.
+
+The design includes patterned endpapers, three recurring AI-generated
+plates, Old Standard and Pirata One, and a colophon with font licenses.
+Everything runs locally. The original cover stays in the package.
+The Gutenberg cover wrapper moves to the back of the book.
+
+Use unsigned, unencrypted reflowable EPUBs. The exporter looks for numbered
+or chapter headings followed by prose in the same section. It reports the
+number it found and stops if none match. Fixed layouts, encrypted resources
+(including obfuscated fonts), and previously restyled copies are unsupported.
+Reader overrides can hide publisher fonts, colors and drop caps.
+
+![Gutenberg Dracula compared with the Victorian Gothic binding](screenshots/directors-cut/covers.png)
+
 ## What a book gets
 
 - **Enhanced Typesetting (KFX).** Kindle Previewer makes a KPF; Deckle packs it into the monolithic

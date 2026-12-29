@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.atlas .cast-dates input { flex:1; min-width:72px; accent-color:var(--accent) }
+.atlas-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr); gap:26px; border-top:3px double var(--fg); --chart-height:clamp(380px,51vh,720px) }
+.atlas-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:14px 0 }
+.atlas-bar h3 { margin:0; font:600 23px var(--serif) }
+.atlas-bar small { font:14px system-ui; color:var(--muted) }
+.atlas-bar input,.atlas-bar select { box-sizing:border-box; width:48%; min-width:125px; padding:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); border-radius:6px; font-size:14px }
+.atlas-map { position:relative; overflow:hidden; height:var(--chart-height); background:#bbd5d4; isolation:isolate; cursor:grab; touch-action:none; user-select:none }
+.atlas-map:active { cursor:grabbing }
+.atlas-map svg,.atlas-map::after,.atlas-north { position:absolute; pointer-events:none }
+.atlas-map::after { content:""; inset:0; background:linear-gradient(#5a70641a 1px,transparent 1px),linear-gradient(90deg,#5a70641a 1px,transparent 1px); background-size:55px 55px; box-shadow:inset 0 0 35px #65522329; border:1px solid #65522359 }
+.atlas-north { top:14px;right:17px; text-align:center; color:#355451; font:bold 13px var(--serif) }
+.atlas-north div { font-size:42px; line-height:1 }
+.atlas-map button.atlas-pin { position:absolute; padding:0; width:18px;height:18px; background:transparent; border:none; min-width:0; min-height:0; overflow:visible; z-index:1; color:#193e3d }
+.atlas-pin::before { content:""; position:absolute; inset:2px; border-radius:50%; background:#1a5856; border:2px solid ivory; box-shadow:0 1px 4px #252c2980 }
+.atlas-pin span { position:absolute; background:#fffbedeb; font:600 12px/21px system-ui; border-radius:3px; box-shadow:0 1px 3px #42352335; white-space:nowrap }
+.atlas-map button.atlas-pin:is(:hover,:focus-visible,[aria-pressed=true]) { z-index:2 }
+.atlas-pin:is(:hover,:focus-visible,[aria-pressed=true])::before { background:#9d3920; box-shadow:0 0 0 6px #b9523740 }
+.atlas-pin:is(:hover,:focus-visible,[aria-pressed=true]) span { background:#923a25; color:white }
+.atlas-tools { position:absolute; left:12px; top:12px; display:grid; gap:3px; z-index:3 }
+.atlas-tools button { padding:0; width:34px; height:34px; background:#fffcf1; color:#243b39; font:22px var(--serif); border:1px solid #a29c86 }
+.atlas-note { color:var(--muted); font-size:13px; line-height:1.5; margin:10px 0 }
+.atlas-log { list-style:none; overflow:auto; max-height:calc(var(--chart-height) + 48px); padding:0 10px; margin:0; overflow-wrap:anywhere }
+.atlas-log li { position:relative; padding:0 0 24px 20px; border-left:1px solid var(--line) }
+.atlas-log time { display:block; font:600 21px var(--serif); color:var(--accent); margin-bottom:7px }
+.atlas-log time::before { content:""; position:absolute; top:8px; left:-5px; width:9px;height:9px; border-radius:50%; background:var(--accent) }
+.atlas-log small { font:600 11px/1.5 system-ui; color:var(--muted); text-transform:uppercase; letter-spacing:.06em }
+.atlas-log blockquote { font:18px/1.44 var(--serif); margin:7px 0 }
+.atlas-log mark { background:#fae7ac; color:#4f3219 }
+.atlas-new { margin-top:10px; font-size:13px; color:var(--muted) }
+.atlas-new button,.atlas-log button { font-size:12px; padding:4px 8px; margin:2px 5px 2px 0 }
+.atlas-new button[aria-pressed=true],.atlas-log button[aria-pressed=true] { background:#923a25; color:white }
+@container (max-width:780px) {
+ .atlas-grid { grid-template-columns:minmax(0,1fr); gap:4px; --chart-height:340px }
+ .atlas .cast-dates label { width:100% }
+ .atlas-log { max-height:none }
+}

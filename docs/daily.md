@@ -35,6 +35,179 @@ deckle digest stop [--undo]         # skip the next scheduled paper, once (or re
 `deckle` you scheduled from, so schedule from a stable one: `cargo install --path crates/deckle-cli`.
 A Mac asleep at 5:30 builds the paper when it wakes. Logs: `~/Library/Logs/Deckle/`.
 
+## The Serial
+
+Open **Daily → The Serial** and pick a reflowable, DRM-free EPUB from Books.
+Choose a first edition and **One chapter**, **Diary dates** or 5 to 30 minutes.
+**Preview schedule** shows the opening of each part. Choose the first and last
+parts to leave out a preface or endnotes. For chapter and timed schedules, the first part you keep gets the
+first date. Check the dates before choosing **Schedule serial**.
+
+Deckle reads the text in spine order. A new chapter file or a level 1–3 heading
+starts a part. A book with unusual markup may split in unexpected places.
+Pictures and original styling stay in the source book. Timed parts use about
+200 words per minute and keep paragraphs together, even a long one. The limit
+is 1,500 parts and 16 MB of chapter markup.
+
+**Diary dates.** For a novel told in letters, choose **Diary dates** under
+**Per edition**. Deckle looks at headings and paragraph openings for English
+dates such as *3 May*, *Whitby, May 3rd* or an ISO date like *1897-05-03*.
+Deckle recognizes common letter, telegram, newspaper and ship’s log
+datelines. Project Gutenberg’s standard header and license stay out of the run.
+
+- **Calendar order** anchors the first dated entry to its next occurrence on
+  or after your start date. Other entries follow the same annual cycle.
+  A May letter after a June chapter goes back into May. December to January
+  crosses a year and February 29 waits for a leap year. Original years stay
+  in the text. Use this for a single season. Reordering can reveal events
+  earlier than the author intended.
+- **Book order** keeps the author’s sequence and prints one part per scheduled
+  edition. Choose this for multi-year stories or to preserve a mystery.
+
+Undated passages share the preceding date in calendar order, or the first
+date at the beginning. Open **Reading calendar** before saving. Select a
+highlighted day to preview it, then select it again to cycle through parts
+marked with a dot. Check dates manually, particularly on days your paper
+skips. A missed delivery won’t shift the story.
+
+**Reading aids.** **Story so far** selects up to two complete sentences from
+the previous scheduled day. **Include previous closing lines** brings back
+the last 240 characters instead. **None** omits both. **Character cards**
+show up to three names with a quote and part number from the previous five
+parts. Deckle merges common variants of names. It can still miss a person
+or confuse similar names. Guides assume you’re caught up through yesterday.
+
+For a saved issue with **Story so far**, select **Select excerpts with Ollama**
+on its first part. Configure a local Ollama model in **Settings → AI** first.
+Deckle sends up to 64 numbered sentences from the preceding issue. Ollama
+picks one or two numbers. Deckle copies those sentences from the book in
+reading order and verifies the selection again when opening the run.
+The picks can still miss context. Use **Restore excerpts** to return to
+the default. If Ollama fails, the selection cannot be verified or the run
+contains an older AI summary, Deckle falls back to the default excerpts.
+
+Use **Save reading aids** to change these settings on a running serial. The
+PDF and EPUB print reminders once per date, before the first part. The story
+appears before Sunday Magazine and stays outside the news limit and AI editor.
+
+**Catch-up edition.** Open **Daily → The Serial → Catch-up edition**.
+Under **Start after**, choose the last issue you finished. **Save my place**
+remembers it for this paper and serial. Deckle uses the dates on the schedule.
+It cannot tell whether you opened a delivery on your reader.
+
+Choose **Include through** to stop at any released issue. Without a bookmark
+Deckle suggests the seven calendar days ending with the latest released
+issue. **Last 7 days** returns to that range. Check the list of dates,
+original part numbers and estimated reading time, then choose **Save
+catch-up EPUB**. Transfer it like any other EPUB. The file includes all
+parts on each selected day and the saved reading aids once per issue.
+The opening recap can refer to the last issue before the gap. A seven-day
+span gets the cover *The Week You Missed*. The regular schedule stays put.
+
+After reading, choose **Mark through … as read**. Saving a file alone leaves
+your bookmark in place. To correct it, choose another date and save your
+place. To remove it, choose **From the beginning** and **Clear bookmark**.
+Replacing or stopping the run also clears its bookmark.
+
+**Evidence board.** Save your place under **Catch-up edition**, then
+open **Evidence board** in The Serial. Search for a word or phrase
+from the issues you’ve read. Choose **Passage**, **Character**, **Object**
+or **Event**, then **Pin clue** beside a result. Each card keeps the
+original part number, date and a passage from the book. The pinned date
+records when you added it to your board.
+
+Choose a card and **Find mentions** to track a recurring name or object.
+Search ignores case and uses the spelling you enter. It shows one excerpt
+per matching paragraph, up to 200 results from the latest parts first.
+It won’t guess alternate names or spellings.
+
+Under **My theory**, write a note and select **Save theory** before
+leaving. Under **Threads**, choose a second clue and **Connect**. Select
+the connected name to follow the thread. **Cut thread** keeps both cards.
+**Remove clue** also removes its threads from that point on. The threads
+and theories are yours. The book supplies the quoted passages.
+
+Move **Story through** back to revisit an earlier board. Even a clue from
+the opening chapter stays hidden until the issue where you pinned it.
+The earlier view is read-only. Select the bookmark button to return to
+your saved issue. Each paper keeps its history in the local serial file.
+Notes and links stay out of printed editions, exports and model prompts.
+Stopping or replacing the serial clears the board and its history.
+
+**Story map.** Save your place under **Catch-up edition** and open
+**Story map** at the top of The Serial. Use **Story through**, the arrows
+or the slider to visit any issue through your bookmark. The map and
+timeline rewind together. Changing the date clears your search and place
+selection and leaves your bookmark alone.
+
+Choose a pin, a place in the list or a name under **New this issue**.
+The timeline shows one passage per matching part, newest first. Select a
+place beneath a passage to find it on the map. Choose **All places** to
+bring back the full timeline. Search covers the titles, dates, place
+names and displayed excerpts. Parts with no recognized place still have
+an entry. Drag the map or focus it and use the arrow keys. Use **+** and
+**−** to zoom and **⌖** to fit all places again.
+
+A pin means the text mentions a place. A letter can name a distant
+port, and a ship’s log can give a destination before the ship sets sail.
+Deckle draws no route. The built-in list matches exact spellings and
+capitalization. It can miss names or mistake one place for another.
+The coastlines, rivers and most town positions come from
+[Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/).
+Locations are approximate. Everything runs offline.
+
+**Who’s who.** Save your place under **Catch-up edition**, then open
+**Who’s who** at the top of The Serial. Pick a character or search for a
+name you remember. Each profile shows the first and latest mentions Deckle
+found, how many issues mention the person and one passage per issue.
+The date, part number and document title tell you where to find it.
+Names under **Named together** open other profiles from the same sentence.
+A shared sentence doesn’t establish a relationship.
+
+Use **Story through** or the arrows to revisit an earlier issue. Deckle
+builds the list from the start of your saved run through that date,
+including every part on that day. Moving back hides names, aliases and
+passages learned later. Your bookmark stays put. Mark an issue read only
+when you’ve finished all its parts. If you use calendar order, the evidence
+follows your schedule, which can differ from the author’s order.
+
+Matching runs locally without an AI model. It looks for English titles
+and recurring names, up to 256 candidate names. It can miss someone or
+confuse similar names. The printed character cards still focus on recent
+parts. You can open profiles even with those cards switched off.
+
+**Connections.** In **Who’s who**, find a character and select
+**Connections**. The character is in the centre. Solid lines connect
+them to people named in the same sentence. Dotted lines connect people
+around them. The selected line turns rust red. Choose a name to move
+that person to the centre, or use the list above the map. The arrows
+beside the connection count page through larger circles six names at a time.
+
+Select a line, its number or a button under **Named together** to read
+the passages. Each number counts distinct issues with evidence for that
+pair. A thicker line means more issues. The map keeps one passage per
+pair per issue, even when the profile highlights a different passage.
+**New** marks a pair whose earliest matching passage is in this issue.
+**All pairs** counts every pair found through the selected date.
+
+Use the slider to rewind and **View profile** to return to the selected
+character. Name matching can change as you read. A later introduction can
+help Deckle recognize a name in an earlier passage. Rewinding removes that
+later context. Lines don’t tell you how the characters feel about each
+other or whether they have met.
+
+**Collected edition.** On the last scheduled date, reopen The Serial and
+choose **Save collected EPUB**. The book includes the run’s cover, paper,
+dates, linked contents, story and closing imprint. It leaves out the daily
+reminders. The date unlocks the book even if you missed a delivery. Choose a
+new name on desktop. On the web the file downloads from the server’s Exports
+folder. Save your copy before replacing or stopping a run.
+
+Each paper keeps one run in a private local `serial.json`, including its text.
+Moving the EPUB won’t interrupt it. Preview another schedule to replace it,
+or choose **Stop serial** and confirm to clear it. Locked editions and copies
+already built keep their stories.
+
 ## Press Room
 
 Open **Daily → Press Room**, pick a PDF size and choose **Review PDF**. Deckle
@@ -69,6 +242,36 @@ without a new gather.
 Deckle keeps one proof in memory. Opening another preview replaces it. Reload
 sources if the review expires. Reviewing sends nothing, leaves saved reading in
 place and does not add a copy to the archive.
+
+## The Time Machine
+
+Choose **Daily → The Time Machine**. The first visit opens the
+[New-York Tribune for April 16, 1912](https://www.loc.gov/resource/sn83030214/1912-04-16/ed-1/?sp=1),
+the morning after the Titanic sank. Step back to April 15 and forward to
+April 17 to see how reporting changed. Early figures can conflict.
+
+- Choose **Newspaper** to compare the *Tribune*, *The Sun*, the *Evening
+  Star* in Washington and *The San Francisco Call* on the same date.
+  Set **Issue date** and press **Open issue**. The date range is 1756–1930.
+  Each title covers only part of that range. Deckle asks for the first
+  edition and leaves missing days blank.
+- Use the page menu or arrows, zoom with **+** or **−**, and drag or
+  scroll to read a column. Press the percentage to reset to column width.
+  **Library of Congress** opens the source. **Transcript** searches
+  machine-read text on that page when available. Always check the scan,
+  especially for dates, casualty figures and column breaks.
+- **Add page** keeps a page in **My edition**. Choose a saved row to
+  reopen it, or × to remove it. **Save EPUB** writes 1–20 selected pages
+  in order, with a table of contents, source links, scans and available
+  transcripts. Desktop asks for a new filename. Web downloads the book
+  from Deckle/Exports. No reader connection is required.
+
+Only this window remembers your selection. Save before closing it.
+The server or desktop process keeps up to 40 pages or 96 MiB in memory.
+Reopen older pages if they expire. Export uses the cached copies offline.
+The archive runs independently of scheduled Daily editions.
+
+![The April 16 Tribune in The Time Machine](screenshots/time-machine/front.png)
 
 ## Sunday Magazine
 

@@ -142,6 +142,46 @@ fn nest(items: &[(u8, String)]) -> String {
 
 /// Binds `parts`, in order, into one EPUB at `out`.
 pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport, BindError> {
+    assemble(parts, opts, out, None)
+}
+
+/// Optional series apparatus. All text comes from the volumes in reading order.
+pub struct Omnibus {
+    pub sans: bool,
+    pub endings: Vec<String>,
+    pub people: std::collections::BTreeMap<String, Vec<usize>>,
+}
+
+fn leaf(title: &str, body: &str, css: &str) -> Vec<u8> {
+    format!(r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>{}</title><style>{css}</style></head><body>{body}</body></html>"#,escape(title)).into_bytes()
+}
+
+/// Give generated editions an identifiable cover on the reader's home screen.
+pub fn edition_cover(title: &str, author: &str) -> Option<Vec<u8>> {
+    let text = deckle_cover::CoverText {
+        title: title.chars().take(160).collect(),
+        authors: vec![author.chars().take(100).collect()],
+        series: None,
+    };
+    deckle_cover::render(&text, deckle_cover::Template::choose(title, &text))
+        .ok()
+        .map(|c| c.jpeg)
+}
+
+pub fn assemble(
+    parts: &[Part],
+    opts: &BindOptions,
+    out: &Path,
+    series: Option<&Omnibus>,
+) -> Result<BindReport, BindError> {
+    let font = if series.is_some_and(|s| s.sans) {
+        "sans-serif"
+    } else {
+        "serif"
+    };
+    let css = format!(
+        "body,body p,body h1,body h2,body h3,body span{{font-family:{font}!important}}body p{{line-height:1.5!important}}h1{{border-top:3px double;padding-top:.6em}}img{{max-width:100%;max-height:60vh}}"
+    );
     if parts.len() < 2 {
         return Err(BindError::TooFew);
     }
@@ -184,7 +224,7 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
                 ));
                 continue;
             }
-            let Ok(bytes) = reader.read_bytes(&zip_name) else {
+            let Ok(mut bytes) = reader.read_bytes(&zip_name) else {
                 report
                     .warnings
                     .push(format!("{}: {} is missing", info.title, item.href));
@@ -194,6 +234,13 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
                 "",
                 &percent_decode(item.href.split('#').next().unwrap_or("")),
             );
+            if series.is_some()
+                && item.media_type == "application/xhtml+xml"
+                && let Ok(doc) = std::str::from_utf8(&bytes)
+                && let Some(pos) = doc.rfind("</head>")
+            {
+                bytes.splice(pos..pos, format!("<style>{css}</style>").bytes());
+            }
             files.push((format!("OEBPS/{prefix}{rel}"), bytes));
             kept.insert(item.id.clone());
             // Cover-image and nav properties belong to the part, not to the bound book.
@@ -214,6 +261,9 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
                     format!(" properties=\"{}\"", props.join(" "))
                 }
             ));
+        }
+        if series.is_some() {
+            spine.push_str(&format!(r#"<itemref idref="volume{n}"/>"#));
         }
         let mut first: Option<String> = None;
         for (idref, linear) in &itemrefs {
@@ -245,6 +295,37 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
                 info.title.clone()
             }
         });
+        let first = if let Some(extra) = series {
+            let mut body = format!("<small>BOOK {}</small><h1>{}</h1>", n + 1, escape(&title));
+            if let Some(href) = info.cover_href.as_ref()
+                && items
+                    .iter()
+                    .any(|i| &i.href == href && kept.contains(&i.id))
+            {
+                body.push_str(&format!(
+                    r#"<img src="{prefix}{}" alt="Volume cover"/>"#,
+                    escape(href)
+                ));
+            }
+            if n > 0
+                && let Some(last) = extra.endings.get(n - 1).filter(|t| !t.is_empty())
+            {
+                body.push_str(&format!(
+                    "<h2>Where we left off</h2><p>From {}</p><blockquote>{}</blockquote>",
+                    escape(&report.parts[n - 1]),
+                    escape(last)
+                ));
+            }
+            body.push_str(&format!(
+                r#"<p><a href="{}">Begin reading</a></p>"#,
+                escape(&first)
+            ));
+            manifest.push_str(&format!(r#"<item id="volume{n}" href="volume{n}.xhtml" media-type="application/xhtml+xml"/>"#));
+            files.push((format!("OEBPS/volume{n}.xhtml"), leaf(&title, &body, &css)));
+            format!("volume{n}.xhtml")
+        } else {
+            first
+        };
         contents.push((
             0,
             format!("<a href=\"{}\">{}</a>", escape(&first), escape(&title)),
@@ -252,7 +333,7 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
         // The part's own contents under it, one level deep below its title. A single entry
         // that just repeats the part (an article's one heading) adds nothing.
         let own: Vec<_> = info.toc.iter().filter(|t| t.depth <= 1).collect();
-        if own.len() > 1 {
+        if own.len() > 1 || series.is_some() {
             for t in own {
                 contents.push((
                     1 + t.depth,
@@ -267,10 +348,41 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
         report.parts.push(title);
     }
 
+    if let Some(extra) = series
+        && !extra.people.is_empty()
+    {
+        let mut body = String::from(
+            "<h1>Character index</h1><p>Likely names by volume, detected from the text.</p>",
+        );
+        for (name, books) in &extra.people {
+            body.push_str(&format!("<p><strong>{}</strong> · ", escape(name)));
+            for &n in books {
+                if n < parts.len() {
+                    body.push_str(&format!(r#"<a href="volume{n}.xhtml">Book {}</a> "#, n + 1));
+                }
+            }
+            body.push_str("</p>");
+        }
+        files.push((
+            "OEBPS/index.xhtml".into(),
+            leaf("Character index", &body, &css),
+        ));
+        manifest.push_str(
+            r#"<item id="people" href="index.xhtml" media-type="application/xhtml+xml"/>"#,
+        );
+        spine.push_str(r#"<itemref idref="people"/>"#);
+        contents.push((0, r#"<a href="index.xhtml">Character index</a>"#.into()));
+    }
     let author = opts.author.clone().or_else(|| {
         let first = authors.first()?.clone();
         (!first.is_empty() && authors.iter().all(|a| *a == first)).then(|| first.join(", "))
     });
+    if series.is_some()
+        && let Some(jpeg) = edition_cover(&opts.title, author.as_deref().unwrap_or_default())
+    {
+        manifest.push_str(r#"<item id="jacket" href="jacket.jpg" media-type="image/jpeg" properties="cover-image"/>"#);
+        files.push(("OEBPS/jacket.jpg".into(), jpeg));
+    }
     let language = if language.is_empty() {
         "en".into()
     } else {
@@ -279,6 +391,11 @@ pub fn bind(parts: &[Part], opts: &BindOptions, out: &Path) -> Result<BindReport
     let identifier = {
         let mut h = Sha256::new();
         h.update(opts.title.as_bytes());
+        if series.is_some() {
+            for (_, bytes) in &files {
+                h.update(bytes);
+            }
+        }
         for p in &report.parts {
             h.update(b"|");
             h.update(p.as_bytes());

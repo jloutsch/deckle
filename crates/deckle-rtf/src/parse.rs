@@ -160,7 +160,14 @@ fn decode(bytes: &[u8], page: u16) -> String {
 
 /// The text of `nodes` (and their groups, apart from `\*` destinations), decoded with `page`.
 pub fn plain_text(nodes: &[Node], page: u16) -> String {
-    fn go(nodes: &[Node], page: u16, out: &mut String, bytes: &mut Vec<u8>, skip: &mut usize) {
+    fn go(
+        nodes: &[Node],
+        page: u16,
+        out: &mut String,
+        bytes: &mut Vec<u8>,
+        skip: &mut usize,
+        high: &mut Option<u32>,
+    ) {
         for n in nodes {
             let flush = |out: &mut String, bytes: &mut Vec<u8>| {
                 if !bytes.is_empty() {
@@ -183,7 +190,7 @@ pub fn plain_text(nodes: &[Node], page: u16) -> String {
                 }
                 Node::Word(w, p) if w == "u" => {
                     flush(out, bytes);
-                    if let Some(c) = unicode(*p) {
+                    if let Some(c) = unicode(*p, high) {
                         out.push(c);
                     }
                     *skip = 1;
@@ -197,7 +204,7 @@ pub fn plain_text(nodes: &[Node], page: u16) -> String {
                 Node::Group(g) => {
                     flush(out, bytes);
                     if !matches!(g.first(), Some(Node::Symbol('*'))) {
-                        go(g, page, out, bytes, skip);
+                        go(g, page, out, bytes, skip, high);
                         flush(out, bytes);
                     }
                 }
@@ -210,14 +217,31 @@ pub fn plain_text(nodes: &[Node], page: u16) -> String {
         }
     }
     let mut out = String::new();
-    go(nodes, page, &mut out, &mut Vec::new(), &mut 0);
+    go(nodes, page, &mut out, &mut Vec::new(), &mut 0, &mut None);
     out
 }
 
-fn unicode(p: Option<i32>) -> Option<char> {
+/// The character of a `\uN`, joining the two halves of a surrogate pair: a high half waits in
+/// `high` for the low half after it (a character past U+FFFF, such as an emoji, is written as
+/// two `\u`). A half without its partner is dropped.
+fn unicode(p: Option<i32>, high: &mut Option<u32>) -> Option<char> {
     let n = p?;
     let n = if n < 0 { n + 65536 } else { n };
-    char::from_u32(n as u32)
+    let unit = u32::try_from(n).ok()?;
+    match unit {
+        0xD800..=0xDBFF => {
+            *high = Some(unit);
+            None
+        }
+        0xDC00..=0xDFFF => {
+            let h = high.take()?;
+            char::from_u32(0x10000 + ((h - 0xD800) << 10) + (unit - 0xDC00))
+        }
+        _ => {
+            *high = None;
+            char::from_u32(unit)
+        }
+    }
 }
 
 fn symbol(c: char) -> Option<&'static str> {
@@ -458,6 +482,8 @@ pub struct Walker<'h> {
     bytes: Vec<u8>,
     bytes_page: u16,
     skip: usize,
+    /// The high half of a surrogate pair from `\u`, waiting for its low half.
+    high: Option<u32>,
     inline: Inline,
     out: Vec<Block>,
     table: Option<Table>,
@@ -500,6 +526,7 @@ impl<'h> Walker<'h> {
             bytes: Vec::new(),
             bytes_page: h.ansicpg,
             skip: 0,
+            high: None,
             inline: Inline::default(),
             out: Vec::new(),
             table: None,
@@ -730,7 +757,7 @@ impl<'h> Walker<'h> {
             "page" | "sect" => self.end_paragraph(),
             "uc" => self.st.uc = p.unwrap_or(1).clamp(0, 10) as usize,
             "u" => {
-                if let Some(c) = unicode(p) {
+                if let Some(c) = unicode(p, &mut self.high) {
                     self.emit(&c.to_string());
                 }
                 self.skip = self.st.uc;

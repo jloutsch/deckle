@@ -105,6 +105,50 @@ pub fn morgue_open(date: String) -> Result<(), String> {
 // ---- next ---------------------------------------------------------------------------
 
 #[tauri::command]
+pub async fn serial_evidence(
+    paper: Option<String>,
+    revision: u64,
+    through: deckle_digest::chrono::NaiveDate,
+    action: deckle_digest::next::serial::evidence::Action,
+) -> Result<deckle_digest::next::serial::evidence::Board, String> {
+    blocking(move || deckle_app::next::serial_evidence(paper, revision, through, action)).await
+}
+#[tauri::command]
+pub async fn serial_atlas(
+    paper: Option<String>,
+    revision: u64,
+    through: deckle_digest::chrono::NaiveDate,
+) -> Result<Vec<deckle_digest::next::serial::Event>, String> {
+    blocking(move || deckle_app::next::serial_atlas(paper, revision, through)).await
+}
+#[tauri::command]
+pub async fn serial_profiles(
+    paper: Option<String>,
+    revision: u64,
+    through: deckle_digest::chrono::NaiveDate,
+) -> Result<Vec<deckle_digest::next::serial::Profile>, String> {
+    blocking(move || deckle_app::next::serial_profiles(paper, revision, through)).await
+}
+
+#[tauri::command]
+pub async fn serial_collect(
+    paper: Option<String>,
+    revision: u64,
+    to: String,
+    range: Option<deckle_digest::next::serial::CatchUp>,
+) -> Result<(), String> {
+    blocking(move || deckle_app::next::serial_collect(paper, revision, to, range)).await
+}
+
+#[tauri::command]
+pub async fn daily_serial(
+    paper: Option<String>,
+    change: deckle_app::next::SerialAction,
+) -> Result<deckle_digest::next::serial::View, String> {
+    blocking(move || deckle_app::next::daily_serial(paper, change)).await
+}
+
+#[tauri::command]
 pub async fn daily_magazine(
     paper: Option<String>,
     change: deckle_digest::next::magazine::Change,
@@ -169,6 +213,19 @@ pub async fn daily_edit(
     blocking(move || deckle_app::next::daily_edit(paper, date, change)).await
 }
 
+#[tauri::command]
+pub async fn time_machine(
+    paper: String,
+    date: String,
+    page: u32,
+) -> Result<deckle_digest::time_machine::Page, String> {
+    blocking(move || deckle_digest::time_machine::read(paper, date, page)).await
+}
+
+#[tauri::command]
+pub async fn time_machine_export(ids: Vec<String>, to: String) -> Result<(), String> {
+    blocking(move || deckle_digest::time_machine::export(ids, to)).await
+}
 #[tauri::command]
 pub fn daily_next(paper: Option<String>) -> Result<NextPaper, String> {
     deckle_app::next::daily_next(paper)
@@ -1151,4 +1208,26 @@ pub async fn pen_drop(path: PathBuf) -> Result<String, String> {
         deckle_digest::next::photo::import(&data)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn workshop_preview(
+    design: deckle_digest::workshop::Design,
+    paths: Vec<String>,
+) -> Result<deckle_digest::workshop::Proof, String> {
+    blocking(move || deckle_app::books::workshop_preview(design, paths)).await
+}
+#[tauri::command]
+pub async fn workshop_save(id: String, to: String) -> Result<(), String> {
+    blocking(move || deckle_digest::workshop::save(id, to)).await
+}
+
+#[tauri::command]
+pub async fn directors_cut(
+    path: String,
+    design: deckle_digest::directors_cut::Design,
+    to: Option<String>,
+    fingerprint: Option<String>,
+) -> Result<deckle_digest::directors_cut::Proof, String> {
+    blocking(move || deckle_app::books::directors_cut(path, design, to, fingerprint)).await
 }

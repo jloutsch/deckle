@@ -422,7 +422,12 @@ pub(crate) fn story_opening<'a>(
     mode: crate::design::Opening,
 ) -> std::borrow::Cow<'a, str> {
     use crate::design::Opening;
-    if mode == Opening::Plain || !(is_news(key) || key == "reading") {
+    let mode = if key == "serial" && mode == Opening::Plain {
+        Opening::Dropcap
+    } else {
+        mode
+    };
+    if mode == Opening::Plain || !(is_news(key) || matches!(key, "reading" | "serial")) {
         return body.into();
     }
     let class = if mode == Opening::Dropcap {

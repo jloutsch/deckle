@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useState } from "react";
+import DirectorsCut from "./DirectorsCut";
+import { useI18n } from "./i18n";
 import { api } from "./api";
 import { kindlePage, plannedLines } from "./beforeSend";
 import { changedFields, draftFrom, problems, toDetails, type Draft, type Field } from "./detailsDraft";
@@ -8,7 +10,7 @@ import { applyAll, suggestionsFor, type Suggestion } from "./suggest";
 import { presetSettings, PRESETS } from "./presets";
 import type { BookState, CatalogEntry, CoverChoice, CoverOffer, PlanRow, PreflightView, Settings, Suggestions } from "./types";
 
-export type DrawerTab = "details" | "cover" | "kindle";
+export type DrawerTab = "details" | "cover" | "kindle" | "cut";
 
 interface Props {
   /** The book in To send, when it's there: Cover and On the Kindle preview it. */
@@ -45,11 +47,12 @@ function home(entry: CatalogEntry | null): string {
  * Before you send was (Books and Kindle design §8).
  */
 export default function BookDrawer({ book, entry, plan, settings, cover, initialTab, onCover, onAsin, onFixed, onClose }: Props) {
+  const { t } = useI18n();
   const path = book?.path ?? entry?.path ?? "";
   const preset = settings.book_presets[path];
   settings = presetSettings(settings, path);
   const previewable = !!book && book.mode !== "error" && book.mode !== "ready";
-  const [tab, setTab] = useState<DrawerTab>(previewable || initialTab === "details" ? initialTab : "details");
+  const [tab, setTab] = useState<DrawerTab>(previewable || initialTab === "details" || initialTab === "cut" ? initialTab : "details");
 
   // Details: what's saved, what's typed, and the prompt when closing with changes.
   const [saved, setSaved] = useState<Draft>(() => draftFrom(entry, book));
@@ -214,7 +217,7 @@ export default function BookDrawer({ book, entry, plan, settings, cover, initial
   const mark = (f: Field) => changed.includes(f) && <span className="edited">● Edited</span>;
 
   return (
-    <div className="sheet drawer" role="dialog" aria-label={`${title}: details`}>
+    <div className={tab === "cut" ? "sheet drawer cut-drawer" : "sheet drawer"} role="dialog" aria-label={`${title}: details`}>
       <div className="drawer-tabs">
         <div className="tab-strip" role="tablist" aria-label="Book">
           {(
@@ -222,6 +225,7 @@ export default function BookDrawer({ book, entry, plan, settings, cover, initial
               ["details", "Details"],
               ["cover", "Cover"],
               ["kindle", "On the Kindle"],
+              ...(path.toLowerCase().endsWith(".epub") ? [["cut", t("cut.tab")]] : []),
             ] as [DrawerTab, string][]
           ).map(([k, t]) => (
             <button
@@ -229,8 +233,8 @@ export default function BookDrawer({ book, entry, plan, settings, cover, initial
               role="tab"
               aria-selected={tab === k}
               className={tab === k ? "on" : ""}
-              disabled={k !== "details" && !previewable}
-              title={k !== "details" && !previewable ? "Add it to To send to preview it" : undefined}
+              disabled={k !== "details" && k !== "cut" && !previewable}
+              title={k !== "details" && k !== "cut" && !previewable ? "Add it to To send to preview it" : undefined}
               onClick={() => setTab(k)}
             >
               {t}
@@ -242,7 +246,7 @@ export default function BookDrawer({ book, entry, plan, settings, cover, initial
         </button>
       </div>
 
-      <div className="drawer-head">
+      {tab === "cut" ? <DirectorsCut key={path} path={path} title={title} /> : <div className="drawer-head">
         <div className="drawer-cover" aria-hidden="true">
           {cover ? <img src={cover} alt="" /> : <div className="cover-placeholder">{title.slice(0, 1)}</div>}
         </div>
@@ -251,7 +255,7 @@ export default function BookDrawer({ book, entry, plan, settings, cover, initial
           <div className="muted">{saved.authors.join(", ") || "Unknown author"}</div>
           {preset && <div className="muted small">{PRESETS[preset]} style · saved for this book</div>}
         </div>
-      </div>
+      </div>}
 
       {tab === "details" && (
         <form

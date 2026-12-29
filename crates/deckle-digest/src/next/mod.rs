@@ -10,6 +10,7 @@ pub mod magazine;
 pub mod pen;
 pub mod photo;
 pub mod plan;
+pub mod serial;
 
 use std::collections::BTreeMap;
 

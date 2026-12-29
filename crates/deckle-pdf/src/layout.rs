@@ -302,12 +302,28 @@ const SPACE_EM: f32 = 0.18;
 
 /// The blocks of every page, in reading order, and what was done to get there.
 pub fn blocks(pages: &[Page]) -> (Vec<Block>, Stats) {
+    let (blocks, stats, _) = blocks_with_sample(pages);
+    (blocks, stats)
+}
+
+pub(crate) fn blocks_with_sample(pages: &[Page]) -> (Vec<Block>, Stats, String) {
     let mut stats = Stats::default();
     let (mut lines, channels): (Vec<Vec<Line>>, Vec<Option<f32>>) = pages
         .iter()
         .enumerate()
         .map(|(i, p)| lines_of(i, p))
         .unzip();
+    let sample = lines
+        .first()
+        .into_iter()
+        .flatten()
+        .take(12)
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .take(480)
+        .collect();
     stats.running_lines = strip_running(&mut lines, pages);
     let body = body_size(lines.iter().flatten());
     let mut flow: Vec<(usize, Vec<Item>)> = Vec::new();
@@ -327,7 +343,7 @@ pub fn blocks(pages: &[Page]) -> (Vec<Block>, Stats) {
         flow.push((i, items));
     }
     let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
-    (paragraphs(&flow, body, &heights), stats)
+    (paragraphs(&flow, body, &heights), stats, sample)
 }
 
 // ---- lines ----------------------------------------------------------------------------------

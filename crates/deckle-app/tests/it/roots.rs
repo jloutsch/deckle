@@ -64,6 +64,7 @@ fn commands_refuse_paths_outside_the_roots_and_touch_nothing() {
     let f = fixture();
     let secret = s(&f.outside.join("secret.epub"));
     let folder = json!({ "kind": "folder", "path": s(&f.outside) });
+    refused(&f, "time_machine_export", json!({"ids":["a"],"to":secret}));
     refused(&f, "device_books", json!({ "target": folder }));
     refused(
         &f,
@@ -76,6 +77,20 @@ fn commands_refuse_paths_outside_the_roots_and_touch_nothing() {
         json!({ "target": { "kind": "folder", "path": s(&f.root) }, "into": s(&f.outside) }),
     );
     refused(&f, "inspect_books", json!({ "paths": [secret] }));
+    let design =
+        json!({"imprint":"Press","plate":0,"green":false,"initials":true,"illustrated":true});
+    refused(
+        &f,
+        "workshop_preview",
+        json!({"design":{"tool":"surgeon"},"paths":[secret]}),
+    );
+    refused(&f, "workshop_save", json!({"id":"x","to":secret}));
+    refused(&f, "directors_cut", json!({"path":secret,"design":design}));
+    refused(
+        &f,
+        "directors_cut",
+        json!({"path":s(&f.root),"design":design,"to":secret,"fingerprint":"stale"}),
+    );
     refused(&f, "book_preflight", json!({ "path": secret }));
     refused(&f, "library_read_details", json!({ "dir": s(&f.outside) }));
     refused(
@@ -231,6 +246,7 @@ const NO_PATHS: &[&str] = &[
     "daily_day_preview",
     "daily_edit",
     "daily_magazine",
+    "time_machine",
     "daily_next",
     "daily_next_refresh",
     "daily_pen",
@@ -299,6 +315,9 @@ const NO_PATHS: &[&str] = &[
     "recipe_bookmarklet",
     "schedule_get",
     "schedule_set",
+    "serial_evidence",
+    "serial_atlas",
+    "serial_profiles",
     "set_device_options",
     "set_illustrations_key",
     "set_kindle_paper",
@@ -323,9 +342,29 @@ const NO_PATHS: &[&str] = &[
     "wireless_status",
 ];
 
+#[test]
+fn serial_requires_a_book_inside_the_server_roots() {
+    let f = fixture();
+    refused(
+        &f,
+        "serial_collect",
+        json!({"paper":null,"revision":1,"to":s(&f.outside.join("output.epub"))}),
+    );
+    refused(
+        &f,
+        "daily_serial",
+        json!({"paper":null,"change":{"kind":"prepare","start":"2027-01-01","minutes":0,"path":s(&f.outside.join("secret.epub"))}}),
+    );
+}
+
 /// Commands that take a path (or a target folder, or a saved folder) and check it.
 const CHECKED: &[&str] = &[
+    "daily_serial",
+    "serial_collect",
     "bind_books",
+    "workshop_preview",
+    "workshop_save",
+    "directors_cut",
     "book_preflight",
     "cookbook_add",
     "cookbook_preview",
@@ -340,6 +379,7 @@ const CHECKED: &[&str] = &[
     "device_restore",
     "device_upgrades",
     "highlights_set",
+    "time_machine_export",
     "highlights_write",
     "import_articles",
     "inspect_books",

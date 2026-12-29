@@ -258,6 +258,12 @@ commands! { ctx;
         crate::confine_saved::daily(ctx, &config, paper.as_deref())?;
         daily::daily_save(config, paper)
     },
+    daily_serial { paper: Option<String>, change:next::SerialAction } => {
+        if let next::SerialAction::Prepare { path, .. } = &change {
+            ctx.path(path.to_str().ok_or("Invalid book path")?)?;
+        }
+        next::daily_serial(paper,change)
+    },
     daily_setup {} => daily::daily_setup(),
     daily_state { paper: Option<String> } => Ok(daily::daily_state(paper)),
     device_backup { target: RunTarget, into: Option<UiPath> } =>
@@ -275,6 +281,8 @@ commands! { ctx;
     device_restore { target: RunTarget, dir: UiPath } =>
         kindle::device_restore(ctx.target(target)?, dir.read(ctx)?),
     device_upgrades { target: RunTarget } => upgrades::device_upgrades(ctx.target(target)?),
+    directors_cut { path:UiPath,design:deckle_digest::directors_cut::Design,to:Option<UiPath>,fingerprint:Option<String> } =>
+        books::directors_cut(path.read(ctx)?,design,to.map(|p|p.write(ctx)).transpose()?,fingerprint),
     edition_preview { paper: Option<String> } => Ok(daily::edition_preview(paper)),
     email_set_password { password: String } => if ctx.web {
         let _ = password;
@@ -431,6 +439,10 @@ commands! { ctx;
     } else {
         daily::schedule_set(at, paper)
     },
+    serial_atlas { paper:Option<String>,revision:u64,through:deckle_digest::chrono::NaiveDate } => next::serial_atlas(paper,revision,through),
+    serial_collect { paper:Option<String>,revision:u64,to:UiPath,range:Option<deckle_digest::next::serial::CatchUp> } => next::serial_collect(paper,revision,to.write(ctx)?,range),
+    serial_evidence { paper:Option<String>,revision:u64,through:deckle_digest::chrono::NaiveDate,action:deckle_digest::next::serial::evidence::Action } => next::serial_evidence(paper,revision,through,action),
+    serial_profiles { paper:Option<String>,revision:u64,through:deckle_digest::chrono::NaiveDate } => next::serial_profiles(paper,revision,through),
     set_device_options { key: String, cde_override: Option<String>, verified_real_asin: bool } =>
         commands::set_device_options(&ctx.state, key, cde_override, verified_real_asin),
     set_illustrations_key { key: String } => if ctx.web && key == commands::MASKED_KEY {
@@ -472,6 +484,8 @@ commands! { ctx;
     } else {
         commands::take_preloaded_target(&ctx.state)
     }),
+    time_machine { paper:String,date:String,page:u32 } => deckle_digest::time_machine::read(paper,date,page),
+    time_machine_export { ids:Vec<String>,to:UiPath } => deckle_digest::time_machine::export(ids,to.write(ctx)?),
     wireless_cancel { id: String } => crate::wireless::wireless_cancel(id),
     wireless_queue { reader: String, paths: Vec<UiPath> } =>
         crate::wireless::wireless_queue(reader, read_all(ctx, paths, UiPath::read)?),
@@ -481,6 +495,9 @@ commands! { ctx;
         crate::wireless::wireless_set_password(password),
     wireless_status {} => Ok(crate::wireless::wireless_status()),
     words_anki { target: RunTarget, to: UiPath } => kindle::words_anki(ctx.target(target)?, to.write(ctx)?),
+    workshop_preview { design:deckle_digest::workshop::Design,paths:Vec<UiPath> } =>
+        books::workshop_preview(design,read_all(ctx,paths,UiPath::read)?),
+    workshop_save { id:String,to:UiPath } => deckle_digest::workshop::save(id,to.write(ctx)?),
 }
 
 /// A KOReader plugin's source: a name, a GitHub repository, or a zip or folder on disk, which

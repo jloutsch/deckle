@@ -3,7 +3,7 @@ import { platform } from "./platform";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { useCapabilities } from "./capabilities";
-import Icon from "./Icon";
+import Icon, { type IconName } from "./Icon";
 import { escStaysInField } from "./settingsKeys";
 import { PAGES, onlineOn, pageNotes, pageSummary, searchSettings, setupChecks } from "./settingsIndex";
 import type { Check, SettingsPage } from "./settingsIndex";
@@ -94,6 +94,10 @@ export default function SettingsView(props: Props) {
           <span className="visually-hidden">Search settings</span>
           <input type="search" placeholder="Search settings" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
+        <select className="settings-picker" aria-label="Settings page" value={page}
+          onChange={(event) => { setQuery(""); onPage(event.target.value as SettingsPage); }}>
+          {PAGES.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+        </select>
         {PAGES.map((p) => (
           <button
             key={p.id}
@@ -104,7 +108,7 @@ export default function SettingsView(props: Props) {
               onPage(p.id);
             }}
           >
-            <span>{p.title}</span>
+            <Icon name={pageIcons[p.id]} size={17}/><span>{p.title}</span>
             {notes[p.id] && <span className={`nav-note ${p.id === "online" ? "plain" : ""}`}>{notes[p.id]}</span>}
           </button>
         ))}
@@ -170,3 +174,8 @@ export default function SettingsView(props: Props) {
     </div>
   );
 }
+
+const pageIcons: Record<SettingsPage, IconName> = {
+  overview: "grid", sending: "queue", library: "books", books: "book", reading: "list",
+  ai: "tools", kindles: "kindle", koreader: "book", highlights: "daily", online: "link", about: "settings",
+};

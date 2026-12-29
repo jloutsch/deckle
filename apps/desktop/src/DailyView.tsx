@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createPortal } from "react-dom";
+import { Serial } from "./Serial";
 import { SundayMagazine } from "./SundayMagazine";
+import TimeMachine from "./TimeMachine";
 import { EditorsPen } from "./EditorsPen";
 // The Daily tab (Daily design §5c, Daily tab redesign §2–3), in tabs: Next edition (the paper so
 // far, when it goes to press, a link box and the week), Sections, Reading, Editions and Delivery,
@@ -59,11 +62,13 @@ function host(url: string | null): string {
 }
 
 export default function DailyView({
+  rooms,
   onNotice,
   initialRoom,
   onRoomTaken,
   onOpenSettings,
 }: {
+  rooms?: HTMLElement | null;
   onNotice: (m: string) => void;
   /** A room to open on (the Cookbook's Delivery note links to Delivery); `onRoomTaken` says it was used. */
   initialRoom?: Room | null;
@@ -73,6 +78,10 @@ export default function DailyView({
 }) {
   const caps = useCapabilities();
   const t = useT();
+  const labels: Partial<Record<Room, string>> = {
+    today: t("edition.next"), press: t("pressRoom.title"), desk: t("desk.title"),
+    magazine: t("mag.title"), pen: t("pen.title"), design: t("studio.title"),
+  };
   const [state, setState] = useState<DailyState | null>(null);
   const [draft, setDraft] = useState<DailyConfig | null>(null);
   // Saving as you go (Daily tab redesign §4): the newest edit is in draftRef; `seq` counts edits,
@@ -594,17 +603,23 @@ export default function DailyView({
       </button>
     </form>
   );
+  const chooseRoom = (key: Room) => { setPhotoPiece(undefined); setRoom(key); };
+  const roomLabel = (r: (typeof ROOMS)[number]) => "titleKey" in r ? t(r.titleKey) : labels[r.key] ?? r.title;
   const waiting = reading.filter((e) => e.state === "pending").length;
 
   return (
     <div className="daily-view">
       <nav className="kindle-tabs daily-tabs" aria-label="Daily">
         {switcher}
-        {ROOMS.map((r) => (
-          <button key={r.key} disabled={pressBusy} className={room === r.key ? "on" : ""} aria-current={room === r.key ? "page" : undefined} onClick={() => { setPhotoPiece(undefined); setRoom(r.key); }}>
-            {r.key === "today" ? t("edition.next") : r.key === "press" ? t("pressRoom.title") : r.key === "desk" ? t("desk.title") : r.key === "magazine" ? t("mag.title") : r.key === "pen" ? t("pen.title") : r.key === "design" ? t("studio.title") : r.title}
-          </button>
-        ))}
+        <select className="room-picker" aria-label="Daily section" disabled={pressBusy} value={room} onChange={e=>chooseRoom(e.target.value as Room)}>
+          {ROOMS.map(r=><option key={r.key} value={r.key}>{roomLabel(r)}</option>)}
+        </select>
+        {rooms && createPortal(<nav aria-label="Daily sections">
+          <h3>Daily</h3>
+          {ROOMS.map(r=><button key={r.key} disabled={pressBusy} className="nav-item" aria-current={room === r.key ? "page" : undefined} onClick={()=>chooseRoom(r.key)}>
+            {roomLabel(r)}
+          </button>)}
+        </nav>, rooms)}
       </nav>
 
       <div className="daily">
@@ -789,8 +804,10 @@ export default function DailyView({
             initialScreen={draft.remarkable?.enabled ? draft.remarkable.screen : draft.export?.find(e => e.format === "pdf")?.screen ?? "a5"}
             disabled={planLocked || editing || !!running || pressBusy} edit={() => setRoom("today")} />
           : <p role="status">{t("proof.loading")}</p>)}
+        {room === "serial" && (next ? <Serial key={paper} paper={arg} next={next} onSaved={loadNext} disabled={planLocked || editing || !!running || pressBusy} /> : <p role="status">{t("proof.loading")}</p>)}
         {room === "magazine" && (next ? <SundayMagazine photoPiece={photoPiece} config={draft} key={paper} paper={arg} next={next} onSaved={loadNext} disabled={planLocked || editing || !!running || pressBusy} /> : <p role="status">{t("proof.loading")}</p>)}
         {room === "pen" && (next ? <EditorsPen config={draft} photoPiece={photoPiece} key={paper} paper={arg} next={next} onSaved={loadNext} disabled={planLocked || editing || !!running || pressBusy} /> : <p role="status">{t("proof.loading")}</p>)}
+        {room === "archive" && <TimeMachine />}
         {room === "desk" && (next ?
           <EditorialDesk key={JSON.stringify([paper, next.date, next.locked])} paper={arg} next={next}
             desk={draft.desk} change={change} saving={saving} disabled={pressBusy || !!running || editing} />

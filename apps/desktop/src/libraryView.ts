@@ -127,3 +127,15 @@ export function libraryItems(entries: CatalogEntry[], query: string, filter: Lib
 export function fromLabel(b: CatalogEntry): string {
   return b.from === "library" ? "Deckle's library" : b.from === "calibre" ? "calibre" : "a folder";
 }
+
+export type ShelfOrder = "title" | "author" | "recent";
+
+/** Sort without disturbing the reading order inside a series. */
+export function orderShelf(items: LibraryItem[], order: ShelfOrder, reverse: boolean) {
+  const sorted = [...items];
+  const first = (item: LibraryItem) => item.kind === "book" ? item.book : item.books[0];
+  if (order !== "title") sorted.sort((a,b) => order === "recent"
+      ? (first(b).added ?? "").localeCompare(first(a).added ?? "")
+      : byTitle(first(a).authors.join(", "), first(b).authors.join(", ")));
+  return reverse ? sorted.reverse() : sorted;
+}

@@ -11,7 +11,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 /// The desktop app's CSP (tauri.conf.json), so the page runs under the same rules, and no other
 /// site may frame it (clickjacking).
-const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; \
                    frame-ancestors 'none'";
 
 /// Files under `web_dir`; any other path gets `index.html`, for the frontend's own routes.

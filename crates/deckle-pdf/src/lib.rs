@@ -125,6 +125,11 @@ pub fn is_pdf(path: &Path) -> bool {
 
 /// Converts the PDF at `pdf` and writes the EPUB to `epub`.
 pub fn convert(pdf: &Path, epub: &Path) -> Result<ImportReport, PdfError> {
+    convert_with_sample(pdf, epub).map(|(report, _)| report)
+}
+
+/// Same conversion with a short sample of the source lines for a repair proof.
+pub fn convert_with_sample(pdf: &Path, epub: &Path) -> Result<(ImportReport, String), PdfError> {
     let size = std::fs::metadata(pdf)?.len();
     if size > MAX_BYTES {
         return Err(PdfError::TooLarge(size));
@@ -141,7 +146,7 @@ pub fn convert(pdf: &Path, epub: &Path) -> Result<ImportReport, PdfError> {
     if chars < 20 * pages.len().max(1) && pages.iter().any(|p| !p.images.is_empty()) || chars == 0 {
         return Err(PdfError::Scanned);
     }
-    let (blocks, stats) = layout::blocks(&pages);
+    let (blocks, stats, sample) = layout::blocks_with_sample(&pages);
     // The document's own bookmarks, when it has them, are better chapters than any guess.
     let outlined = layout::apply_outline(&blocks, &doc.outline());
     let from_outline = outlined.is_some();
@@ -161,5 +166,5 @@ pub fn convert(pdf: &Path, epub: &Path) -> Result<ImportReport, PdfError> {
     report.stats = stats;
     report.warnings.insert(0, QUALITY_NOTE.to_owned());
     epub::write_zip(epub, &files)?;
-    Ok(report)
+    Ok((report, sample))
 }

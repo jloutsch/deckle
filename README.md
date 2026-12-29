@@ -29,7 +29,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/readme/hero.jpg" width="960" alt="Daily’s Next edition with a selected headline, Make lead story, a 30-page estimate and a 5:30 am press time. Fictional edition.">
+  <img src="docs/screenshots/readme/hero.jpg" width="960" alt="Daily with a fictional Linden Falls front page, a selected lead story and a 32-page estimate.">
+  <br><sub>Deckle 0.20 on the web. App screenshots use sample data and simulated readers.</sub>
 </p>
 
 Choose your town, feeds and interests. Save an article during the day and see it on tomorrow's
@@ -69,8 +70,19 @@ finish. Deckle sets one each morning:
   reader's library tile is today's paper. Ten masthead faces to choose from.
 - **[Press Room](docs/daily.md#press-room).** See every page of the PDF, open one
   to check the type and follow warnings straight to the page that needs a look.
+- **[The Serial](docs/daily.md#the-serial).** Follow a novel by chapter, reading time or diary date.
+  Preview the calendar in story or book order. Catch up with character cards and
+  excerpts from the preceding issue. Local Ollama can select the excerpts.
+  Open **Who’s who** for character profiles you can rewind to any issue
+  you’ve read. In **Connections**, follow a line between two characters to see
+  where the book names them together. Follow places in **Story map**.
+  Pin clues to the **Evidence board**, connect passages and rewind your
+  theories to an earlier issue. Missed a week? Save the installments since
+  your bookmark in a catch-up EPUB. The full collection opens on the final date.
 - **[Sunday Magazine](docs/daily.md#sunday-magazine).** Make a cover, write features
   and photo essays, and bring a column back each week with fresh copy.
+- **[The Time Machine](docs/daily.md#the-time-machine).** Open a historical newspaper by date,
+  zoom into the original scan, search its transcript and collect pages in an offline EPUB.
 - **[Photo Desk](docs/daily.md#photo-desk).** Illustrate an article or letter,
   crop photos and check how they’ll look in color or on e-ink.
 - **[Editor’s Pen](docs/daily.md#editors-pen).** Write your own articles and a
@@ -138,13 +150,20 @@ Every setting is in [docs/daily.md](docs/daily.md).
 
 ## Books
 
-<p align="center">
-  <img src="docs/screenshots/readme/books-library.jpg" alt="The Books tab: a library of public-domain novels with their covers, beside the To send queue, ready for a Kindle Paperwhite">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme/books-dark.jpg">
+  <img src="docs/screenshots/readme/books-library.jpg" alt="Twelve public-domain novels in Books with the sidebar open and the delivery queue collapsed.">
+</picture>
 
-Browse by cover or group books by series to see which volumes are missing. Drop books into
-**To send**, select your reader and press **Send**. Deckle prepares EPUBs, Word documents,
+Browse by cover or switch to **List view** and sort by title or author. Group a series
+to see missing volumes. Open **Inspector** to check a book’s details or take a selection
+straight into a book tool. Expand **To send** to review the queue, pick your reader
+and press **Send**. Deckle prepares EPUBs, Word documents,
 PDFs and notes for the reader you chose.
+
+**[The Director’s Cut](docs/books.md#the-directors-cut)** makes a collector’s edition from a
+reflowable EPUB. Compare the original with a Victorian Gothic binding and illustrated
+chapter opening, then save a separate book.
 
 For a Kindle, Deckle can add:
 
@@ -165,7 +184,7 @@ For a Kindle, Deckle can add:
 
 <table>
   <tr>
-    <td width="38%"><img src="docs/screenshots/readme/books-drawer.jpg" alt="The Details tab for Pride and Prejudice, with Jane Austen as the author, a description, publication year and tags."></td>
+    <td width="38%"><img src="docs/screenshots/readme/books-drawer.jpg" alt="Dracula selected in the sortable list, with its cover, details and book tools in the inspector."></td>
     <td>
       <b>Details.</b> Open a book to edit its title, authors, series, description and tags.
       Deckle saves these edits in its library copy. Ask Open Library for missing details
@@ -347,6 +366,7 @@ Deckle goes online only for:
 |---|---|---|
 | Update check (`latest.json` from this repo's Releases); the update itself only when you click Update | each launch | on |
 | Word Wise dictionary (12 MB, from this repo's Releases) | once, the first time a book gets Word Wise | on |
+| The Time Machine requests newspaper metadata, scans and available transcripts from the Library of Congress | when you open the room or request an uncached page | off until opened |
 | Editor’s Pen and Sunday Magazine in the web app send text to your Deckle server for preview and send the text and attached photos when you save | while writing or saving | desktop keeps it local |
 | Review PDF in the Press Room loads the Daily’s sources, including saved links | when you review an unlocked issue or reload sources | off until opened |
 | Review stories in the Editorial desk loads the Daily’s sources, including saved links | when you review an unlocked issue or reload sources | off until opened |

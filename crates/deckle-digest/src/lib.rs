@@ -15,6 +15,7 @@ pub mod daemon;
 pub mod day;
 pub mod design;
 pub mod desk;
+pub mod directors_cut;
 pub mod editor;
 pub mod epub;
 pub mod export;
@@ -50,8 +51,10 @@ pub mod shelf;
 pub mod showers;
 pub mod sources;
 pub mod sun;
+pub mod time_machine;
 pub mod tz;
 pub mod web_book;
+pub mod workshop;
 
 use std::path::{Path, PathBuf};
 
@@ -843,6 +846,12 @@ pub fn gather_with_editor(
     );
     newspaper::compose(&mut gathered.edition, &opts.history, &edits);
     edits.layout.reorder(&mut gathered);
+    match next::serial::section(cfg, date) {
+        Ok(section) => gathered.edition.sections.extend(section),
+        Err(error) => gathered
+            .notes
+            .push(format!("The Serial unavailable: {error}")),
+    }
     gathered.edition.sections.extend(magazine);
     if !opts.defer_edits {
         gathered.style_pictures();

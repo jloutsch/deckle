@@ -37,9 +37,118 @@
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under
   **Kindle Previewer when installed** with no Previewer, a book the built-in converter makes says
   so on its row: "made by the built-in converter (beta); Kindle Previewer is not installed".
-- **Sunday Magazine in the Daily.** Design a cover, arrange features, photo
-  essays and recurring columns, and include the supplement in a Sunday’s PDF
-  and EPUB with its own page numbers.
+
+## 0.20.0 — browse by cover or list and open book tools from the inspector
+
+### Books
+
+- Give covers the full window or switch to a list sorted by title or author.
+  Group a series to see gaps and keep its volumes in reading order.
+- Open **Inspector** to check a book’s cover and details, edit its metadata,
+  or take an EPUB straight into The Director’s Cut or The Book Surgeon.
+  Select several EPUBs to start The Omnibus Builder in the order you picked.
+- **To send** folds into a bar at the bottom of the library. Expand it to
+  review the queue, edit individual books, export or bind a collection.
+  With no library configured, Books still opens on the file drop area.
+
+### Across Deckle
+
+- Move between Books, Daily, Cookbook, Puzzles, Devices and Settings from
+  one sidebar. Daily puts its sections there too, with a section picker
+  when the sidebar is collapsed or the window is narrow.
+- Desktop and web follow your system’s light or dark appearance. The new
+  graphite theme keeps cover art and printed previews in their own colours.
+- Deckle remembers your sidebar, grid or list, series grouping and inspector
+  on this computer. Narrow windows have compact navigation and a full-width
+  inspector.
+
+[See the new library and inspector](https://github.com/CasaVargas/deckle/blob/v0.20.0/README.md#books).
+
+## 0.19.0 — turn Wikipedia into a book, repair a rough conversion and collect a whole series
+
+Open **Books → Book tools** on desktop or the web. Preview a new edition,
+save it as an EPUB, then choose **Add to Books** to send it to your reader.
+Your original files stay untouched.
+
+### The Rabbit Hole
+
+- Pick an English Wikipedia topic, follow links up to three levels deep and
+  choose a reading budget from 5 to 60 minutes. Try *Titanic* for 15 minutes
+  to explore the ship, the iceberg and the sinking.
+- Read up to nine linked articles offline, with a reading map, glossary,
+  source credits and dated passages when available. Deckle includes
+  public-domain illustrations when it can verify them on Wikimedia Commons.
+- Expand a chapter to sample its opening before saving. Building an edition
+  contacts Wikipedia and Wikimedia Commons.
+
+### The Book Surgeon
+
+- Repair split paragraphs and dialogue, remove repeated headers and page
+  numbers, and rebuild chapter navigation from a text PDF or reflowable EPUB.
+- Compare before and after samples and see how the estimated quality score
+  changes. Deckle flags possible OCR mistakes and keeps the original spelling.
+- The repaired copy is designed for English prose. It omits artwork, layout
+  and note links. Image-only scans need OCR first.
+
+### The Omnibus Builder
+
+- Arrange 2–20 reflowable EPUBs in reading order. Give the collection a
+  shared typeface and nested contents, with title pages and original covers
+  where available.
+- Open **Where we left off** to read an excerpt from the previous volume.
+  A character index links likely names to the books they appear in.
+  Aliases can appear separately.
+
+## 0.18.0 — read a novel by diary date, design a collector’s edition and explore historical newspapers
+
+### The Serial
+
+- Read a novel in installments by chapter, reading time or dates found in the text.
+  Try *Dracula* on the dates of its diary entries, preview the calendar or keep
+  the author’s order.
+- Catch up with spoiler-free recaps and character cards. Optional local Ollama
+  can select sentences from the previous installment. Deckle checks them
+  against the book and falls back to excerpts if verification fails.
+- Follow characters in **Who’s who**, explore **Connections** and open the
+  passages behind each link. Trace places on the offline **Story map** or
+  search the timeline. Rewind to any earlier issue without moving your bookmark.
+- Pin clues to the **Evidence board**, connect passages and record your theories.
+  Rewind to see what you knew at the time.
+- Bookmark your last issue and save missed installments as a catch-up EPUB.
+  The complete collected edition unlocks on the final date.
+
+### The Director’s Cut
+
+- Turn a reflowable EPUB into a Victorian Gothic collector’s edition in **Books**.
+  Choose oxblood or forest cloth, an engraving and an imprint. Add an editor’s
+  note, patterned endpapers, illustrated chapter openings and decorative initials.
+- Compare the binding, title page and opening with the original. Reuse your
+  design and save a separate EPUB without changing the source book.
+
+### The Time Machine
+
+- Open **Daily → The Time Machine** to read the *New-York Tribune* on April 16,
+  1912, the morning after the Titanic sank. Step through nearby dates or compare
+  four newspapers from the Library of Congress. Coverage varies by title and date.
+- Zoom into the original scans, search available machine transcripts and collect
+  up to 20 pages from different dates and papers in an offline EPUB with source links.
+
+### Sunday Magazine
+
+- Design a cover, arrange features and photo essays, and bring a column back each
+  week. Include the supplement in Sunday’s PDF and EPUB with its own page numbers.
+
+### Faster imports and safer recovery
+
+- Fixed crashes involving unusual MOBI characters, EPUB dates and book identifiers.
+  RTF imports keep emoji. MOBI files with thousands of links or duplicate IDs
+  import much faster.
+- **Fix details** keeps translators, illustrators and editors when you change
+  authors. Dates and language codes are normalized, and invalid ISBNs are left blank.
+- Deckle keeps a copy of damaged files it can rebuild before starting fresh.
+  If it cannot read or back up a file, it leaves the original alone.
+- Desktop links stay HTTPS-only. Linux keeps encrypted Secret Service sessions
+  while removing two vulnerable versions of zbus (RUSTSEC-2026-0724).
 
 ## 0.17.0 — write, design and proof your own newspaper
 

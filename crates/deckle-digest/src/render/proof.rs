@@ -167,7 +167,7 @@ pub fn prepared(snapshot: u64, g: &Gathered, section: Option<&str>) -> Proof {
         stories,
         xhtml,
         face: e.design.face.clone(),
-        css: e.design.css(e.large_print),
+        css: super::edition_css(e),
         images,
     }
 }

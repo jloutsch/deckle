@@ -476,6 +476,49 @@ pub fn library_search(query: String) -> deckle_library::search::Report {
     deckle_library::search::collect(&deckle_library::config::default_path(), &targets, &query)
 }
 
+pub fn workshop_preview(
+    design: deckle_digest::workshop::Design,
+    paths: Vec<String>,
+) -> Result<deckle_digest::workshop::Proof, String> {
+    use deckle_digest::workshop::{Design, preview};
+    if matches!(design, Design::Surgeon)
+        && let [s] = paths.as_slice()
+        && Path::new(s)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    {
+        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = tmp.path().join("reading.epub");
+        let (report, sample) =
+            deckle_pdf::convert_with_sample(Path::new(s), &path).map_err(|e| e.to_string())?;
+        let mut proof = preview(design, vec![path], report.stats.running_lines)?;
+        if !sample.is_empty() {
+            proof
+                .changes
+                .insert(0, (sample, std::mem::take(&mut proof.opening)));
+        }
+        proof
+            .notes
+            .insert(0, format!("{} PDF pages reflowed", report.pages));
+        return Ok(proof);
+    }
+    preview(design, paths.into_iter().map(PathBuf::from).collect(), 0)
+}
+
+pub fn directors_cut(
+    path: String,
+    design: deckle_digest::directors_cut::Design,
+    to: Option<String>,
+    fingerprint: Option<String>,
+) -> Result<deckle_digest::directors_cut::Proof, String> {
+    let save = match (to.as_deref(), fingerprint.as_deref()) {
+        (Some(dest), Some(hash)) => Some((dest, hash)),
+        (None, None) => None,
+        _ => return Err("Preview the design before saving.".into()),
+    };
+    deckle_digest::directors_cut::create(&path, design, save)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

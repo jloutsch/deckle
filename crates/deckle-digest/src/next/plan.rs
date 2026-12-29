@@ -861,6 +861,22 @@ pub fn plan_with(i: &Inputs, choices: Result<Edits, String>) -> NextPaper {
     let planned: Vec<usize> = on.iter().map(|r| r.planned).collect();
     let plan: Vec<PlanRow> = on.into_iter().map(|r| r.row).collect();
     let mut pages = estimate(&plan, &planned, i.history, cfg);
+    if let Ok(Some(serial)) = super::serial::section(cfg, date) {
+        let chars = serial
+            .articles
+            .iter()
+            .map(|a| a.body.chars().count())
+            .sum::<usize>();
+        pages = pages.saturating_add((chars as f64 / POSITIONS_PER_PAGE).ceil() as u32);
+        inside.push(Tile {
+            key: serial.key,
+            kicker: serial.title,
+            title: serial.articles.first().map(|a| a.title.clone()),
+            story: None,
+            reason: None,
+            dashed: false,
+        });
+    }
     if let Ok(book) = super::pen::load(cfg) {
         let mut own = Vec::new();
         let mut chars = 0usize;
