@@ -4,6 +4,7 @@
 //! Stylizer stores a rule under ([`stored_under`]).
 
 use super::Fail;
+use super::eval::VALUE_UNIT;
 use super::parse::{AttrOp, Comb, Complex, Compound, Simple};
 use super::tokens::is_ws;
 
@@ -35,8 +36,11 @@ pub(super) enum Filter {
     /// `:any-link`.
     AnyLink,
     /// `:lang()`: the language ranges, any of which the element's language is in
-    /// ([`lang_matches`]).
-    Lang(Vec<String>),
+    /// ([`lang_matches`]), and their [`lang_steps`] together, charged for each element tested.
+    Lang {
+        ranges: Vec<String>,
+        steps: u64,
+    },
     /// `:nth-child()`, `:first-child` and the like: the position among the element's siblings
     /// (or those of its type, or those in the `of` list), from the end for `last`.
     Nth {
@@ -334,7 +338,11 @@ impl Builder {
                 };
                 self.filter(f, out);
             }
-            Simple::Lang(ranges) => self.filter(Filter::Lang(ranges.clone()), out),
+            Simple::Lang(ranges) => {
+                let steps = ranges.iter().map(|r| lang_steps(r)).sum();
+                let ranges = ranges.clone();
+                self.filter(Filter::Lang { ranges, steps }, out);
+            }
             // "The pseudo-class :foo() is not supported"
             Simple::Function => return Err(Fail::Invalid),
         }
@@ -356,6 +364,13 @@ pub(super) fn nth_ok(a: i128, b: i128, num: i128) -> bool {
     }
     let diff = num - b;
     diff % a == 0 && diff / a >= 0
+}
+
+/// The steps of [`lang_matches`] a language tag or range costs: a subtag each, which the test
+/// moves through at most once, and a step for each 64 bytes, which it splits and compares.
+pub(super) fn lang_steps(s: &str) -> u64 {
+    let subtags = s.bytes().filter(|&b| b == b'-').count() + 1;
+    (subtags + s.len() / VALUE_UNIT) as u64
 }
 
 /// Whether language tag `tag` (not empty) is in language range `range`, as kgcss tests it

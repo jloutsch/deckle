@@ -22,12 +22,18 @@ use super::value::{MAX_NESTING, decode_escapes, serialize_string, string_content
 const SELECTOR_FUNCTIONS: [&str; 5] = ["not", "is", "matches", "where", "has"];
 
 /// The selectors of a rule's prelude, each as kgcss writes it, or as the source has it where
-/// this writer does not write it; `Err` for a prelude of nothing but white space, which kgcss
-/// makes no rule of. `namespaces` are the prefixes the sheet declared.
+/// this writer does not write it; `Err` for a prelude of nothing but white space and comments,
+/// which kgcss makes no rule of. White space and comments at the start of the prelude are not
+/// part of its first selector (probed in calibre 9.21: `/**/, p` is `''` and `p`, `p, /**/` is
+/// `p` and `/**/`). `namespaces` are the prefixes the sheet declared.
 pub(crate) fn parse_list(
     p: &mut Parser<'_, '_>,
     namespaces: &BTreeSet<String>,
 ) -> Result<Vec<String>, ()> {
+    p.skip_whitespace();
+    if p.is_exhausted() {
+        return Err(());
+    }
     let mut out = Vec::new();
     loop {
         let start = p.position();
@@ -39,13 +45,9 @@ pub(crate) fn parse_list(
         let source = p.slice_from(start).trim_matches(is_css_space);
         out.push(written.unwrap_or_else(|_| source.to_owned()));
         if p.next().is_err() {
-            break;
+            return Ok(out);
         }
     }
-    if out == [""] {
-        return Err(());
-    }
-    Ok(out)
 }
 
 /// CSS white space.

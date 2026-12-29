@@ -1221,6 +1221,19 @@ fn declarations_as_css_parser_lists_them() {
 fn selectors_as_kgcss_writes_them() {
     let cases: &[(&str, &[&str])] = &[
         ("h3+p, h3>p,h3~p", &["h3 + p", "h3 > p", "h3 ~ p"]),
+        // White space and comments start no selector; inside a later one, kgcss keeps them.
+        ("/**/", &[]),
+        ("/**/ /**/", &[]),
+        ("/**/, p", &["", "p"]),
+        ("p, /**/", &["p", "/**/"]),
+        ("p ,/**/ ,li", &["p", "/**/", "li"]),
+        (" /* a */ p", &["p"]),
+        // A comment in An+B is kept, as kgcss keeps it.
+        (
+            "p:nth-child(/**/ odd /**/)",
+            &["p:nth-child(/**/ odd /**/)"],
+        ),
+        ("p:nth-child(2n/**/ + 1)", &["p:nth-child(2n/**/ + 1)"]),
         ("a  >  b", &["a > b"]),
         ("a\tb", &["a b"]),
         ("[ a = b ]", &["[a=b]"]),

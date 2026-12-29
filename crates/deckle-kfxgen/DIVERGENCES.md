@@ -584,8 +584,10 @@ skips it. The link points outside the book either way.
 ## Comments in selectors
 
 kgcss keeps a comment inside a selector in the rule's text (`p/**/.a`, `[title="X" /**/ i]`);
-the port's sheet drops it from a selector it writes (`css/selector.rs`). Matching is the same
-either way; only the text in `Cascaded::rules` differs.
+the port's sheet drops it from a selector it writes (`css/selector.rs`), but for the argument of
+`:nth-child()` and the like, where it keeps it as kgcss does (`:nth-child(2n/**/+1)`), and a
+selector it does not write, which it keeps as the source has it. Matching is the same either
+way; only the text in `Cascaded::rules` differs.
 
 ## Declarations one book file's cascade stores
 

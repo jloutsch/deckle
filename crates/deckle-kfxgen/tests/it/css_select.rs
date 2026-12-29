@@ -670,9 +670,10 @@ fn lang_as_kgcss_reads_it() {
     assert_eq!(names_on(&dom, ":lang(\"*\")").len(), 19);
 }
 
-/// A `:lang()` test is charged for every range times the subtags of the tag before it is
-/// worked out: a selector of 10,000 ranges against a tag of 20,001 subtags passes the work
-/// limit on its first element, without walking the tag 10,000 times.
+/// A `:lang()` test is charged, before it is worked out, for the subtags of its ranges and for
+/// every range times the subtags of the tag: a selector of 10,000 ranges against a tag of 20,001
+/// subtags passes the work limit on its first element, without walking the tag 10,000 times;
+/// a range of 32,000 `*` subtags is charged for each element it is tested on.
 #[test]
 fn lang_ranges_are_charged_before_the_walk() {
     let tag = vec!["s"; 20_001].join("-");
@@ -686,6 +687,18 @@ fn lang_ranges_are_charged_before_the_walk() {
     let index = DocIndex::new(&dom);
     let got = timed("10,000 ranges", || select(&sel, &dom, &index));
     assert_eq!(got, Err(TooLarge));
+    // 64 KB of `*-` before `zz`: 32,001 subtags walked for each element's own language.
+    let range = format!("\"{}zz\"", "*-".repeat(32_000));
+    let (sel, ..) = ok(&format!(":lang({range})"));
+    let dom = page(&"<p lang=\"de\">x</p>".repeat(300));
+    let index = DocIndex::new(&dom);
+    let got = timed("32,000 stars on 300 elements", || {
+        select(&sel, &dom, &index)
+    });
+    assert!(got.unwrap().is_empty());
+    assert!(index.work() >= 300 * 32_001, "{}", index.work());
+    // So the same selector on 20,000 such elements passes the limit.
+    const { assert!(20_000 * 32_001 > MAX_SELECTOR_WORK) };
 }
 
 #[test]

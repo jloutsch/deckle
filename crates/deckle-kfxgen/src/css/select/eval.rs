@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use super::TooLarge;
 use super::compile::{
-    AttrMatch, AttrTest, Compiled, Filter, Test, ascii_split, lang_matches, nth_ok,
+    AttrMatch, AttrTest, Compiled, Filter, Test, ascii_split, lang_matches, lang_steps, nth_ok,
 };
 use super::index::{DocIndex, NONE, lang_value};
 use super::parse::Comb;
@@ -27,7 +27,7 @@ type R<T> = Result<T, TooLarge>;
 type Cache<T> = RefCell<Vec<Option<Rc<[T]>>>>;
 
 /// Bytes of an attribute value that count as one more step when compared.
-const VALUE_UNIT: usize = 64;
+pub(super) const VALUE_UNIT: usize = 64;
 
 /// The root's position, as a set.
 const ROOT: &[u32] = &[0];
@@ -489,7 +489,7 @@ impl<'a> Engine<'a> {
                 matches!(ix.type_name(p), "a" | "area" | "link")
                     && self.dom.attr(ix.nodes[i], "href").is_some()
             }
-            Filter::Lang(ranges) => {
+            Filter::Lang { ranges, steps } => {
                 let src = ix.lang_src[i];
                 if src == NONE {
                     return Ok(false);
@@ -499,9 +499,10 @@ impl<'a> Engine<'a> {
                     return Ok(hit);
                 }
                 let lang = lang_value(self.dom, ix.nodes[src as usize]).unwrap_or("");
-                // Each range walks the tag's subtags at most once: charged before the walk.
-                let subtags = lang.bytes().filter(|&b| b == b'-').count() + 1;
-                ix.charge((ranges.len() as u64).saturating_mul(subtags as u64))?;
+                // Each range walks its own subtags and the tag's at most once: charged before
+                // the walk.
+                let tag = (ranges.len() as u64).saturating_mul(lang_steps(lang));
+                ix.charge(steps.saturating_add(tag))?;
                 let hit = ranges.iter().any(|r| lang_matches(lang, r));
                 self.lang_hits.borrow_mut().insert((f, src), hit);
                 hit
