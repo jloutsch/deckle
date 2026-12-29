@@ -1347,3 +1347,37 @@ fn a_shorthand_of_100_000_parts_is_linear() {
     let names: Vec<&str> = got.iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(names, ["margin", "border", "font", "list-style"]);
 }
+
+/// Calibre 9.21's `normalize_css` raises `ValueError` ("Exceeds the limit (4300 digits)") for an
+/// `rgb()` channel of more than 4,300 digits in `border`, `border-<side>`, `border-color`,
+/// `border-width` and `border-style`, and ebook-convert fails. The port keeps converting and
+/// leaves the declaration as written: `DIVERGENCES.md`, "An rgb() channel over 4,300 digits in
+/// a border shorthand".
+#[test]
+fn a_4301_digit_channel_in_a_border_shorthand_is_kept_not_refused() {
+    let colour = format!("rgb({}, 0, 0)", "9".repeat(4301));
+    for name in [
+        "border",
+        "border-top",
+        "border-right",
+        "border-bottom",
+        "border-left",
+        "border-color",
+        "border-width",
+        "border-style",
+    ] {
+        assert_eq!(
+            norm(&format!("{name}: {colour}")),
+            want(&[(name, &colour)]),
+            "{name}"
+        );
+    }
+    // Calibre keeps these without error, and so does the port.
+    for name in ["color", "background-color", "outline", "border-top-color"] {
+        assert_eq!(
+            norm(&format!("{name}: {colour}")),
+            want(&[(name, &colour)]),
+            "{name}"
+        );
+    }
+}

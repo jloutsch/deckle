@@ -513,6 +513,20 @@ Calibre 9.21's kgcss applies it (probed: `p` and 5,000 classes). kgcss raises on
 `SelectorError`, which the Stylizer catches (probed: `p:root()`, `[a!=b]`, `[*|=b]`, `:not()`
 nested 10,000 deep, an An+B of 5,000 digits), so no selector stops Calibre's conversion.
 
+## An rgb() channel over 4,300 digits in a border shorthand
+
+Calibre 9.21's `normalize_css` raises `ValueError: Exceeds the limit (4300 digits) for integer
+string conversion` (Python's int-string limit) when it expands a `border`, `border-top`,
+`border-right`, `border-bottom`, `border-left`, `border-color`, `border-width` or `border-style`
+whose value holds an `rgb()` or `rgba()` channel of 4,301 digits or more, and ebook-convert
+stops (probed in a rule and in a style attribute, each as the value alone and after `1px solid`).
+The port keeps converting and leaves the declaration as it was written (`border-left: rgb(999…,
+0, 0)` stays one declaration, none of its longhands is made). Calibre keeps the same value without error in
+`color`, `background-color`, `background`, `outline`, `outline-color`, `column-rule`,
+`text-decoration-color` and the four `border-<side>-color` longhands, and so does the port. A
+channel of 4,300 digits, a percentage of 400 digits and an `hsl()` hue of 400 digits raise
+nowhere in 9.21 (they stopped calibre 9.18).
+
 ## Selectors longer than 64 KiB
 
 The port drops a selector whose text is longer than 64 KiB (`css/select/mod.rs`
