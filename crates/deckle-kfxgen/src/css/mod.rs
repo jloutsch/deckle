@@ -143,7 +143,7 @@ impl Sheet {
     }
 }
 
-/// Calibre's user-agent stylesheet, `resources/templates/html.css` of calibre 9.18.0,
+/// Calibre's user-agent stylesheet, `resources/templates/html.css` of calibre 9.21.0,
 /// verbatim (`NOTICE`). Calibre reads it without its preprocessor (`html_css_stylesheet`).
 pub const HTML_CSS: &str = include_str!("html.css");
 

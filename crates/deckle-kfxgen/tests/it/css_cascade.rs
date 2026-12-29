@@ -927,3 +927,32 @@ fn html_css_is_the_first_sheet() {
     assert_eq!(c.rules.len(), ua.rules.len());
     assert!(c.rules.iter().all(|r| r.origin == Origin::UserAgent));
 }
+
+#[test]
+fn html_css_hides_what_calibre_9_21_hides() {
+    // Calibre 9.21.0's `html.css` gives `display: none` to `[hidden]`, `dialog:not([open])` and
+    // `audio:not([controls])`. Read from calibre: `Select` over this body with the rules of
+    // `html_css_stylesheet()` matched `a`, `c`, `e` and `g` (`hidden="until-found"` too), not
+    // `b`, `d`, `f` or `h`.
+    let mut dom = page(
+        "<p id=\"a\" hidden=\"\">x</p><p id=\"b\">y</p><dialog id=\"c\">z</dialog>\
+         <dialog id=\"d\" open=\"\">z</dialog><audio id=\"e\"></audio>\
+         <audio id=\"f\" controls=\"\"></audio><div id=\"g\" hidden=\"until-found\">q</div>\
+         <section id=\"h\">s</section>",
+    );
+    let c = cascade(&mut dom, "OEBPS/a.xhtml", Vec::new(), &DEFAULT_PROFILE).unwrap();
+    let display = |i: u32| {
+        let n = find(&dom, &[1, i]);
+        c.specified(n)
+            .iter()
+            .find(|(k, _)| k == "display")
+            .map(|(_, d)| d.value.clone())
+    };
+    let hidden: Vec<u32> = (0..8)
+        .filter(|&i| display(i).as_deref() == Some("none"))
+        .collect();
+    assert_eq!(hidden, [0, 2, 4, 6]);
+    // `section` and the open `dialog` are blocks, from the new block rule.
+    assert_eq!(display(3).as_deref(), Some("block"));
+    assert_eq!(display(7).as_deref(), Some("block"));
+}

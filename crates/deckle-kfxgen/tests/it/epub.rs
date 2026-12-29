@@ -73,10 +73,10 @@ fn oeb_json(oeb: &Oeb) -> Value {
 }
 
 #[test]
-fn the_dumps_are_from_calibre_9_18() {
+fn the_dumps_are_from_calibre_9_21() {
     crate::support::check_tools(&fixtures::kfxgen("cascade")).unwrap();
     let tools = std::fs::read_to_string(fixtures::kfxgen("cascade/TOOLS")).unwrap();
-    assert!(tools.contains("(calibre 9.18.0)"), "{tools}");
+    assert!(tools.contains("(calibre 9.21.0)"), "{tools}");
     let mut found: Vec<String> = std::fs::read_dir(fixtures::kfxgen("cascade"))
         .unwrap()
         .map(|e| e.unwrap())

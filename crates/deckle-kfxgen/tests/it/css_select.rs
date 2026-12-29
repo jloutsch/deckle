@@ -160,7 +160,7 @@ fn selector_matches_agree_with_calibre() {
             // Calibre's Stylizer logged and skipped it: nothing matched.
             None => want_paths.is_empty() && CALIBRE_DROPS.contains(&text),
             Some((p, pseudo, spec)) => {
-                *p == want_paths && *pseudo == want_pseudo && *spec == (key[2], key[3], key[4])
+                *p == want_paths && *pseudo == want_pseudo && *spec == (key[1], key[2], key[3])
             }
         };
         if agrees {
@@ -168,7 +168,7 @@ fn selector_matches_agree_with_calibre() {
         } else {
             failed.push(format!(
                 "{text}: got {got:?}, want {want_paths:?} {want_pseudo:?} {:?}",
-                &key[2..5]
+                &key[1..4]
             ));
         }
     }
@@ -183,8 +183,9 @@ fn selector_matches_agree_with_calibre() {
 
 #[test]
 fn recorded_selectors_have_calibres_specificity() {
-    // key = [origin, a, b, c, d, index]: css_parser's (a, b, c, d), where a counts a style
-    // attribute and is 0 for a rule, so the port's (ids, classes, types) is key[2..5].
+    // key = [origin, a, b, c, index]: calibre 9.21's (ids, classes, types), the port's
+    // specificity, is key[1..4]. (Under css_parser, calibre 9.18's key had one more number
+    // before them, for a style attribute, always 0 for a rule.)
     let mut rules: Vec<Value> = read(&fixtures::kfxgen("cascade/ua_rules.json"))["rules"]
         .as_array()
         .unwrap()
@@ -204,12 +205,12 @@ fn recorded_selectors_have_calibres_specificity() {
         if !seen.insert((text.to_owned(), key.clone())) {
             continue;
         }
-        assert_eq!(key[1], 0, "{text}: a rule's a");
+        assert_eq!(key.len(), 5, "{text}: calibre's sort key");
         match parse_selector(text) {
-            Parsed::Ok { specificity, .. } if specificity == (key[2], key[3], key[4]) => {}
+            Parsed::Ok { specificity, .. } if specificity == (key[1], key[2], key[3]) => {}
             Parsed::Dropped if CALIBRE_DROPS.contains(&text) => {}
             Parsed::Ok { specificity, .. } => {
-                failed.push(format!("{text}: {specificity:?}, want {:?}", &key[2..5]))
+                failed.push(format!("{text}: {specificity:?}, want {:?}", &key[1..4]))
             }
             Parsed::Dropped => failed.push(format!("{text}: dropped")),
         }

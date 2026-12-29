@@ -259,7 +259,7 @@ fn mark_vertical_margins(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Erro
     let mut horizontal = vec![false; n];
     let elements: Vec<NodeId> = dom.subtree(body).filter(|&e| !dom.is_comment(e)).collect();
     // Not charged: their words are fixed, the 8 names of `BOX_PROPS` and values only from
-    // html.css (none longer than 6 bytes, `ua_box_values_are_short`), so at most 262 bytes of
+    // html.css (none longer than 7 bytes, `ua_box_values_are_short`: fieldset's `0.625em`), so at most 270 bytes of
     // text per element, linear in the elements `MAX_DOM_NODES` already bounds.
     let mut marks: Vec<(NodeId, &str, String)> = Vec::new();
     for e in elements {
@@ -526,7 +526,7 @@ mod tests {
             .filter(|(k, _)| BOX_PROPS.contains(&k.as_str()))
             .map(|(_, d)| d.value.len())
             .max();
-        assert_eq!(longest, Some(6));
+        assert_eq!(longest, Some(7));
     }
 
     #[test]

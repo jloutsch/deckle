@@ -55,11 +55,11 @@ fn dump_from_another_calibre_version_is_refused() {
     std::fs::write(dir.path().join("TOOLS"), &tools).unwrap();
     check_tools(dir.path()).unwrap();
 
-    let other = tools.replace("(calibre 9.18.0)", "(calibre 9.17.0)");
+    let other = tools.replace("(calibre 9.21.0)", "(calibre 9.20.0)");
     assert_ne!(other, tools);
     std::fs::write(dir.path().join("TOOLS"), other).unwrap();
     let err = check_tools(dir.path()).unwrap_err();
-    assert!(err.contains("9.18.0"), "{err}");
+    assert!(err.contains("9.21.0"), "{err}");
 
     let local_time = tools.replace("TZ: UTC\n", "");
     assert_ne!(local_time, tools);
