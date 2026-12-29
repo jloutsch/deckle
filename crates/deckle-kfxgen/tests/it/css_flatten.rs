@@ -572,8 +572,8 @@ fn negative_line_heights_are_raised_to_zero() {
     let span = dom.children(kids[1])[0];
     assert_eq!(value(&flat, span, "line-height"), Some("0"));
     assert_eq!(value(&flat, kids[2], "line-height"), Some("0"));
-    // `float('-1e-999')` is -0.0, not below 0.
-    assert_ne!(value(&flat, kids[3], "line-height"), Some("0"));
+    // kgcss writes `-1e-999`, which is -0.0, as `0` (probed in calibre 9.21).
+    assert_eq!(value(&flat, kids[3], "line-height"), Some("0"));
     // A drop cap, and the drop cap DOCX input makes, keep theirs.
     let cap = dom.children(kids[4])[0];
     assert_eq!(value(&flat, cap, "line-height"), Some("-1px"));

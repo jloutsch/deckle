@@ -301,12 +301,12 @@ fn sheet_quirks_match_calibre() {
             "p.v2".to_owned(),
             d(&[
                 ("font-family", "\"Times New Roman\", serif"),
-                ("width", "10px"),
-                ("height", "1em"),
+                ("width", "10PX"),
+                ("height", "1EM"),
                 ("widows", "2"),
             ]),
         ),
-        ("p.v3".to_owned(), d(&[("orphans", "8")])),
+        ("p.v3".to_owned(), d(&[("color", ""), ("orphans", "8")])),
         (
             "p.v4".to_owned(),
             d(&[("margin-left", "foo"), ("height", "10 px")]),
@@ -314,7 +314,7 @@ fn sheet_quirks_match_calibre() {
         (
             "p.v5".to_owned(),
             d(&[
-                ("margin-top", "-0.25em"),
+                ("margin-top", "-0.25EM"),
                 ("text-indent", "+1.5em"),
                 ("line-height", "1.2"),
             ]),
@@ -331,8 +331,15 @@ fn sheet_quirks_match_calibre() {
         ("h4".to_owned(), d(&[("orphans", "9")])),
         ("h5.x".to_owned(), d(&[("orphans", "9")])),
         ("p.st".to_owned(), d(&[("orphans", "12")])),
-        ("p.ca".to_owned(), d(&[("orphans", "13")])),
     ];
+    // cycle_a.css imports cycle_b.css and back: followed 138 sheets, the deepest first.
+    let cycle = (0..69).flat_map(|_| {
+        [
+            ("p.cb".to_owned(), d(&[("orphans", "14")])),
+            ("p.ca".to_owned(), d(&[("orphans", "13")])),
+        ]
+    });
+    let want: Vec<_> = want.into_iter().chain(cycle).collect();
     assert_eq!(got, want);
     // `h4, h5.x` is one rule: its two selectors share an index.
     let rules: Vec<_> = sheets.iter().flat_map(|s| &s.rules).collect();
@@ -360,20 +367,20 @@ fn serialize_value_cases() {
         (".5em", "0.5em"),
         ("0pt", "0"),
         ("0.0EM", "0"),
-        ("-.25EM", "-0.25em"),
+        ("-.25EM", "-0.25EM"),
         ("+1.50em", "+1.5em"),
         ("1.20", "1.2"),
-        ("10PX", "10px"),
+        ("10PX", "10PX"),
         ("100.0%", "100%"),
         ("0%", "0%"),
-        ("0rem", "0rem"),
+        ("0rem", "0"),
         ("-0.0%", "0%"),
         ("007px", "7px"),
-        ("1.0000001", "1.0"),
-        ("0.1234567891234", "0.123457"),
-        ("99999.9999999", "100000.0"),
+        ("1.0000001", "1.0000001"),
+        ("0.1234567891234", "0.1234567891234"),
+        ("99999.9999999", "99999.9999999"),
         ("12345678901234567890", "12345678901234567890"),
-        ("1E3px", "1e3px"),
+        ("1E3px", "1000px"),
         ("1e999", "1e999"),
         ("RED", "RED"),
         ("Center", "Center"),
@@ -397,26 +404,26 @@ fn serialize_value_cases() {
             "url(\"data:image/png;base64,iVBOR=\")",
         ),
         ("URL(a.png)", "url(a.png)"),
-        ("12px / 30px Georgia", "12px/30px Georgia"),
+        ("12px / 30px Georgia", "12px / 30px Georgia"),
         ("1em  2em", "1em 2em"),
-        ("url(x.png)no-repeat", "url(x.png) no-repeat"),
-        ("#fff#000", "#fff #000"),
+        ("url(x.png)no-repeat", "url(x.png)no-repeat"),
+        ("#fff#000", "#fff#000"),
         ("a /* c */ b", "a b"),
         ("\\41 bc", "Abc"),
         ("a\\:b", "a\\:b"),
         ("CALC( 100%  -  2em )", "CALC(100% - 2em)"),
-        ("calc(1px*2)", "calc(1px * 2)"),
+        ("calc(1px*2)", "calc(1px*2)"),
         // `calc()`: `+` and `-` need white space on both sides; numbers and `var()` only.
         ("CALC( 1px + 2px )", "CALC(1px + 2px)"),
         ("calc(1px - -2px)", "calc(1px - -2px)"),
         ("calc(-2px + 1px)", "calc(-2px + 1px)"),
         ("calc(1px + +2px)", "calc(1px + +2px)"),
-        ("calc(1px*-2)", "calc(1px * -2)"),
-        ("calc(1px *2)", "calc(1px * 2)"),
+        ("calc(1px*-2)", "calc(1px*-2)"),
+        ("calc(1px *2)", "calc(1px *2)"),
         ("calc(1px\t+\t2px)", "calc(1px + 2px)"),
         ("calc(VAR(x) + 1px)", "calc(var(x) + 1px)"),
         ("calc( -1px )", "calc(-1px)"),
-        ("calc(0px + .5em)", "calc(0 + 0.5em)"),
+        ("calc(0px + .5em)", "calc(0px + 0.5em)"),
         // A string's line continuations are dropped after its escapes are resolved: `\\a`
         // (a backslash, then an escaped line feed) is nothing, `\` and a line feed then `31`
         // is `31`.
@@ -428,10 +435,10 @@ fn serialize_value_cases() {
         ("\"\\\\a\"", "\"\""),
         ("\"\\\n31\"", "\"31\""),
         // `url(` and more than one item: a function css_parser writes as it is.
-        ("url('a''b')", "url(\"a\" \"b\")"),
+        ("url('a''b')", "url(\"a\"\"b\")"),
         ("URL('a' b)", "url(\"a\" b)"),
         ("url('a', 'b')", "url(\"a\", \"b\")"),
-        ("url('a'1px)", "url(\"a\" 1px)"),
+        ("url('a'1px)", "url(\"a\"1px)"),
         ("F(a)", "f(a)"),
         ("counter(a,upper-roman)", "counter(a, upper-roman)"),
         ("alpha(opacity=50)", "alpha(opacity=50)"),
@@ -485,6 +492,649 @@ fn serialize_value_cases() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Numbers and units as kgcss 1.5.0 writes them (`value_to_css`), probed in calibre 9.21: unit
+/// letters keep their case; a zero length loses its unit at the top of a value only; a number
+/// that runs into its neighbours (`1.2.3px`) is kept as written; white space is kept as one
+/// space where the text has it.
+#[test]
+fn numbers_and_units_as_kgcss_writes_them() {
+    // Each unit as `1U`, `0U`, `0u`, `-.5U`, `1.50Uu` (first letter upper case), `f(0U)` and
+    // `1U 0U`, against what kgcss writes.
+    let units: &[(&str, [&str; 7])] = &[
+        (
+            "px",
+            ["1PX", "0", "0", "-0.5PX", "1.5Px", "f(0PX)", "1PX 0"],
+        ),
+        (
+            "em",
+            ["1EM", "0", "0", "-0.5EM", "1.5Em", "f(0EM)", "1EM 0"],
+        ),
+        (
+            "rem",
+            ["1REM", "0", "0", "-0.5REM", "1.5Rem", "f(0REM)", "1REM 0"],
+        ),
+        (
+            "ex",
+            ["1EX", "0", "0", "-0.5EX", "1.5Ex", "f(0EX)", "1EX 0"],
+        ),
+        (
+            "rex",
+            ["1REX", "0", "0", "-0.5REX", "1.5Rex", "f(0REX)", "1REX 0"],
+        ),
+        (
+            "ch",
+            ["1CH", "0", "0", "-0.5CH", "1.5Ch", "f(0CH)", "1CH 0"],
+        ),
+        (
+            "rch",
+            ["1RCH", "0", "0", "-0.5RCH", "1.5Rch", "f(0RCH)", "1RCH 0"],
+        ),
+        (
+            "cap",
+            ["1CAP", "0", "0", "-0.5CAP", "1.5Cap", "f(0CAP)", "1CAP 0"],
+        ),
+        (
+            "rcap",
+            [
+                "1RCAP", "0", "0", "-0.5RCAP", "1.5Rcap", "f(0RCAP)", "1RCAP 0",
+            ],
+        ),
+        (
+            "ic",
+            ["1IC", "0", "0", "-0.5IC", "1.5Ic", "f(0IC)", "1IC 0"],
+        ),
+        (
+            "ric",
+            ["1RIC", "0", "0", "-0.5RIC", "1.5Ric", "f(0RIC)", "1RIC 0"],
+        ),
+        (
+            "lh",
+            ["1LH", "0", "0", "-0.5LH", "1.5Lh", "f(0LH)", "1LH 0"],
+        ),
+        (
+            "rlh",
+            ["1RLH", "0", "0", "-0.5RLH", "1.5Rlh", "f(0RLH)", "1RLH 0"],
+        ),
+        (
+            "pt",
+            ["1PT", "0", "0", "-0.5PT", "1.5Pt", "f(0PT)", "1PT 0"],
+        ),
+        (
+            "pc",
+            ["1PC", "0", "0", "-0.5PC", "1.5Pc", "f(0PC)", "1PC 0"],
+        ),
+        (
+            "in",
+            ["1IN", "0", "0", "-0.5IN", "1.5In", "f(0IN)", "1IN 0"],
+        ),
+        (
+            "cm",
+            ["1CM", "0", "0", "-0.5CM", "1.5Cm", "f(0CM)", "1CM 0"],
+        ),
+        (
+            "mm",
+            ["1MM", "0", "0", "-0.5MM", "1.5Mm", "f(0MM)", "1MM 0"],
+        ),
+        ("q", ["1Q", "0", "0", "-0.5Q", "1.5Q", "f(0Q)", "1Q 0"]),
+        (
+            "vw",
+            ["1VW", "0", "0", "-0.5VW", "1.5Vw", "f(0VW)", "1VW 0"],
+        ),
+        (
+            "vh",
+            ["1VH", "0", "0", "-0.5VH", "1.5Vh", "f(0VH)", "1VH 0"],
+        ),
+        (
+            "vi",
+            ["1VI", "0", "0", "-0.5VI", "1.5Vi", "f(0VI)", "1VI 0"],
+        ),
+        (
+            "vb",
+            ["1VB", "0", "0", "-0.5VB", "1.5Vb", "f(0VB)", "1VB 0"],
+        ),
+        (
+            "vmin",
+            [
+                "1VMIN", "0", "0", "-0.5VMIN", "1.5Vmin", "f(0VMIN)", "1VMIN 0",
+            ],
+        ),
+        (
+            "vmax",
+            [
+                "1VMAX", "0", "0", "-0.5VMAX", "1.5Vmax", "f(0VMAX)", "1VMAX 0",
+            ],
+        ),
+        (
+            "svw",
+            ["1SVW", "0", "0", "-0.5SVW", "1.5Svw", "f(0SVW)", "1SVW 0"],
+        ),
+        (
+            "svh",
+            ["1SVH", "0", "0", "-0.5SVH", "1.5Svh", "f(0SVH)", "1SVH 0"],
+        ),
+        (
+            "lvw",
+            ["1LVW", "0", "0", "-0.5LVW", "1.5Lvw", "f(0LVW)", "1LVW 0"],
+        ),
+        (
+            "lvh",
+            ["1LVH", "0", "0", "-0.5LVH", "1.5Lvh", "f(0LVH)", "1LVH 0"],
+        ),
+        (
+            "dvw",
+            ["1DVW", "0", "0", "-0.5DVW", "1.5Dvw", "f(0DVW)", "1DVW 0"],
+        ),
+        (
+            "dvh",
+            ["1DVH", "0", "0", "-0.5DVH", "1.5Dvh", "f(0DVH)", "1DVH 0"],
+        ),
+        (
+            "cqw",
+            [
+                "1CQW",
+                "0CQW",
+                "0cqw",
+                "-0.5CQW",
+                "1.5Cqw",
+                "f(0CQW)",
+                "1CQW 0CQW",
+            ],
+        ),
+        (
+            "cqh",
+            [
+                "1CQH",
+                "0CQH",
+                "0cqh",
+                "-0.5CQH",
+                "1.5Cqh",
+                "f(0CQH)",
+                "1CQH 0CQH",
+            ],
+        ),
+        (
+            "cqi",
+            [
+                "1CQI",
+                "0CQI",
+                "0cqi",
+                "-0.5CQI",
+                "1.5Cqi",
+                "f(0CQI)",
+                "1CQI 0CQI",
+            ],
+        ),
+        (
+            "cqb",
+            [
+                "1CQB",
+                "0CQB",
+                "0cqb",
+                "-0.5CQB",
+                "1.5Cqb",
+                "f(0CQB)",
+                "1CQB 0CQB",
+            ],
+        ),
+        (
+            "cqmin",
+            [
+                "1CQMIN",
+                "0CQMIN",
+                "0cqmin",
+                "-0.5CQMIN",
+                "1.5Cqmin",
+                "f(0CQMIN)",
+                "1CQMIN 0CQMIN",
+            ],
+        ),
+        (
+            "cqmax",
+            [
+                "1CQMAX",
+                "0CQMAX",
+                "0cqmax",
+                "-0.5CQMAX",
+                "1.5Cqmax",
+                "f(0CQMAX)",
+                "1CQMAX 0CQMAX",
+            ],
+        ),
+        (
+            "svi",
+            [
+                "1SVI",
+                "0SVI",
+                "0svi",
+                "-0.5SVI",
+                "1.5Svi",
+                "f(0SVI)",
+                "1SVI 0SVI",
+            ],
+        ),
+        (
+            "svb",
+            [
+                "1SVB",
+                "0SVB",
+                "0svb",
+                "-0.5SVB",
+                "1.5Svb",
+                "f(0SVB)",
+                "1SVB 0SVB",
+            ],
+        ),
+        (
+            "svmin",
+            [
+                "1SVMIN",
+                "0SVMIN",
+                "0svmin",
+                "-0.5SVMIN",
+                "1.5Svmin",
+                "f(0SVMIN)",
+                "1SVMIN 0SVMIN",
+            ],
+        ),
+        (
+            "svmax",
+            [
+                "1SVMAX",
+                "0SVMAX",
+                "0svmax",
+                "-0.5SVMAX",
+                "1.5Svmax",
+                "f(0SVMAX)",
+                "1SVMAX 0SVMAX",
+            ],
+        ),
+        (
+            "lvi",
+            [
+                "1LVI",
+                "0LVI",
+                "0lvi",
+                "-0.5LVI",
+                "1.5Lvi",
+                "f(0LVI)",
+                "1LVI 0LVI",
+            ],
+        ),
+        (
+            "lvb",
+            [
+                "1LVB",
+                "0LVB",
+                "0lvb",
+                "-0.5LVB",
+                "1.5Lvb",
+                "f(0LVB)",
+                "1LVB 0LVB",
+            ],
+        ),
+        (
+            "lvmin",
+            [
+                "1LVMIN",
+                "0LVMIN",
+                "0lvmin",
+                "-0.5LVMIN",
+                "1.5Lvmin",
+                "f(0LVMIN)",
+                "1LVMIN 0LVMIN",
+            ],
+        ),
+        (
+            "lvmax",
+            [
+                "1LVMAX",
+                "0LVMAX",
+                "0lvmax",
+                "-0.5LVMAX",
+                "1.5Lvmax",
+                "f(0LVMAX)",
+                "1LVMAX 0LVMAX",
+            ],
+        ),
+        (
+            "dvi",
+            [
+                "1DVI",
+                "0DVI",
+                "0dvi",
+                "-0.5DVI",
+                "1.5Dvi",
+                "f(0DVI)",
+                "1DVI 0DVI",
+            ],
+        ),
+        (
+            "dvb",
+            [
+                "1DVB",
+                "0DVB",
+                "0dvb",
+                "-0.5DVB",
+                "1.5Dvb",
+                "f(0DVB)",
+                "1DVB 0DVB",
+            ],
+        ),
+        (
+            "dvmin",
+            [
+                "1DVMIN",
+                "0DVMIN",
+                "0dvmin",
+                "-0.5DVMIN",
+                "1.5Dvmin",
+                "f(0DVMIN)",
+                "1DVMIN 0DVMIN",
+            ],
+        ),
+        (
+            "dvmax",
+            [
+                "1DVMAX",
+                "0DVMAX",
+                "0dvmax",
+                "-0.5DVMAX",
+                "1.5Dvmax",
+                "f(0DVMAX)",
+                "1DVMAX 0DVMAX",
+            ],
+        ),
+        (
+            "deg",
+            [
+                "1DEG",
+                "0DEG",
+                "0deg",
+                "-0.5DEG",
+                "1.5Deg",
+                "f(0DEG)",
+                "1DEG 0DEG",
+            ],
+        ),
+        (
+            "grad",
+            [
+                "1GRAD",
+                "0GRAD",
+                "0grad",
+                "-0.5GRAD",
+                "1.5Grad",
+                "f(0GRAD)",
+                "1GRAD 0GRAD",
+            ],
+        ),
+        (
+            "rad",
+            [
+                "1RAD",
+                "0RAD",
+                "0rad",
+                "-0.5RAD",
+                "1.5Rad",
+                "f(0RAD)",
+                "1RAD 0RAD",
+            ],
+        ),
+        (
+            "turn",
+            [
+                "1TURN",
+                "0TURN",
+                "0turn",
+                "-0.5TURN",
+                "1.5Turn",
+                "f(0TURN)",
+                "1TURN 0TURN",
+            ],
+        ),
+        ("s", ["1S", "0S", "0s", "-0.5S", "1.5S", "f(0S)", "1S 0S"]),
+        (
+            "ms",
+            ["1MS", "0MS", "0ms", "-0.5MS", "1.5Ms", "f(0MS)", "1MS 0MS"],
+        ),
+        (
+            "hz",
+            ["1HZ", "0HZ", "0hz", "-0.5HZ", "1.5Hz", "f(0HZ)", "1HZ 0HZ"],
+        ),
+        (
+            "khz",
+            [
+                "1KHZ",
+                "0KHZ",
+                "0khz",
+                "-0.5KHZ",
+                "1.5Khz",
+                "f(0KHZ)",
+                "1KHZ 0KHZ",
+            ],
+        ),
+        (
+            "dpi",
+            [
+                "1DPI",
+                "0DPI",
+                "0dpi",
+                "-0.5DPI",
+                "1.5Dpi",
+                "f(0DPI)",
+                "1DPI 0DPI",
+            ],
+        ),
+        (
+            "dpcm",
+            [
+                "1DPCM",
+                "0DPCM",
+                "0dpcm",
+                "-0.5DPCM",
+                "1.5Dpcm",
+                "f(0DPCM)",
+                "1DPCM 0DPCM",
+            ],
+        ),
+        (
+            "dppx",
+            [
+                "1DPPX",
+                "0DPPX",
+                "0dppx",
+                "-0.5DPPX",
+                "1.5Dppx",
+                "f(0DPPX)",
+                "1DPPX 0DPPX",
+            ],
+        ),
+        ("x", ["1X", "0X", "0x", "-0.5X", "1.5X", "f(0X)", "1X 0X"]),
+        (
+            "fr",
+            ["1FR", "0FR", "0fr", "-0.5FR", "1.5Fr", "f(0FR)", "1FR 0FR"],
+        ),
+        (
+            "foo",
+            [
+                "1FOO",
+                "0FOO",
+                "0foo",
+                "-0.5FOO",
+                "1.5Foo",
+                "f(0FOO)",
+                "1FOO 0FOO",
+            ],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for &(u, want) in units {
+        let upper = u.to_uppercase();
+        let mixed = format!("{}{}", u[..1].to_uppercase(), &u[1..]);
+        let inputs = [
+            format!("1{upper}"),
+            format!("0{upper}"),
+            format!("0{u}"),
+            format!("-.5{upper}"),
+            format!("1.50{mixed}"),
+            format!("f(0{upper})"),
+            format!("1{upper} 0{upper}"),
+        ];
+        for (input, want) in inputs.iter().zip(want) {
+            let got = serialize_value(input);
+            if got != want {
+                wrong.push(format!("{input:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    let cases: &[(&str, &str)] = &[
+        ("0%", "0%"),
+        ("-0%", "0%"),
+        (".5%", "0.5%"),
+        ("1.0%", "1%"),
+        ("f(0%)", "f(0%)"),
+        ("1e2%", "100%"),
+        ("+.5%", "+0.5%"),
+        ("1e-5%", "1e-5%"),
+        ("0e0px", "0"),
+        ("1e3e4", "1e3e4"),
+        ("1.5e", "1.5e"),
+        ("1e+3PX", "1000PX"),
+        ("1E-3EM", "0.001EM"),
+        ("007PX", "7PX"),
+        ("-007", "-7"),
+        ("+007", "+7"),
+        ("-0.0PX", "0"),
+        ("1e16", "1e16"),
+        ("1e15", "1000000000000000"),
+        ("1.5e16px", "1.5e16px"),
+        ("0.0001px", "0.0001px"),
+        ("0.00009px", "0.00009px"),
+        ("123.456E2PX", "12345.6PX"),
+        ("-.25EM", "-0.25EM"),
+        ("-.5", "-0.5"),
+        ("-0", "0"),
+        ("-0px", "0"),
+        ("-1.2.3px", "-1.2.3px"),
+        ("-10px", "-10px"),
+        (".5", "0.5"),
+        (".5.5em", ".5.5em"),
+        (".5em", "0.5em"),
+        ("\"a\" \"b\"", "\"a\" \"b\""),
+        ("\"a\"\"b\"", "\"a\"\"b\""),
+        ("#AABBCC", "#ABC"),
+        ("#aabbcd", "#aabbcd"),
+        ("#ABC", "#ABC"),
+        ("+.5", "+0.5"),
+        ("+0", "0"),
+        ("+0px", "0"),
+        ("+1.5", "+1.5"),
+        ("+1.50em", "+1.5em"),
+        ("+10px", "+10px"),
+        ("0.0000001px", "0.0000001px"),
+        ("0.000001px", "0.000001px"),
+        ("0.0px", "0"),
+        ("0.1px", "0.1px"),
+        ("0.30000000000000004px", "0.30000000000000004px"),
+        ("0%", "0%"),
+        ("00px", "0"),
+        ("0CH", "0"),
+        ("0CM", "0"),
+        ("0DEG", "0DEG"),
+        ("0EM", "0"),
+        ("0EX", "0"),
+        ("0FOO", "0FOO"),
+        ("0IN", "0"),
+        ("0MM", "0"),
+        ("0PC", "0"),
+        ("0PT", "0"),
+        ("0PX", "0"),
+        ("0px 0em", "0 0"),
+        ("0Q", "0"),
+        ("0REM", "0"),
+        ("0S", "0S"),
+        ("0VH", "0"),
+        ("0VMIN", "0"),
+        ("0VW", "0"),
+        ("1 , 2", "1, 2"),
+        ("1 ,2", "1, 2"),
+        ("1,2", "1, 2"),
+        ("1.0000001px", "1.0000001px"),
+        ("1.2.3", "1.2.3"),
+        ("1.2.3.4em", "1.2.3.4em"),
+        ("1.2.3px", "1.2.3px"),
+        ("1.2.3px 4PX", "1.2.3px 4PX"),
+        ("1.20", "1.2"),
+        ("1.20.30px", "1.20.30px"),
+        ("1.23456789px", "1.23456789px"),
+        ("1.5e2", "150"),
+        ("1\\70x", "1\\70x"),
+        ("10 px", "10 px"),
+        ("100000000000000000000", "100000000000000000000"),
+        ("10px", "10px"),
+        ("123456789012345678901px", "123456789012345678901px"),
+        ("12345678901234567px", "12345678901234567px"),
+        ("1CH", "1CH"),
+        ("1CM", "1CM"),
+        ("1DEG", "1DEG"),
+        ("1DPI", "1DPI"),
+        ("1e-3px", "0.001px"),
+        ("1e-7px", "1e-7px"),
+        ("1e+3px", "1000px"),
+        ("1e20px", "1e20px"),
+        ("1e3", "1000"),
+        ("1e3px", "1000px"),
+        ("1E3PX", "1000PX"),
+        ("1Em", "1Em"),
+        ("1EX", "1EX"),
+        ("1FOO", "1FOO"),
+        ("1HZ", "1HZ"),
+        ("1IN", "1IN"),
+        ("1MM", "1MM"),
+        ("1MS", "1MS"),
+        ("1p\\x", "1p\\x"),
+        ("1PC", "1PC"),
+        ("1PT", "1PT"),
+        ("1pX", "1pX"),
+        ("1Px", "1Px"),
+        ("1PX", "1PX"),
+        ("1px\t2px", "1px 2px"),
+        ("1px   2px", "1px 2px"),
+        ("1px/2px", "1px/2px"),
+        ("1px+2px", "1px+2px"),
+        ("1Q", "1Q"),
+        ("1REM", "1REM"),
+        ("1S", "1S"),
+        ("1VH", "1VH"),
+        ("1VMAX", "1VMAX"),
+        ("1VMIN", "1VMIN"),
+        ("1VW", "1VW"),
+        ("1x", "1x"),
+        ("2e1em", "20em"),
+        ("3.14159265358979323846px", "3.141592653589793px"),
+        ("a / b", "a / b"),
+        ("a/b", "a/b"),
+        ("alpha(opacity=50)", "alpha(opacity=50)"),
+        ("calc( 1px + 2px )", "calc(1px + 2px)"),
+        ("calc(0px + 1px)", "calc(0px + 1px)"),
+        ("f(0px)", "f(0px)"),
+        ("Foo", "Foo"),
+        ("red/*c*/", "red"),
+        ("rgb( 10 , 20 , 30 )", "rgb(10, 20, 30)"),
+        ("rgb(0%, 0%, 0%)", "rgb(0%, 0%, 0%)"),
+        ("RGB(10,20,30)", "rgb(10, 20, 30)"),
+        ("url( a.png )", "url(a.png)"),
+        ("url(\"a b.png\")", "url(\"a b.png\")"),
+    ];
+    for &(input, want) in cases {
+        let got = serialize_value(input);
+        if got != want {
+            wrong.push(format!("{input:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn declarations_as_css_parser_lists_them() {
     let decls = |s: &str| -> Vec<(String, String, bool)> {
@@ -506,7 +1156,7 @@ fn declarations_as_css_parser_lists_them() {
     );
     // `mso-` declarations go; so do custom properties and names that are not identifiers.
     assert_eq!(
-        decls("mso-foo: 1; --x: 1; *zoom: 1; _height: 1px; color: "),
+        decls("mso-foo: 1; --x: 1; *zoom: 1; _height: 1px"),
         vec![t("_height", "1px", false)]
     );
     // A priority other than important is not important; the value before the `!` is kept.
@@ -530,7 +1180,32 @@ fn declarations_as_css_parser_lists_them() {
         decls("color:red ! important"),
         vec![t("color", "red", true)]
     );
-    assert_eq!(decls("color: !important"), vec![]);
+    // An empty value is kept, as kgcss 1.5.0 keeps it (probed in calibre 9.21).
+    for (style, want) in [
+        ("color: ", vec![t("color", "", false)]),
+        ("color: ;", vec![t("color", "", false)]),
+        ("color:;", vec![t("color", "", false)]),
+        ("color:", vec![t("color", "", false)]),
+        ("color: /**/ ;", vec![t("color", "", false)]),
+        ("color: !important", vec![t("color", "", true)]),
+        ("color:!important", vec![t("color", "", true)]),
+        ("color: red; color: ;", vec![t("color", "", false)]),
+        ("color: ; color: red", vec![t("color", "red", false)]),
+        (
+            "color: red !important; color: ;",
+            vec![t("color", "red", true)],
+        ),
+        (
+            "margin: ; padding: !important",
+            vec![t("margin", "", false), t("padding", "", true)],
+        ),
+        (
+            "font-family: ; width:",
+            vec![t("font-family", "", false), t("width", "", false)],
+        ),
+    ] {
+        assert_eq!(decls(style), want, "{style}");
+    }
     // css_parser drops `calc(1px+2px)`, so the first width stays.
     assert_eq!(
         decls("width:CALC( 1px + 2px ); width:calc(1px+2px)"),
@@ -716,51 +1391,65 @@ fn imports_come_first_with_their_urls_rebased() {
     assert!(sheet.rules.windows(2).all(|w| w[0].index < w[1].index));
 }
 
+/// The selectors of `sheet`'s rules.
+fn selectors(sheet: &Sheet) -> Vec<&str> {
+    sheet.rules.iter().map(|r| r.selector.as_str()).collect()
+}
+
+/// An import cycle is followed until 138 sheets of it are on the chain, as calibre 9.21 read
+/// `css_quirks`'s `cycle_a.css` (rules/001.json: 69 `p.cb` and 69 `p.ca`, the deepest first);
+/// a sheet importing itself is dropped (kgcss's `import-loop`). Calibre's count comes from
+/// Python's recursion limit and was 138 or 139 sheets from one run to the next
+/// (DIVERGENCES.md, "Import cycles").
 #[test]
-fn import_cycle_ends() {
+fn import_cycles_are_followed_138_sheets() {
     let files: BTreeMap<&str, &str> = [
-        (
-            "cycle_a.css",
-            "@import \"cycle_b.css\";\np.ca { orphans: 13 }",
-        ),
-        (
-            "cycle_b.css",
-            "@import \"cycle_a.css\";\np.cb { orphans: 14 }",
-        ),
+        ("a.css", "@import \"b.css\";\np.ca { orphans: 13 }"),
+        ("b.css", "@import \"a.css\";\np.cb { orphans: 14 }"),
+        ("x.css", "@import \"y.css\";\np.x { a: 1 }"),
+        ("y.css", "@import \"z.css\";\np.y { a: 1 }"),
+        ("z.css", "@import \"x.css\";\np.z { a: 1 }"),
         ("self.css", "@import \"self.css\";\np.self { a: 1 }"),
-        ("ok.css", "p.ok { a: 2 }"),
+        ("v.css", "@import \"a.css\";\np.v { a: 1 }"),
     ]
     .into_iter()
     .collect();
     let mut import = |h: &str| files.get(h).map(|s| (*s).to_owned());
-    // cycle_a.css linked: cycle_b's import of it closes the loop, and cycle_b is lost, as
-    // `css_quirks`'s sheet.xhtml shows (rules/001.json: p.ca, no p.cb).
-    let sheet = parse_sheet(files["cycle_a.css"], Origin::Book, "", 0, &mut import).unwrap();
-    let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
-    assert_eq!(sel, ["p.ca"]);
-    // An import whose chain loops is dropped whole; the others stay.
-    let sheet = parse_sheet(
-        "@import \"ok.css\";\n@import \"cycle_a.css\";\n@import \"self.css\";\np.top { a: 3 }",
-        Origin::Book,
-        "",
-        0,
-        &mut import,
-    )
-    .unwrap();
-    let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
-    assert_eq!(sel, ["p.ok", "p.top"]);
+    let mut linked = |name: &str| {
+        parse_sheet(
+            files[name],
+            Origin::Book,
+            &format!("OEBPS/{name}"),
+            0,
+            &mut import,
+        )
+        .unwrap()
+    };
+    let two = linked("a.css");
+    let want: Vec<&str> = (0..69).flat_map(|_| ["p.cb", "p.ca"]).collect();
+    assert_eq!(selectors(&two), want);
+    let three = linked("x.css");
+    let want: Vec<&str> = (0..46).flat_map(|_| ["p.z", "p.y", "p.x"]).collect();
+    assert_eq!(selectors(&three), want);
+    assert_eq!(selectors(&linked("self.css")), ["p.self"]);
+    // The 138 are counted from the cycle's first sheet: `v.css` is not in it.
+    let via = linked("v.css");
+    assert_eq!(via.rules.len(), 139);
+    assert_eq!(selectors(&via)[0], "p.cb");
+    assert_eq!(selectors(&via)[138], "p.v");
 }
 
 #[test]
-fn import_chain_ends_past_eight_levels() {
-    // l0 imports l1, …, l11 imports nothing: levels past 8 are dropped.
+fn import_chain_ends_past_256_levels() {
+    // l0 imports l1, …, l299 imports nothing: levels past 256 are dropped. Calibre 9.21 reads
+    // all 300 (DIVERGENCES.md, "Imports more than 256 deep").
     let mut import = |h: &str| {
         let n: u32 = h
             .trim_start_matches('l')
             .trim_end_matches(".css")
             .parse()
             .ok()?;
-        Some(if n < 11 {
+        Some(if n < 299 {
             format!("@import \"l{}.css\";\np.l{n} {{ a: 1 }}", n + 1)
         } else {
             format!("p.l{n} {{ a: 1 }}")
@@ -774,13 +1463,11 @@ fn import_chain_ends_past_eight_levels() {
         &mut import,
     )
     .unwrap();
-    let sel: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
-    assert_eq!(
-        sel,
-        [
-            "p.l8", "p.l7", "p.l6", "p.l5", "p.l4", "p.l3", "p.l2", "p.l1", "p.top"
-        ]
-    );
+    let sel = selectors(&sheet);
+    assert_eq!(sel.len(), 257);
+    assert_eq!(sel[0], "p.l256");
+    assert_eq!(sel[255], "p.l1");
+    assert_eq!(sel[256], "p.top");
 }
 
 #[test]
@@ -1083,25 +1770,48 @@ fn hostile_sheets_finish_or_are_refused() {
     assert!(sheet.rules[0].decls[0].1.value.len() > 1_000_000);
     // A diamond of imports eight levels deep, each sheet importing the next twice: 2^8 visits
     // of one tiny sheet, each read once.
+    let diamond = |depth: u32| {
+        move |h: &str| {
+            let n: u32 = h
+                .trim_start_matches('d')
+                .trim_end_matches(".css")
+                .parse()
+                .ok()?;
+            Some(if n < depth {
+                format!(
+                    "@import \"d{0}.css\";\n@import \"d{0}.css\";\np.d{n} {{ a: 1 }}",
+                    n + 1
+                )
+            } else {
+                format!("p.d{n} {{ a: 1 }}")
+            })
+        }
+    };
     let mut reads = 0;
+    let eight = diamond(8);
     let mut import = |h: &str| {
         reads += 1;
-        let n: u32 = h
-            .trim_start_matches('d')
-            .trim_end_matches(".css")
-            .parse()
-            .ok()?;
-        Some(format!(
-            "@import \"d{0}.css\";\n@import \"d{0}.css\";\np.d{n} {{ a: 1 }}",
-            n + 1
-        ))
+        eight(h)
     };
     let sheet = timed("import diamond", || {
         parse_sheet("@import \"d1.css\";", Origin::Book, "", 0, &mut import).unwrap()
     });
     assert_eq!(reads, 8);
     assert_eq!(sheet.rules.len(), (1 << 8) - 1);
-    // A ring of five sheets, each importing the next: the chain loops and is dropped.
+    // One without end doubles its rules at each level, as Calibre's does: the sheet is refused
+    // when the imports followed pass the limit.
+    let refused = timed("endless import diamond", || {
+        parse_sheet(
+            "@import \"d1.css\";",
+            Origin::Book,
+            "",
+            0,
+            &mut diamond(u32::MAX),
+        )
+    });
+    assert!(matches!(refused, Err(Error::TooLarge(_))), "{refused:?}");
+    // A ring of five sheets, each importing the next: followed until 138 sheets of it are on
+    // the chain.
     let mut import = |h: &str| {
         let n: u32 = h
             .trim_start_matches('r')
@@ -1123,19 +1833,19 @@ fn hostile_sheets_finish_or_are_refused() {
         )
         .unwrap()
     });
-    assert_eq!(sheet.rules.len(), 1);
+    assert_eq!(sheet.rules.len(), 139);
 }
 
-/// css_parser's own spacing rules for `*` and `/` in `calc()`, which the port does not follow
-/// (DIVERGENCES.md, "CSS spellings css_parser reads its own way"): css_parser drops these.
+/// `*` and `/` in `calc()` are written with the spacing the text has, as kgcss 1.5.0 writes
+/// them (probed in calibre 9.21).
 #[test]
-fn calc_spacing_css_parser_drops_is_kept() {
-    for (input, port) in [
-        ("calc(1px* 2)", "calc(1px * 2)"),
-        ("calc(1px/ 2)", "calc(1px / 2)"),
-        ("calc(1px/2/3)", "calc(1px / 2 / 3)"),
-        ("calc(1px*2/3)", "calc(1px * 2 / 3)"),
+fn calc_spacing_is_kept_as_written() {
+    for input in [
+        "calc(1px* 2)",
+        "calc(1px/ 2)",
+        "calc(1px/2/3)",
+        "calc(1px*2/3)",
     ] {
-        assert_eq!(serialize_value(input), port, "{input}");
+        assert_eq!(serialize_value(input), input);
     }
 }

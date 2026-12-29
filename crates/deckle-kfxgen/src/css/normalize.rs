@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use cssparser::{Parser, ParserInput, Token};
 use regex::Regex;
 
-use super::defaults::default_of;
-use super::font_shorthand::normalize_font;
+use super::font_shorthand::expand_font;
+use super::grammar::{CSS_WIDE_KEYWORDS, Component, Kind, components, keyword, matches};
 use super::{Decl, Decls};
 
 /// The output profile Calibre's Stylizer measures with: font sizes and the screen.
@@ -74,8 +74,10 @@ pub(crate) fn expanded_len(name: &str) -> usize {
 /// [`super::parse_style_attr`] read:
 ///
 /// - `margin`, `padding`, `border`, `border-{top,right,bottom,left}`, `border-style`,
-///   `border-width`, `border-color`, `list-style` and `font` become their parts
-///   (`normalize_css.py` `normalizers`); `background`, `text-decoration` and `outline` stay.
+///   `border-width`, `border-color`, `list-style` and `font` become their parts, as calibre
+///   9.21's `normalize_shorthand` (kgcss's `expand_shorthand`) gives them; one kgcss cannot read
+///   (`font: 12pt`, `margin: foo`) is kept whole, and `background`, `text-decoration` and
+///   `outline` always are.
 ///   A part takes the place of an earlier declaration of it, and is `!important` when its
 ///   shorthand is or when an earlier declaration of it was (Calibre's set of important names
 ///   only grows).
@@ -85,7 +87,7 @@ pub(crate) fn expanded_len(name: &str) -> usize {
 /// - `-epub-writing-mode` and `-epub-text-emphasis*` move to the end as their `-webkit-` and
 ///   unprefixed names, where those are not set (`cleanup_epub_prefixed_properties`).
 ///
-/// A value no rule reads (`margin-left: foo`) is kept as it is. `decls` hold each name once,
+/// A longhand's value no rule reads (`margin-left: foo`) is kept as it is. `decls` hold each name once,
 /// as [`super::parse_sheet`] and [`super::parse_style_attr`] give them.
 pub fn normalize(decls: Decls, profile: &Profile) -> Decls {
     debug_assert!(
@@ -227,44 +229,243 @@ impl Style {
     }
 }
 
-/// The parts a shorthand sets, or `None` for a property Calibre has no normalizer for.
-fn expand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
-    const EDGES: [&str; 4] = ["top", "right", "bottom", "left"];
-    match name {
-        "margin" | "padding" | "border-style" | "border-width" | "border-color" => {
-            Some(normalize_edge(name, value))
+/// `SHORTHAND_INITIAL_VALUES` (calibre's `normalize_css.py`) for the parts a border side and
+/// `list-style` leave out.
+fn initial(name: &str) -> &'static str {
+    if name.ends_with("-width") {
+        "medium"
+    } else if name.ends_with("-style") {
+        "none"
+    } else if name.ends_with("-color") {
+        "currentColor"
+    } else {
+        match name {
+            "list-style-type" => "disc",
+            "list-style-position" => "outside",
+            _ => "none",
         }
-        "border-top" | "border-right" | "border-bottom" | "border-left" => {
-            Some(simple_composition(value, &border_parts(name), false))
-        }
-        "border" => {
-            // `normalize_border`: `border-top`'s parts, copied to the other edges.
-            let top = simple_composition(value, &border_parts("border-top"), false);
-            let mut out = top.clone();
-            for edge in &EDGES[1..] {
-                out.extend(
-                    top.iter()
-                        .map(|(k, v)| (k.replacen("top", edge, 1), v.clone())),
-                );
-            }
-            Some(out)
-        }
-        "list-style" => Some(simple_composition(
-            value,
-            &[
-                "list-style-type".to_owned(),
-                "list-style-position".to_owned(),
-                "list-style-image".to_owned(),
-            ],
-            true,
-        )),
-        "font" => Some(normalize_font(value)),
-        _ => None,
     }
 }
 
-fn border_parts(prefix: &str) -> [String; 3] {
-    ["color", "style", "width"].map(|p| format!("{prefix}-{p}"))
+const EDGES: [&str; 4] = ["top", "right", "bottom", "left"];
+const BORDER_PARTS: [&str; 3] = ["width", "style", "color"];
+
+/// `kgcss.shorthands.expand_shorthand(name, value, SHORTHAND_INITIAL_VALUES, initial=True,
+/// quirks_mode=True)`, as calibre 9.21's `normalize_shorthand` calls it: the parts a
+/// shorthand sets, in kgcss's order, or `None` for a property that is not one of the
+/// shorthands below or a value kgcss cannot read as it (the declaration is then kept whole).
+fn expand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
+    let names = longhands(name)?;
+    let parsed = components(value);
+    if name != "font" && parsed.iter().any(|c| matches!(c.kind, Kind::Separator(_))) {
+        return None;
+    }
+    let items: Vec<Component> = parsed
+        .into_iter()
+        .filter(|c| !matches!(c.kind, Kind::Separator(_)))
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    if items.iter().any(|c| {
+        matches!(&c.kind, Kind::Function { name, .. }
+            if ["var", "env", "attr"].iter().any(|f| name.eq_ignore_ascii_case(f)))
+    }) {
+        return None;
+    }
+    let wide = |c: &Component| keyword(c).filter(|k| CSS_WIDE_KEYWORDS.contains(&k.as_str()));
+    if let [c] = items.as_slice()
+        && let Some(k) = wide(c)
+    {
+        return Some(names.into_iter().map(|n| (n, k.clone())).collect());
+    }
+    if items.iter().any(|c| wide(c).is_some()) {
+        return None;
+    }
+    match name {
+        "margin" | "padding" | "border-style" | "border-width" | "border-color" => {
+            expand_edges(name, &names, &items)
+        }
+        "border" => expand_border_edge(&EDGES, &items),
+        "list-style" => expand_list_style(&items),
+        "font" => expand_font(value, &items),
+        _ => {
+            let side = name.strip_prefix("border-")?;
+            expand_border_edge(&[side], &items)
+        }
+    }
+}
+
+/// `LONGHANDS[name]`: the parts of each shorthand kgcss expands.
+fn longhands(name: &str) -> Option<Vec<String>> {
+    Some(match name {
+        "margin" | "padding" => EDGES.iter().map(|e| format!("{name}-{e}")).collect(),
+        "border-style" | "border-width" | "border-color" => {
+            let part = &name["border-".len()..];
+            EDGES.iter().map(|e| format!("border-{e}-{part}")).collect()
+        }
+        "border-top" | "border-right" | "border-bottom" | "border-left" => {
+            BORDER_PARTS.iter().map(|p| format!("{name}-{p}")).collect()
+        }
+        "border" => EDGES
+            .iter()
+            .flat_map(|e| BORDER_PARTS.iter().map(move |p| format!("border-{e}-{p}")))
+            .collect(),
+        "list-style" => ["list-style-type", "list-style-position", "list-style-image"]
+            .map(str::to_owned)
+            .to_vec(),
+        "font" => [
+            "font-style",
+            "font-variant",
+            "font-weight",
+            "font-stretch",
+            "font-size",
+            "line-height",
+            "font-family",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        _ => return None,
+    })
+}
+
+/// `matches(name, c)`, `false` for a name with no grammar.
+fn fits(name: &str, c: &Component) -> bool {
+    matches(name, c) == Some(true)
+}
+
+/// `matches_longhand(name, c, quirks_mode=True)`: what `name` takes, or, outside `list-style`,
+/// `border-` and `font-`, any bare number.
+fn fits_longhand(name: &str, c: &Component) -> bool {
+    fits(name, c)
+        || (matches!(c.kind, Kind::Number { .. })
+            && !["list-style", "border-", "font-"]
+                .iter()
+                .any(|p| name.starts_with(p)))
+}
+
+/// `matches_width(name, c, quirks_mode=True)`: what `name` takes, or, for a width, a bare
+/// number not below zero.
+fn fits_width(name: &str, c: &Component) -> bool {
+    fits(name, c)
+        || (name.ends_with("-width") && matches!(c.kind, Kind::Number { value } if value >= 0.0))
+}
+
+/// `expand_edges`: one to four values for the four sides, each one the first side's grammar
+/// takes; two give top and bottom, then left and right; three top, sides, bottom.
+fn expand_edges(
+    name: &str,
+    names: &[String],
+    items: &[Component],
+) -> Option<Vec<(String, String)>> {
+    if !(1..=4).contains(&items.len()) {
+        return None;
+    }
+    let first = &names[0];
+    let ok = |c: &Component| {
+        if name == "border-width" {
+            fits_width(first, c)
+        } else {
+            fits_longhand(first, c)
+        }
+    };
+    if !items.iter().all(ok) {
+        return None;
+    }
+    let mut t: Vec<&str> = items.iter().map(|c| c.css_text.as_str()).collect();
+    while t.len() < 4 {
+        let from = if t.len() == 3 { 1 } else { 0 };
+        t.push(t[from]);
+    }
+    Some(
+        names
+            .iter()
+            .cloned()
+            .zip(t.into_iter().map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// `assign(names, items, check)`: each item given to the first name not yet given one that
+/// takes it; `None` when one is taken by no name.
+fn assign<'n>(
+    names: &[&'n str],
+    items: &[&Component],
+    check: impl Fn(&str, &Component) -> bool,
+) -> Option<Vec<(&'n str, String)>> {
+    let mut ans: Vec<(&str, String)> = Vec::new();
+    for c in items {
+        let name = names
+            .iter()
+            .find(|n| !ans.iter().any(|(a, _)| a == *n) && check(n, c))?;
+        ans.push((name, c.css_text.clone()));
+    }
+    Some(ans)
+}
+
+/// `expand_border_edge(edges, items)`: one to three of a width, a style and a colour in any
+/// order, given to each side in `edges` (width, style, colour), the rest initial.
+fn expand_border_edge(edges: &[&str], items: &[Component]) -> Option<Vec<(String, String)>> {
+    if !(1..=3).contains(&items.len()) {
+        return None;
+    }
+    let refs: Vec<&Component> = items.iter().collect();
+    let parts = assign(&BORDER_PARTS, &refs, |p, c| {
+        fits_width(&format!("border-top-{p}"), c)
+    })?;
+    Some(
+        edges
+            .iter()
+            .flat_map(|e| {
+                let parts = &parts;
+                BORDER_PARTS.iter().map(move |p| {
+                    let name = format!("border-{e}-{p}");
+                    let value = parts
+                        .iter()
+                        .find(|(n, _)| n == p)
+                        .map_or_else(|| initial(&name).to_owned(), |(_, v)| v.clone());
+                    (name, value)
+                })
+            })
+            .collect(),
+    )
+}
+
+/// `expand_list_style`: a position, an image and a type in any order, up to three; each
+/// `none` fills the image or the type not given (both when one `none` is left for two).
+fn expand_list_style(items: &[Component]) -> Option<Vec<(String, String)>> {
+    const NAMES: [&str; 3] = ["list-style-position", "list-style-image", "list-style-type"];
+    let is_none = |c: &Component| keyword(c).as_deref() == Some("none");
+    let nones = items.iter().filter(|c| is_none(c)).count();
+    let rest: Vec<&Component> = items.iter().filter(|c| !is_none(c)).collect();
+    let mut ans = assign(&NAMES, &rest, fits)?;
+    if items.len() > 3 {
+        return None;
+    }
+    let free: Vec<&str> = ["list-style-image", "list-style-type"]
+        .into_iter()
+        .filter(|n| !ans.iter().any(|(a, _)| a == n))
+        .collect();
+    if nones > free.len() {
+        return None;
+    }
+    if nones > 0 {
+        for n in free {
+            ans.push((n, "none".to_owned()));
+        }
+    }
+    Some(
+        ["list-style-type", "list-style-position", "list-style-image"]
+            .iter()
+            .map(|n| {
+                let v = ans
+                    .iter()
+                    .find(|(a, _)| a == n)
+                    .map_or_else(|| initial(n).to_owned(), |(_, v)| v.clone());
+                ((*n).to_owned(), v)
+            })
+            .collect(),
+    )
 }
 
 /// The items of a value css_parser wrote, as its `PropertyValue` lists them: each top-level
@@ -296,52 +497,6 @@ pub(crate) fn primitives(value: &str) -> Vec<&str> {
     out
 }
 
-/// `normalize_css.py` `normalize_edge`: one to four values for the four edges, more than four
-/// cut to four.
-fn normalize_edge(name: &str, value: &str) -> Vec<(String, String)> {
-    let mut items = primitives(value);
-    items.truncate(4);
-    let values: [String; 4] = match items.as_slice() {
-        [] => return Vec::new(),
-        [a] => [a, a, a, a],
-        [v, h] => [v, h, v, h],
-        [t, h, b] => [t, h, b, h],
-        [t, r, b, l, ..] => [t, r, b, l],
-    }
-    .map(|v| (*v).to_owned());
-    let names: [String; 4] = match name.split_once('-') {
-        Some((l, r)) => ["top", "right", "bottom", "left"].map(|e| format!("{l}-{e}-{r}")),
-        None => ["top", "right", "bottom", "left"].map(|e| format!("{name}-{e}")),
-    };
-    names.into_iter().zip(values).collect()
-}
-
-/// `normalize_css.py` `normalize_simple_composition`: each part from its default, then the
-/// value's items read from the last, each given to the first part that accepts it
-/// (css_parser's `profile.validate`), so an earlier item wins.
-fn simple_composition(
-    value: &str,
-    composition: &[String],
-    check_inherit: bool,
-) -> Vec<(String, String)> {
-    if check_inherit && value == "inherit" {
-        return composition
-            .iter()
-            .map(|k| (k.clone(), "inherit".to_owned()))
-            .collect();
-    }
-    let mut style: Vec<(String, String)> = composition
-        .iter()
-        .map(|k| (k.clone(), default_of(k).to_owned()))
-        .collect();
-    for item in primitives(value).iter().rev() {
-        if let Some(slot) = style.iter_mut().find(|(k, _)| validates(k, item)) {
-            slot.1 = (*item).to_owned();
-        }
-    }
-    style
-}
-
 /// A css_parser profile pattern, matched whole and without regard to case.
 fn pattern(body: &str) -> Regex {
     crate::fixed_regex(&format!("(?i)^(?:{body})$"))
@@ -369,48 +524,9 @@ static BORDER_COLOR: LazyLock<Regex> = LazyLock::new(|| {
         "{NAMED_COLOR}|#[0-9a-f]{{3}}|#[0-9a-f]{{6}}|{rgb}|{rgba}|{hsl}|{X11_COLOR}|inherit"
     ))
 });
-static BORDER_STYLE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern("none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|inherit")
-});
-static BORDER_WIDTH: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(&format!(
-        "0|(?:{NUM})(?:em|ex|px|in|cm|mm|pt|pc)|thin|medium|thick|inherit"
-    ))
-});
-static LIST_STYLE_TYPE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(
-        "disc|circle|square|decimal|decimal-leading-zero|lower-roman|upper-roman|lower-greek\
-         |lower-(?:latin|alpha)|upper-(?:latin|alpha)|armenian|georgian|none|inherit",
-    )
-});
-static LIST_STYLE_POSITION: LazyLock<Regex> = LazyLock::new(|| pattern("inside|outside|inherit"));
-static LIST_STYLE_IMAGE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r#"url\(\s*(?:"(?:\\"|[^"])*"|'(?:\\'|[^'])*'|(?:\\\)|[^)])+)\s*\)|none|inherit"#)
-});
-
 /// Calibre's `validate_color` (`stylizer.py`): css_parser's CSS 2.1 profile reads `value` as
 /// a `color`. That profile's pattern is the one above (checked in Calibre 9.18); Python's `$`
 /// also matches before a final line feed.
 pub(crate) fn is_color(value: &str) -> bool {
     BORDER_COLOR.is_match(value.strip_suffix('\n').unwrap_or(value))
-}
-
-/// css_parser's `profile.validate(name, value)` for the parts Calibre's simple normalizers
-/// fill.
-fn validates(name: &str, value: &str) -> bool {
-    let re: &Regex = if name.ends_with("-color") {
-        &BORDER_COLOR
-    } else if name.ends_with("-style") && name.starts_with("border") {
-        &BORDER_STYLE
-    } else if name.ends_with("-width") {
-        &BORDER_WIDTH
-    } else {
-        match name {
-            "list-style-type" => &LIST_STYLE_TYPE,
-            "list-style-position" => &LIST_STYLE_POSITION,
-            "list-style-image" => &LIST_STYLE_IMAGE,
-            _ => return false,
-        }
-    };
-    re.is_match(value)
 }

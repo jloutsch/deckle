@@ -950,7 +950,9 @@ fn pictures_in_text_are_kfxgens() {
                     "<IMG^OEBPS/a.png^^w=120px^^h=80px<|",
                     "<IMG^OEBPS/a.png^^h=3em^^h=3em<|",
                     "<IMG^OEBPS/a.png^^h=7pt^^h=7pt<|",
-                    "<IMG^OEBPS/a.png^<|",
+                    // calibre 9.21 writes `1e3` as `1000` (kgcss), which kfxgen reads: checked
+                    // on calibre 9.21 with kfxgen 82e5e7c, as `w=1000px` below.
+                    "<IMG^OEBPS/a.png^^w=1000<|",
                     "<IMG^/etc/passwd^ab<|",
                     "<IMG^OEBPS/ data:x^<|",
                     "<IMG^%64ata:x^<|",
@@ -961,7 +963,7 @@ fn pictures_in_text_are_kfxgens() {
                     "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^^h=\u{661}\u{660}^^h=\u{661}\u{660}<|",
-                    "<IMG^OEBPS/a.png^^h=50%^^h=50%<|",
+                    "<IMG^OEBPS/a.png^^w=1000px^^h=50%<|",
                     "<IMG^OEBPS/a.png^^^^va=-99999999999999999999em;\
                      ml=99999999999999999999999999999em<|",
                     "<IMG^OEBPS/a.png^^^^va=+0.5%;ml=1in<|",

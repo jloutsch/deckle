@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Declarations and their values in css_parser 1.1.1's form.
+//! Declarations and their values as calibre's CSS parser writes them.
 //!
-//! css_parser is not part of Calibre's source; what is ported here was read from it inside
-//! calibre 9.18 (`calibre-debug`, `parseStyle`, `Property.value`) and is listed in
-//! `tests/it/css_sheet.rs`. A value is a list of items written with one space between them,
-//! `, ` after a comma and nothing around a `/`; a declaration whose value css_parser cannot
-//! read (a lone `#`, a block, an operator outside `calc()`, a custom property) is dropped.
+//! The parser is not part of Calibre's source. Calibre 9.18 used css_parser 1.1.1; calibre 9.21
+//! uses kgcss 1.5.0. What is ported here was read from them inside calibre (`calibre-debug`)
+//! and is listed in `tests/it/css_sheet.rs`. Numbers are written as kgcss writes them
+//! (`format_number`: unit letters in their case, a number that runs into its neighbours kept as
+//! written), white space where the text has it as one space, one space after a comma, and an
+//! empty value kept. The rest still follows css_parser: a declaration whose value css_parser
+//! cannot read (a lone `#`, a block, an operator outside `calc()`, a custom property) is dropped.
 
 use std::borrow::Cow;
 
@@ -15,6 +17,7 @@ use cssparser::{
 };
 
 use super::budget::{Budget, decl_units};
+use super::grammar::number_len;
 use super::{Decl, Decls};
 
 /// How deep functions may nest in a value (`f(g(h()))`). css_parser has no limit of its own
@@ -22,21 +25,16 @@ use super::{Decl, Decls};
 /// past 32 levels").
 pub(crate) const MAX_NESTING: usize = 32;
 
-/// Units css_parser drops from a zero (`0pt` is written `0`): CSS 2.1's lengths. `0rem`,
-/// `0%` and `0deg` keep theirs.
-const ZERO_LENGTH_UNITS: [&str; 8] = ["em", "ex", "px", "in", "cm", "mm", "pt", "pc"];
-
-/// A value as css_parser writes it (`PropertyValue.cssText`): property names and units in
-/// lower case, `.5em` as `0.5em`, a zero length as `0`, keywords and colours as written,
-/// strings in double quotes. Returns an empty string when css_parser drops the declaration:
-/// an empty value, or one it cannot read. A value it can read but no property accepts
-/// (`foo`, `10 px`) is kept.
+/// A value as calibre 9.21 writes it (kgcss's `value_to_css`): `.5em` as `0.5em`, `1e3PX` as
+/// `1000PX`, a zero length at the top as `0`, keywords and colours as written, strings in
+/// double quotes. Returns an empty string for an empty value and for one the port drops (see
+/// the module). A value no property accepts (`foo`, `10 px`) is kept.
 pub fn serialize_value(tokens: &str) -> String {
     write_value(tokens, None).unwrap_or_default()
 }
 
 /// [`serialize_value`], with each `url()` passed through `urls` on the way. `None` when
-/// css_parser would drop it.
+/// the declaration is dropped; `Some("")` for an empty value, which is kept.
 pub(crate) fn write_value(text: &str, urls: Option<&dyn Fn(&str) -> String>) -> Option<String> {
     let mut input = ParserInput::new(text);
     let mut p = Parser::new(&mut input);
@@ -78,7 +76,8 @@ impl Writer<'_> {
         depth: usize,
     ) -> Result<(), ()> {
         let mut first = true;
-        let mut joiner: Option<&str> = None;
+        // The separator just written (`,`, `/` or `=`), which an item must follow.
+        let mut joiner: Option<char> = None;
         // In `calc()`: whether the next item must be a number (not an operator).
         let mut want_operand = true;
         loop {
@@ -108,21 +107,54 @@ impl Writer<'_> {
                 want_operand = operator;
             }
             let joins = match (&tok, ctx) {
-                (Token::Comma, _) => Some(", "),
-                (Token::Delim('/'), Ctx::Top | Ctx::Function) => Some("/"),
-                (Token::Delim('='), Ctx::Alpha) => Some("="),
+                (Token::Comma, _) => Some(','),
+                (Token::Delim('/'), Ctx::Top | Ctx::Function) => Some('/'),
+                (Token::Delim('='), Ctx::Alpha) => Some('='),
                 _ => None,
             };
             if let Some(j) = joins {
                 if first || joiner.is_some() {
                     return Err(());
                 }
+                // kgcss writes white space where the text has it, as one space, but none
+                // before a comma and one after it.
+                if space_before && j != ',' {
+                    out.push(' ');
+                }
+                out.push(j);
                 joiner = Some(j);
                 continue;
             }
-            let item = self.item(p, &tok, raw, &start, ctx, depth)?;
-            if !first {
-                out.push_str(joiner.unwrap_or(" "));
+            let space = !first && (space_before || joiner == Some(','));
+            // A number kgcss writes in its own form only where it cannot run into what is
+            // written before it or the text after it (`1.2.3px` stays as it is).
+            let left = space
+                || !out
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| could_merge(c, false));
+            let right = !self
+                .src
+                .get(p.position().byte_index()..)
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(|c| could_merge(c, true));
+            let item = match &tok {
+                Token::Dimension { .. } if ctx == Ctx::Color => return Err(()),
+                Token::Number { .. } | Token::Dimension { .. } | Token::Percentage { .. } => {
+                    if !(left && right) {
+                        raw.to_owned()
+                    } else {
+                        let unit = match &tok {
+                            Token::Dimension { unit, .. } => Some(unit.as_ref()),
+                            _ => None,
+                        };
+                        format_number(raw, unit, ctx == Ctx::Top)
+                    }
+                }
+                _ => self.item(p, &tok, raw, &start, ctx, depth)?,
+            };
+            if space {
+                out.push(' ');
             }
             out.push_str(&item);
             first = false;
@@ -166,9 +198,6 @@ impl Writer<'_> {
                     return range;
                 }
                 Ok(decode_escapes(raw))
-            }
-            Token::Number { .. } | Token::Dimension { .. } | Token::Percentage { .. } => {
-                format_number(&decode_escapes(raw)).ok_or(())
             }
             Token::QuotedString(_) => string_content(raw).map(|s| serialize_string(&s)).ok_or(()),
             Token::UnquotedUrl(_) => {
@@ -316,69 +345,85 @@ fn is_css_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
 }
 
-/// A number as css_parser writes it (`DimensionValue`): the text split into sign, number and
-/// unit (`([+-]?)(\d*\.\d+|\d+)(.*)`, so `1e3` is `1` with the unit `e3`); an integer written
-/// as Python's `int`, a decimal that is whole as an integer, any other rounded to six places
-/// with trailing zeros dropped (`1.0000001` is `1.0`); the unit in lower case; a zero without
-/// its sign, and without its unit when that is a length. `None` for text css_parser does not
-/// read as a number.
-fn format_number(raw: &str) -> Option<String> {
-    let (sign, rest) = match raw.as_bytes().first() {
-        Some(b'+') => ("+", &raw[1..]),
-        Some(b'-') => ("-", &raw[1..]),
-        _ => ("", raw),
-    };
-    let b = rest.as_bytes();
-    let int_len = b.iter().take_while(|c| c.is_ascii_digit()).count();
-    let mut end = int_len;
-    if b.get(end) == Some(&b'.') {
-        let frac = b[end + 1..]
-            .iter()
-            .take_while(|c| c.is_ascii_digit())
-            .count();
-        if frac > 0 {
-            end += 1 + frac;
-        }
-    }
-    if end == 0 {
-        return None;
-    }
-    let (digits, unit) = rest.split_at(end);
-    let unit = unit.to_lowercase();
-    let (text, zero) = if digits.contains('.') {
-        let v: f64 = digits.parse().ok()?;
-        if !v.is_finite() {
-            return None;
-        }
-        if v.fract() == 0.0 {
-            (format!("{v:.0}"), v == 0.0)
+/// kgcss's `could_merge`: whether `c` could run into a number written next to it (before
+/// it, or, with `after`, after it).
+fn could_merge(c: char, after: bool) -> bool {
+    c.is_alphanumeric()
+        || !c.is_ascii()
+        || matches!(c, '-' | '_' | '\\' | '.' | '+')
+        || (after && c == '%')
+}
+
+/// The units kgcss's serializer drops from a zero at the top of a value (`0PX` is written
+/// `0`): its `LENGTH_UNITS`.
+const ZERO_LENGTH_UNITS: [&str; 31] = [
+    "px", "em", "rem", "ex", "rex", "ch", "rch", "cap", "rcap", "ic", "ric", "lh", "rlh", "pt",
+    "pc", "in", "cm", "mm", "q", "vw", "vh", "vi", "vb", "vmin", "vmax", "svw", "svh", "lvw",
+    "lvh", "dvw", "dvh",
+];
+
+/// kgcss 1.5.0's `format_number` (`kgcss.serializer`): a number token, `raw` as written,
+/// `unit` its unit with escapes resolved (a dimension's), `top_level` outside any function.
+/// An integer is written as Python's `int` (`007` as `7`); a decimal that is whole and below
+/// 10¹⁶ as an integer (`1e3` as `1000`), any other as Python's `repr` (`.5` as `0.5`), or as
+/// written where that `repr` would have an exponent (`1e-7`) or the number is not finite; a
+/// zero as `0`. A `+` written stays. The unit follows as written, letters in their case; a
+/// zero length at the top of a value loses it.
+fn format_number(raw: &str, unit: Option<&str>, top_level: bool) -> String {
+    let n = number_len(raw);
+    let (rep, unit_text) = raw.split_at(n);
+    let digits = rep.trim_start_matches(['+', '-']);
+    let (s, positive) = if !rep.contains(['.', 'e', 'E']) {
+        let d = digits.trim_start_matches('0');
+        if d.is_empty() {
+            ("0".to_owned(), false)
+        } else if rep.starts_with('-') {
+            (format!("-{d}"), false)
         } else {
-            let mut s = format!("{v:.6}");
-            while s.ends_with('0') {
-                s.pop();
-            }
-            if s.ends_with('.') {
-                s.push('0');
-            }
-            (s, false)
+            (d.to_owned(), true)
         }
     } else {
-        let t = digits.trim_start_matches('0');
-        if t.is_empty() {
-            ("0".to_owned(), true)
+        let v: f64 = rep.parse().unwrap_or(f64::NAN);
+        let s = if !v.is_finite() {
+            rep.to_owned()
+        } else if v == 0.0 {
+            "0".to_owned()
+        } else if v.fract() == 0.0 && v.abs() < 1e16 {
+            format!("{v:.0}")
+        } else if !(1e-4..1e16).contains(&v.abs()) {
+            // Python's `repr` writes these with an exponent.
+            rep.to_owned()
         } else {
-            (t.to_owned(), false)
-        }
-    };
-    if zero {
-        let unit = if ZERO_LENGTH_UNITS.contains(&unit.as_str()) {
-            ""
-        } else {
-            unit.as_str()
+            format!("{v}")
         };
-        return Some(format!("0{unit}"));
+        (s, v > 0.0)
+    };
+    let s = if s != rep && rep.starts_with('+') && positive {
+        format!("+{s}")
+    } else {
+        s
+    };
+    match unit {
+        None => format!("{s}{unit_text}"),
+        Some(unit) => {
+            let u = unit_text.as_bytes();
+            let exponent_like = matches!(u.first(), Some(b'e' | b'E'))
+                && (u.get(1).is_some_and(u8::is_ascii_digit)
+                    || (matches!(u.get(1), Some(b'+' | b'-'))
+                        && u.get(2).is_some_and(u8::is_ascii_digit)));
+            if exponent_like {
+                return raw.to_owned();
+            }
+            if s == "0"
+                && top_level
+                && unit.is_ascii()
+                && ZERO_LENGTH_UNITS.contains(&unit.to_ascii_lowercase().as_str())
+            {
+                return s;
+            }
+            format!("{s}{unit_text}")
+        }
     }
-    Some(format!("{sign}{text}{unit}"))
 }
 
 /// Text with css_parser's escapes resolved: `\` and one to six hex digits, and one white space
@@ -740,10 +785,11 @@ impl<'i> DeclarationParser<'i> for Collector<'_> {
         {
             return Err(input.new_custom_error(()));
         }
-        let value = write_value(raw, self.urls).unwrap_or_default();
-        if value.is_empty() {
+        // An empty value is kept (`color: ;` is `color: ""`); one the writer cannot read is
+        // dropped.
+        let Some(value) = write_value(raw, self.urls) else {
             return Err(input.new_custom_error(()));
-        }
+        };
         self.out.push((name, Decl { value, important }));
         Ok(())
     }

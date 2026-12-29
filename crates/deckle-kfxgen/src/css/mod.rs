@@ -10,9 +10,10 @@
 //! keywords as `StylizerRules.flatten_style` does. The rules are ported from Calibre's
 //! `ebooks/oeb/stylizer.py` (`StylizerRules`, `media_ok`), `ebooks/oeb/base.py` (`_parse_css`,
 //! `abshref`), `ebooks/conversion/preprocess.py` (`CSSPreProcessor`),
-//! `ebooks/oeb/normalize_css.py`, `tinycss/media3.py` and `tinycss/fonts3.py`;
-//! css_parser's own behaviour, which is not in Calibre's source, was read from Calibre 9.18 and
-//! is described where it is ported. [`parse_selector`] and [`select`] match a rule's selector as
+//! `ebooks/oeb/normalize_css.py` and `tinycss/media3.py`; the CSS parser's own behaviour, which
+//! is not in Calibre's source (css_parser in Calibre 9.18, kgcss 1.5.0 in Calibre 9.21, whose
+//! shorthands, value grammar and number writing are followed), was read from Calibre and is
+//! described where it is ported. [`parse_selector`] and [`select`] match a rule's selector as
 //! Calibre's own engine, `css_selectors`, does (Task 7). [`cascade`] applies a file's rules
 //! and `style` attributes to its elements as the first-pass `Stylizer` does (Task 8).
 //! [`flatten`] turns each element's styles into a class as Calibre's `CSSFlattener` does and
@@ -37,6 +38,7 @@ mod defaults;
 mod fake_margins;
 mod flatten;
 mod font_shorthand;
+mod grammar;
 mod media;
 mod normalize;
 mod select;

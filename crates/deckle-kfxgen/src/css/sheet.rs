@@ -21,9 +21,15 @@ use super::selector::parse_list;
 use super::value::{abshref, declarations, import_key, rel_join};
 use super::{Decls, Error, Origin, Rule, Sheet};
 
-/// How deep imports are followed: an `@import` in the eighth imported sheet down is dropped
-/// (DIVERGENCES.md, "Imports more than 8 deep").
-const MAX_IMPORT_DEPTH: usize = 8;
+/// How many sheets of an import cycle are followed, from the first sheet of the cycle: calibre
+/// 9.21 re-reads a sheet each time a cycle comes back to it, until Python's recursion limit
+/// stops it, which on `css_quirks` was 138 sheets (69 of each of two). The import that would
+/// make the 139th is dropped (DIVERGENCES.md, "Import cycles").
+const CYCLE_SHEETS: usize = 138;
+
+/// How deep a chain of imports is followed, cycles or not: an `@import` in the 256th imported
+/// sheet down is dropped (DIVERGENCES.md, "Imports more than 256 deep").
+const MAX_IMPORT_DEPTH: usize = 256;
 
 /// `preprocess.py` `CSSPreProcessor.MS_PAT`: a declaration of Microsoft Office's (`mso-`,
 /// `panose-`, `text-underline`, `tab-interval`) after the start of a line, a `;` or a `{`.
@@ -62,9 +68,10 @@ fn preprocess(text: &str) -> Cow<'_, str> {
 /// address is asked for once.
 ///
 /// Imported rules come before the sheet's own, nested ones first. An import whose media query
-/// Calibre rejects is skipped, an import more than [`MAX_IMPORT_DEPTH`] levels down is
-/// dropped, and an import whose chain comes back to a sheet already on it is dropped whole
-/// (DIVERGENCES.md, "Import cycles").
+/// Calibre rejects is skipped, an import of the sheet that holds it is dropped (kgcss's
+/// `import-loop`), an import cycle is followed until [`CYCLE_SHEETS`] sheets of it are on the
+/// chain, and an import more than [`MAX_IMPORT_DEPTH`] levels down is dropped (DIVERGENCES.md,
+/// "Import cycles").
 ///
 /// [`Error::TooLarge`] past [`deckle_limits::MAX_STYLE_RULES`] rules or
 /// [`deckle_limits::MAX_STYLE_DECLS`] declaration units, charged as they are read: this text
@@ -115,13 +122,11 @@ pub(crate) fn parse_sheet_in(
         out: Sheet::default(),
         index: first_index,
     };
+    // Import keys are relative to the top sheet, so its own is its file name.
+    let top = href.rsplit('/').next().unwrap_or(href);
     for key in &own.imports {
-        let mark = (r.out.rules.len(), r.out.font_face.len());
-        let mut path = Vec::new();
-        if r.visit(key, 1, &mut path)? == Visit::Cycle {
-            r.out.rules.truncate(mark.0);
-            r.out.font_face.truncate(mark.1);
-        }
+        let mut path = vec![top.to_owned()];
+        r.visit(key, 1, &mut path, None)?;
     }
     r.emit(own.items.into_iter().map(Cow::Owned), false, true)?;
     r.out.next_index = r.index;
@@ -172,13 +177,6 @@ enum Item {
     Page(Decls),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Visit {
-    Done,
-    Missing,
-    Cycle,
-}
-
 struct Resolver<'a> {
     import: &'a mut dyn FnMut(&str) -> Option<String>,
     /// Each imported sheet read once, by its [`import_key`]: `None` when the book has none.
@@ -200,29 +198,35 @@ impl Resolver<'_> {
         }
     }
 
-    /// Follows the import of `key`, `depth` levels down, with `path` the sheets above it.
-    fn visit(&mut self, key: &str, depth: usize, path: &mut Vec<String>) -> Result<Visit, Error> {
+    /// Follows the import of `key`, `depth` levels down, with `path` the sheets above it, the
+    /// top sheet first, and `cycle` where on `path` the first sheet the chain came back to
+    /// is. Each import followed is charged, so a cycle that branches stops at the budget.
+    fn visit(
+        &mut self,
+        key: &str,
+        depth: usize,
+        path: &mut Vec<String>,
+        cycle: Option<usize>,
+    ) -> Result<(), Error> {
         self.charge(1, 0)?;
-        if path.iter().any(|p| p == key) {
-            return Ok(Visit::Cycle);
+        if path.last().is_some_and(|p| p == key) || depth > MAX_IMPORT_DEPTH {
+            return Ok(());
         }
-        if depth > MAX_IMPORT_DEPTH {
-            return Ok(Visit::Missing);
+        let cycle = cycle.or_else(|| path.iter().position(|p| p == key));
+        if cycle.is_some_and(|start| path.len() - start >= CYCLE_SHEETS) {
+            return Ok(());
         }
         let Some(parsed) = self.load(key)? else {
-            return Ok(Visit::Missing);
+            return Ok(());
         };
         path.push(key.to_owned());
         for next in &parsed.imports {
-            if self.visit(next, depth + 1, path)? == Visit::Cycle {
-                path.pop();
-                return Ok(Visit::Cycle);
-            }
+            self.visit(next, depth + 1, path, cycle)?;
         }
         path.pop();
         let again = parsed.emitted.replace(true);
         self.emit(parsed.items.iter().map(Cow::Borrowed), again, false)?;
-        Ok(Visit::Done)
+        Ok(())
     }
 
     fn load(&mut self, key: &str) -> Result<Option<Rc<Parsed>>, Error> {

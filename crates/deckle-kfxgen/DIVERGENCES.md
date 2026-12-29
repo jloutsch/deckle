@@ -460,22 +460,28 @@ deadline throughout.
 
 ## Import cycles
 
-When a book's stylesheets import each other in a loop, Calibre's parse of the first one it
-reads recurses until Python's recursion limit, and that sheet is removed from the book
-(`reader.py` `_manifest_prune_invalid`). The others then read without it. Which sheet goes first
-follows the order of a Python set of manifest items, which depends on memory addresses.
+calibre 9.21 reads an imported sheet through the book's manifest each time it is imported
+(`base.py` `_fetch_css`, which asks for the item's parsed sheet), so when sheets import each other
+in a loop each import starts a new parse of the next sheet, until Python's recursion limit makes
+the deepest import fail and kgcss drops it (`import-failed`). How many sheets that is depends on
+how deep Python's stack already was and on which of the book's sheets calibre parsed first, which
+follows a Python set of manifest items. On `css_quirks`, `cycle_a.css` linked gave 138 sheets (69
+of each, `rules/001.json`); the same book run four times gave 138 three times and 139 once, and
+other probes gave 139 or 140 (a cycle of three, one reached through another sheet, one imported
+from a `<style>` element).
 
-The port drops each `@import` whose chain comes back to a sheet already on it, with everything
-that import would have brought; the importing sheet keeps its own rules (`css/sheet.rs`). On
-`css_quirks`, where `cycle_a.css` imports `cycle_b.css` and back, both give `cycle_a.css`'s
-rules and lose `cycle_b.css`'s. Calibre can instead lose a sheet that links to the loop, or keep
-a different half of it.
+The port follows a cycle until 138 sheets of it are on the chain, counted from the first sheet the
+chain comes back to, and drops the import that would make the 139th (`css/sheet.rs`
+`CYCLE_SHEETS`). A sheet that imports itself is dropped at once, as kgcss drops it
+(`import-loop`). Each import followed is charged to the sheet's work budget, so a cycle whose
+sheets import more than one sheet of it, whose rules double at each level in Calibre too, is
+refused once the budget runs out.
 
-## Imports more than 8 deep
+## Imports more than 256 deep
 
-Calibre follows `@import` chains as deep as Python's recursion allows. The port follows eight
-levels below the sheet it is reading and drops an import further down (`MAX_IMPORT_DEPTH`), so a
-crafted chain cannot make it read the same sheets without end. Each imported sheet is read once
+calibre 9.21 follows a chain of different sheets as deep as it goes (a chain of 1,000 was read
+whole). The port follows 256 levels below the sheet it is reading and drops an import further
+down (`MAX_IMPORT_DEPTH`), so its own recursion is bounded. Each imported sheet is read once
 however often, and under however many spellings of its address (`p.css`, `./p.css`,
 `a/../p.css`), it is imported; every import read or followed counts toward `MAX_STYLE_RULES`,
 and each sheet's text toward `MAX_STYLE_DECLS`.
@@ -506,30 +512,14 @@ checked against calibre). It differs on spellings books rarely use:
   css_parser; the port reads it as a space.
 - `url( a b )`, an address with a space and no quotes, is kept by css_parser; `cssparser`
   reads it as a bad URL and the declaration is dropped.
-- A number with a signed exponent (`1e+3`) is two items to css_parser (`1e +3`) and one to the
-  port (`1e+3`). `1e3%` is dropped by css_parser and kept by the port.
-- A colour function holding a number of two points (`color: hsl(1.2.3, 50%, 50%)`,
-  `rgba(0, 0, 200, 1.2.3)`) is read by the port as `hsl(1.2 0.3, 50%, 50%)`, which it takes as
-  no colour. Take `.r { color: red } .h { color: hsl(1.2.3, 50%, 50%) }` with
-  `<div class="r"><p class="h">a</p></div>`:
-  - Calibre 9.20.0 (checked 2026-12-09): css_parser keeps `hsl(1.2.3, 50%, 50%)`, Calibre's
-    `Style.color` rejects it (`validate_color`) and gives `black`, and kfxgen writes a black
-    paragraph. The port gives the same model and KFX bytes.
-  - Calibre 9.18.0, the fixtures' version, was recorded on 2026-11-18 as dropping the
-    declaration and keeping an empty rule (`fixtures/kfxgen/README.md:189-191`). That was not
-    re-run, and no committed fixture holds the colour case.
-    If 9.18.0 does drop it, the paragraph inherits red from kfxgen and is black from the port; a
-    span holding it in a red paragraph gives the same runs in both.
 - An `rgb()` percentage or an `hsl()` hue of 400 digits fails the whole Calibre conversion
   (`OverflowError` in css_parser); the port writes the book, reading the channel as 255 and the
   hue as no colour.
 - An escape of a surrogate code point (`\D800`) is kept by Python; the port writes U+FFFD.
-- In `calc()`, css_parser's spacing rules for `*` and `/` are its own: it drops `calc(1px* 2)`,
-  `calc(1px/ 2)`, `calc(1px/2/3)` and `calc(1px*2/3)` but keeps `calc(1px *2)`,
-  `calc(1px/2*3)` and `calc(1px*2/3*4)`. The port keeps all of them, written with a space
-  around each operator. It follows css_parser on `+` and `-` (white space needed on both
-  sides), on what may stand between the operators (numbers and `var()`), and drops brackets
-  and nested functions as css_parser does.
+- In `calc()`, the port follows css_parser on `+` and `-` (white space needed on both sides), on
+  what may stand between the operators (numbers and `var()`), and drops brackets and nested
+  functions as css_parser does; kgcss 1.5.0 keeps `calc(1px+2px)`. Like kgcss, it writes `*`
+  and `/` with the spacing the text has (`calc(1px*2)`).
 - An `@import` with a media query other than `all`, of a sheet holding `@font-face`, `@media`
   or `@page` rules, is left unresolved by css_parser's `resolveImports` when the importing sheet
   is linked, so Calibre loses the imported rules; the port imports them when the query applies.
