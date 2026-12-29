@@ -4,7 +4,7 @@ Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference fo
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
 kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
 #778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped, under calibre 9.21.0
-(since 2026-12-29; before that 9.18.0), from kfxgen `58b06a0` (5.25.0 plus #835 to #849), with
+(since 2026-12-29; before that 9.18.0), from kfxgen `1bf329c` (5.25.0 plus #835 to #852), with
 Deckle's own hook (`tools/ref/kfxgen_hook/`). The port moves to `8402740` (v5.26.0) one commit group
 at a time, the fixtures dumped again at each step. Nothing in the kfxgen repo is changed.
 
@@ -192,6 +192,7 @@ the macOS app's).
 | `unreadable_values` | synthetic, the same script | one file per value kfxgen `ad38ec8` raised on or read as infinite: `1ın` in a text-indent, margin and width, `width="1.2.3%"` on a table and a cell, 400-digit sizes (a picture's width and height, a float's width, padding, a hidden rule's margin), a 308-digit `rgb()` percentage as text colour, fill, `background` and border colour; and how kfxgen b6d1fa5 reads them where else they reach: a 400-digit and a 1e307-inch `text-indent`, spans' margins (400 digits, `1ın`, 1e307 inches), `rgb()` channels of 50%, `1000` and `0001`, pictures sized 1e9 and more (width, height, a float's width), `<col width="1.2.3%">`, inline `<div>`s with a 400-digit padding, a 308-digit percentage border colour and `padding-left: 1.2.3px` (kfxgen b6d1fa5) |
 | `deep_nesting` | synthetic, the same script | a file of 201 nested `<div>`s (one set centred and italic with an id, one bordered; at 100, beside the chain, wrappers with a margin, a fill, `display: none`, words of their own, and a list) and one of 300, of which calibre keeps 256 levels (kfxgen 3641f3d) |
 | `pictures_ex` | synthetic, the same script | PNGs sized and shifted in ex, which kfxgen writes in em: among words (a width, height and `vertical-align`), a block picture of `10EX`, a `width` attribute, a negative width, a block picture in a vertical-rl page (kfxgen 3b4340d) |
+| `table_spacing` | synthetic, the same script | tables' border-collapse and cell spacing, which kfxgen writes as `$150`, `$456` and `$457`: kfxgen's own 26 cases (`cellspacing`, `border-spacing` in px, pt, em and other units, one and two lengths, collapse on the table and on a wrapper, calibre's own 2px against the book's), `rules="all"`, `1.23456789em`, `cellspacing="10000000"`, 1e307px, Unicode digits and an em space between two lengths (kfxgen 1bf329c) |
 
 What calibre 9.18.0 did not hand kfxgen as written, so `unreadable_values` could not hold it (seen
 in the recordings and ebook-convert runs made for the move to kfxgen 3641f3d, each colour shape
@@ -281,7 +282,7 @@ fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from 
 folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
 was made under calibre 9.18.0 and is not made again yet: `corpus_matches_calibre` and
 `corpus_matches_kfxgen` stop at that refusal, and `corpus_is_byte_identical` stops at the
-`KFXGEN_COMMIT` it compares with `models/`'s (`58b06a0`) if the corpus was dumped from `d43b54f`.
+`KFXGEN_COMMIT` it compares with `models/`'s (`1bf329c`) if the corpus was dumped from `d43b54f`.
 
 ## cascade/
 

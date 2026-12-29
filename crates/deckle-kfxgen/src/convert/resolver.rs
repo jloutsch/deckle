@@ -597,6 +597,10 @@ impl<'a> Resolver<'a> {
         }
         put("padding-sides", PyValue::Tuple(padding));
         put("border-collapse", computed("border-collapse")?);
+        // A table's own, not inherited: Previewer reads only those for its `$150` and cell
+        // spacing (#850).
+        put("own-border-collapse", own("border-collapse")?);
+        put("border-spacing", own("border-spacing")?);
         put("border-widths", PyValue::Tuple(widths));
         put("border-sides", PyValue::Tuple(borders));
         self.vertical_box(&mut css, n)?;

@@ -65,6 +65,13 @@ And for kfxgen 3b4340d:
 - pictures_ex.epub (3b4340d): PNGs sized and shifted in ex among words, as a block (`10EX`),
   by a width attribute, with a negative width, and as a block in a vertical-rl page.
 
+And for kfxgen 1bf329c:
+
+- table_spacing.epub (1bf329c): kfxgen's 26 table cases of border-collapse, border-spacing
+  and cellspacing (its integration test's page and stylesheet), with `rules="all"`, a spacing
+  of 1.23456789em, 1e307px and Unicode digits, `cellspacing="10000000"` and U+0661, and an
+  em space between two lengths.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -1130,6 +1137,72 @@ def pictures_ex(out):
     )
 
 
+#: kfxgen 1bf329c's cases (tests/integration/test_calibre_table_spacing.py, probe P850 and QA on
+#: kfxgen #852), as written: id: (table attributes, table style, wrapper style).
+TABLE_SPACING = {
+    "T01": ("", "", None),
+    "T02": ("", "border-collapse:collapse", None),
+    "T03": ("", "border-collapse:separate", None),
+    "T04": ('cellspacing="0"', "", None),
+    "T05": ('cellspacing="5"', "", None),
+    "T06": ('cellspacing="10"', "", None),
+    "T07": ("", "border-spacing:0", None),
+    "T08": ("", "border-spacing:4px", None),
+    "T09": ("", "border-spacing:1em", None),
+    "T10": ("", "border-spacing:3pt", None),
+    "T11": ("", "border-spacing:4px 12px", None),
+    "T12": ('cellspacing="10"', "border-collapse:collapse", None),
+    "T13": ("", "", "border-collapse:collapse"),
+    "T14": ("", "border-spacing:0.5em", None),
+    "T15": ('cellspacing="0"', "border-spacing:6px", None),
+    "T16": ("", "border-collapse:collapse;border-spacing:6px", None),
+    "T17": ("", "border-spacing:1rem", None),
+    "T18": ('cellspacing="2"', "", None),
+    "T19": ("", "", "border-spacing:6px"),
+    "T20": ("", "border-spacing:0.3em", None),
+    "Q01": ('class="c2" cellspacing="0"', "", None),
+    "Q11": ('class="c2" cellspacing="0"', "border-collapse:collapse", None),
+    "Q13": ('cellspacing="7"', "border-spacing:2px", None),
+    "S12": ('cellspacing="5"', "BORDER-SPACING:2px", None),
+    "N01": ("", "border-spacing:4PX", None),
+    "N02": ('cellspacing=" 5 "', "", None),
+    # Deckle's: calibre's UA collapse for `rules`, rounding to 4 places, Python's `:g` past six
+    # digits (4.5e+06 and 4.5e+306), Unicode digits in the attribute and the CSS, and an em
+    # space between two lengths (Python's split()).
+    "D01": ('rules="all"', "", None),
+    "D02": ("", "border-spacing:1.23456789em", None),
+    "D03": ('cellspacing="10000000"', "", None),
+    "D04": ('cellspacing="\u0661"', "", None),
+    "D05": ("", "border-spacing:1" + "0" * 307 + "px", None),
+    "D06": ("", "border-spacing:\u0661px \u0662em", None),
+    "D07": ("", "border-spacing:1px\u20032px", None),
+}
+
+
+def table_spacing(out):
+    """Tables' border-collapse and cell spacing, which kfxgen 1bf329c writes (kfxgen #850):
+    kfxgen's own cases with its stylesheet, then Deckle's. A 400-digit `border-spacing` is not
+    here: kfxgen fails the book on it (tests/it/convert_blocks.rs)."""
+    body = []
+    for cid, (attrs, style, wrap) in TABLE_SPACING.items():
+        st = f' style="{style}"' if style else ""
+        table = (
+            f"<table {attrs}{st}><tr><td>{cid}</td><td>b</td></tr>"
+            "<tr><td>c</td><td>d</td></tr></table>"
+        )
+        body.append(
+            f'<p>{cid}</p><div style="{wrap}">{table}</div>' if wrap else f"<p>{cid}</p>{table}"
+        )
+    tables = page("Tables", "<h1>Table borders</h1>" + "".join(body))
+    book(
+        out,
+        "table_spacing",
+        "Table Spacing",
+        [("tables", "Tables", tables)],
+        css="td { border: 2px solid black; padding: 0.25em }\n.c2 { border-spacing: 2px }\n",
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1151,6 +1224,7 @@ def main(out):
         unreadable_values,
         deep_nesting,
         pictures_ex,
+        table_spacing,
     ):
         build(out)
 

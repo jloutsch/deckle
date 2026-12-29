@@ -3,6 +3,7 @@
 //! dumps (`fixtures/kfxgen/convert/<name>/blocks/NNN.json.gz`), and what it refuses.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use deckle_kfx::fixtures;
@@ -10,15 +11,18 @@ use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{
     BeforeSpacing, Block, CalibreOpf, ConvertOptions, Error, ExtractOptions, FileBlocks,
     HORIZONTAL_PT, ItemError, Resolver, Serials, TextBudget, VERTICAL_PT, Walk,
-    blocks_before_spacing, book_args, extract_blocks, flatten_deep_nesting, inline_blocks_as_spans,
-    page_width,
+    blocks_before_spacing, book_args, convert, extract_blocks, flatten_deep_nesting,
+    inline_blocks_as_spans, page_width,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
+use deckle_kfxgen::generate::{GenerateError, generate};
 use deckle_kfxgen::pyvalue::PyValue;
 use deckle_limits::MAX_BOOK_BLOCKS;
 
+use crate::convert_book::book_of_pages;
 use crate::convert_resolver::{empty_page, file_of, page};
 use crate::convert_support::{dump, model_diff};
+use crate::generate_tables::{spacing_keys, table_entries};
 use crate::support::{COST_LIMIT, allocated_by};
 
 /// The sources whose every spine file's blocks match the dump, on every pass recorded. A source
@@ -75,6 +79,7 @@ const FIXTURES: &[&str] = &[
     "rules_spaces",
     "spacers",
     "span_margins",
+    "table_spacing",
     "tables_more",
     "text_edges",
     "transparent_pngs",
@@ -2389,6 +2394,8 @@ fn tables_no_dump_holds_are_built_as_kfxgen_builds_them() {
             "anchor_ids",
             "rows",
             "border",
+            "collapse",
+            "spacing",
             "column_widths",
             "width",
             "bidi",
@@ -2972,4 +2979,265 @@ fn a_leaf_cell_keeps_a_margin_opening_it_as_a_row_does() {
         paragraph("m2"),
         (PyValue::List(vec![run]), Some(PyValue::None))
     );
+}
+
+/// Each table's `$150`, `$456` and `$457` in the KFX the port makes of the book at `path`, in
+/// the order written ([`spacing_keys`]).
+fn table_keys(path: &Path) -> Vec<(bool, String, String)> {
+    let got = convert(path, &ConvertOptions::default()).unwrap();
+    let kfx = generate(&got.model).unwrap();
+    table_entries(&kfx.fragments)
+        .into_iter()
+        .map(spacing_keys)
+        .collect()
+}
+
+/// A table's border-collapse and cell spacing, as kfxgen 1bf329c writes them (#850). Each
+/// case's values are kfxgen's for this book under calibre 9.21.0. `cellspacing` beats calibre's
+/// own `border-spacing: 2px` (A01), not the book's 2px from a class rule (A02), its `style` in
+/// any case (A03, A04) or a rule after one `Select` refuses (A27), and a rule setting another
+/// property marks nothing (A28). The attribute is digits only, of any script, white space
+/// round them (A05 to A08). A length with no unit is read for 0 only (A09, A10); px is 0.45pt,
+/// pt is pt, em stays em (A11 to A14); any other unit, a negative, three lengths or `1.` is
+/// none (A15 to A18, A21). One length is used both ways, two are horizontal then vertical (A19,
+/// A20). The table's own collapse counts (A22), and calibre's for `rules` (A23, A24), never a
+/// wrapper's (W01); a wrapper's spacing is not the table's (W02). Rounding to 4 places and
+/// Python's `:g` (A25, A26, A30); a 400-digit cellspacing is not read where the book sets the
+/// spacing (A29).
+#[test]
+fn a_table_keeps_its_border_collapse_and_spacing() {
+    let css = "td { border: 1px solid black }\n.c2 { border-spacing: 2px }\n\
+               table::marker { border-spacing: 9px }\n.c4 { border-spacing: 2px }\n\
+               .c5 { color: red }\n";
+    let nines = "9".repeat(400);
+    let attrs = [
+        "cellspacing=\"5\"",
+        "class=\"c2\" cellspacing=\"5\"",
+        "cellspacing=\"5\" style=\"border-spacing:2px\"",
+        "cellspacing=\"5\" style=\"Border-Spacing:2px\"",
+        "cellspacing=\" 5 \"",
+        "cellspacing=\"\u{661}\u{662}\"",
+        "cellspacing=\"5px\"",
+        "cellspacing=\"+5\"",
+        "style=\"border-spacing:0\"",
+        "style=\"border-spacing:3\"",
+        "style=\"border-spacing:4px\"",
+        "style=\"border-spacing:3pt\"",
+        "style=\"border-spacing:1.5em\"",
+        "style=\"border-spacing:4PX\"",
+        "style=\"border-spacing:1rem\"",
+        "style=\"border-spacing:1ex\"",
+        "style=\"border-spacing:-1px\"",
+        "style=\"border-spacing:1px 2px 3px\"",
+        "style=\"border-spacing:4px 12px\"",
+        "style=\"border-spacing:.5em 0\"",
+        "style=\"border-spacing:1.px\"",
+        "style=\"border-collapse:collapse\"",
+        "rules=\"all\"",
+        "rules=\"none\"",
+        "style=\"border-spacing:1.23456789em\"",
+        "cellspacing=\"10000000\"",
+        "class=\"c4\" cellspacing=\"5\"",
+        "class=\"c5\" cellspacing=\"5\"",
+        &format!("cellspacing=\"{nines}\" style=\"border-spacing:1px\""),
+        "style=\"border-spacing:0.00004px\"",
+    ];
+    let mut body: String = attrs
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            format!(
+                "<table {a}><tr><td>A{:02}</td><td>b</td></tr></table>",
+                i + 1
+            )
+        })
+        .collect();
+    for (i, (wrap, a)) in [
+        ("border-collapse:collapse", ""),
+        ("border-spacing:6px", "cellspacing=\"5\""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        body += &format!(
+            "<div style=\"{wrap}\"><table {a}><tr><td>W{:02}</td><td>b</td></tr></table></div>",
+            i + 1
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let page = format!("<head><title>T</title><style>{css}</style></head><body>{body}</body>");
+    book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+
+    let pt = |n: &str| format!("{n} $318");
+    let both = |n: &str| (false, pt(n), pt(n));
+    let default = || both("9e-1");
+    let want = [
+        both("225e-2"),                                          // A01
+        default(),                                               // A02
+        default(),                                               // A03
+        default(),                                               // A04
+        both("225e-2"),                                          // A05
+        both("54e-1"),                                           // A06
+        default(),                                               // A07
+        default(),                                               // A08
+        both("0e0"),                                             // A09
+        default(),                                               // A10
+        both("18e-1"),                                           // A11
+        both("3e0"),                                             // A12
+        (false, "15e-1 $308".into(), "15e-1 $308".into()),       // A13
+        both("18e-1"),                                           // A14
+        default(),                                               // A15
+        default(),                                               // A16
+        default(),                                               // A17
+        default(),                                               // A18
+        (false, pt("54e-1"), pt("18e-1")),                       // A19
+        (false, pt("0e0"), "5e-1 $308".into()),                  // A20
+        default(),                                               // A21
+        (true, pt("9e-1"), pt("9e-1")),                          // A22
+        (true, pt("9e-1"), pt("9e-1")),                          // A23
+        default(),                                               // A24
+        (false, "12346e-4 $308".into(), "12346e-4 $308".into()), // A25
+        both("45e5"),                                            // A26
+        default(),                                               // A27
+        both("225e-2"),                                          // A28
+        both("45e-2"),                                           // A29
+        both("0e0"),                                             // A30
+        default(),                                               // W01
+        both("225e-2"),                                          // W02
+    ];
+    let got = table_keys(&path);
+    assert_eq!(got.len(), want.len());
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_eq!(g, w, "table {}", i + 1);
+    }
+
+    // The model holds the floats kfxgen's converter makes: (horizontal, vertical).
+    let model = convert(&path, &ConvertOptions::default()).unwrap().model;
+    let tables: Vec<&PyValue> = model
+        .args
+        .get("chapters")
+        .and_then(PyValue::as_list)
+        .unwrap()
+        .iter()
+        .flat_map(|c| c.get("blocks").and_then(PyValue::as_list).unwrap())
+        .filter_map(|b| b.get("table"))
+        .collect();
+    let length =
+        |n: f64, unit: &str| PyValue::Tuple(vec![PyValue::Float(n), PyValue::Str(unit.into())]);
+    assert_eq!(
+        tables[18].get("spacing"),
+        Some(&PyValue::Tuple(vec![
+            length(4.0 * 0.45, "$318"),
+            length(12.0 * 0.45, "$318")
+        ]))
+    );
+    assert_eq!(tables[14].get("spacing"), Some(&PyValue::None));
+    assert_eq!(tables[21].get("collapse"), Some(&PyValue::Bool(true)));
+}
+
+/// What kfxgen 1bf329c raises on in a table's cell spacing: `int()` of a `cellspacing` of more
+/// than 4,300 digits, and its product with 0.45 past a float (400 and 4,300 digits). kfxgen
+/// leaves the file out ("Spine item 1 parse failed (a.xhtml): int too large to convert to
+/// float", under calibre 9.21.0).
+#[test]
+fn a_cellspacing_kfxgen_cannot_read_is_raised() {
+    for (digits, exception) in [
+        ("9".repeat(400), "OverflowError"),
+        ("9".repeat(4300), "OverflowError"),
+        ("1".repeat(4301), "ValueError"),
+    ] {
+        let body = format!("<table cellspacing=\"{digits}\"><tr><td>x</td></tr></table>");
+        match extract(&page(&body, "")) {
+            Err(ItemError::Raised(r)) => assert_eq!(r.exception, exception, "{}", digits.len()),
+            other => panic!("{}: {:?}", digits.len(), other.map(|b| b.blocks.len())),
+        }
+    }
+    // 1e308 px is 4.5e307 pt, and a float.
+    let body = format!(
+        "<table cellspacing=\"1{}\"><tr><td>x</td></tr></table>",
+        "0".repeat(308)
+    );
+    assert!(extract(&page(&body, "")).is_ok());
+}
+
+/// A `border-spacing` of 400 digits is infinite as a float: the converter writes it, and
+/// kfxgen's generator raises when it serializes it (`abs()` of a str), failing the book; the
+/// port's is a model error.
+#[test]
+fn a_400_digit_spacing_fails_the_book_in_the_generator() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let page = format!(
+        "<p>x</p><table style=\"border-spacing:{}px\"><tr><td>a</td></tr></table>",
+        "9".repeat(400)
+    );
+    book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    match generate(&got.model) {
+        Err(GenerateError::Model(m)) => assert_eq!(
+            m,
+            "chapters[0].blocks[1].table.spacing: [(finite number, unit), (finite number, unit)]"
+        ),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
+}
+
+/// A book of one file of 10,000 tables of one cell, the `i`th of class `c{i % 1000}`, under
+/// `rules` rules each giving the tables `selector(k)` selects a `border-spacing`.
+fn book_of_spaced_tables(path: &Path, rules: usize, selector: impl Fn(usize) -> String) {
+    let rules: String = (0..rules)
+        .map(|k| format!("{} {{ border-spacing: {}px }}\n", selector(k), k % 7))
+        .collect();
+    let tables: String = (0..10_000)
+        .map(|i| {
+            format!(
+                "<table class=\"c{}\"><tr><td>t{i}</td></tr></table>",
+                i % 1_000
+            )
+        })
+        .collect();
+    let page = format!("<head><title>T</title><style>{rules}</style></head><body>{tables}</body>");
+    book_of_pages(path, &[("a.xhtml", &page)], &[]);
+}
+
+/// 10,000 tables under 1,000 `border-spacing` rules (plan Review Focus 1), each rule a class's:
+/// kfxgen 1bf329c converts the book in 19 s (calibre 9.21.0). The mark runs each rule's
+/// selector once over the file, through the file's index, charged on from the first cascade:
+/// 20,000 steps on the cascade's 90,005, the file read in 0.09 s in a release build.
+#[test]
+fn many_tables_under_many_spacing_rules_are_marked_in_bounded_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    book_of_spaced_tables(&path, 1_000, |k| format!("table.c{k}"));
+    let start = Instant::now();
+    let book = read_book(&path).unwrap();
+    let took = start.elapsed();
+    let dom = &book.files[0].dom;
+    let marked = dom
+        .descendants()
+        .filter(|&e| dom.attr(e, "data-kfxgen-own-spacing") == Some("1"))
+        .count();
+    assert_eq!(marked, 10_000);
+    assert!(took < Duration::from_secs(1), "took {took:?}");
+}
+
+/// The mark's steps count against the file's selector work: 1,000 rules no index narrows
+/// (`body > table:not(.xN)`) take 40 million steps in the first cascade and 40 million in the
+/// mark, under the limit (0.27 s in a release build); 1,300 take 52 million in the cascade and
+/// pass the limit in the mark, which refuses the file (DIVERGENCES.md, "Work on one book file's
+/// selectors").
+#[test]
+fn spacing_rules_past_the_selector_work_are_refused_in_the_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    book_of_spaced_tables(&path, 1_300, |k| format!("body > table:not(.x{k})"));
+    let start = Instant::now();
+    match read_book(&path) {
+        Err(deckle_kfxgen::book::Error::TooLarge { what }) => {
+            assert!(what.starts_with("a.xhtml: "), "{what}")
+        }
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+    assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
 }

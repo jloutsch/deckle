@@ -82,6 +82,16 @@ const BORDER_TOO_LARGE: Raised = Raised {
     exception: "OverflowError",
     note: "_table_block: a border attribute too large to convert to float",
 };
+const SPACING_DIGITS: Raised = Raised {
+    exception: "ValueError",
+    note: "_table_spacing: int() of a cellspacing attribute of more than 4300 digits",
+};
+const SPACING_TOO_LARGE: Raised = Raised {
+    exception: "OverflowError",
+    note: "_table_spacing: a cellspacing attribute too large to convert to float",
+};
+/// `_OWN_SPACING`: on a table whose own `border-spacing` the book sets (`marks.rs`, #850).
+const OWN_SPACING: &str = "data-kfxgen-own-spacing";
 const NO_ALIGN: Raised = Raised {
     exception: "KeyError",
     note: "_cell_block_style: a header cell's paragraph whose block style has no align",
@@ -351,6 +361,10 @@ struct Built {
     anchor_offsets: PyValue,
     text: String,
     rows: PyValue,
+    /// Its own `border-collapse` is `collapse` (#850).
+    collapse: bool,
+    /// `_table_spacing`: ((horizontal, unit), (vertical, unit)), or None (#850).
+    spacing: PyValue,
     column_widths: PyValue,
     width: PyValue,
     bidi: PyValue,
@@ -460,6 +474,112 @@ fn width_pct(dom: &Dom, elem: NodeId, css: Option<&Resolved>) -> Result<Option<f
     }
     // "1.2.3%" or 400 digits: no width (b6d1fa5).
     Ok(number(number_text))
+}
+
+/// `_SPACING_UNITS`: a cell-spacing length's unit as Kindle Previewer 4.0.6 writes it (#850),
+/// its factor and symbol: px at 0.45pt, pt as it is, em kept in em. Any other unit is not read.
+fn spacing_unit(unit: &str) -> Option<(f64, &'static str)> {
+    match unit {
+        "px" => Some((0.45, "$318")),
+        "pt" => Some((1.0, "$318")),
+        "em" => Some((1.0, "$308")),
+        _ => None,
+    }
+}
+
+/// `re.fullmatch(r"(\d+(?:\.\d+)?|\.\d+)([a-z]*)", part)`: the number and the unit, or None.
+/// `\d` is a decimal digit of any script, as Python's.
+fn spacing_part(part: &str) -> Option<(&str, &str)> {
+    let digits = |s: &str| {
+        s.find(|c: char| py::digit_value(c).is_none())
+            .unwrap_or(s.len())
+    };
+    let int = digits(part);
+    let end = match part[int..].strip_prefix('.') {
+        Some(frac) => {
+            let n = digits(frac);
+            if n == 0 {
+                // "1." and ".": the point is in neither alternative, and not in `[a-z]`.
+                return None;
+            }
+            int + 1 + n
+        }
+        None if int == 0 => return None,
+        None => int,
+    };
+    let (number, unit) = part.split_at(end);
+    unit.bytes()
+        .all(|b| b.is_ascii_lowercase())
+        .then_some((number, unit))
+}
+
+/// `_table_spacing(table, css)`: a table's own cell spacing, (horizontal, vertical), each
+/// (number, unit symbol), or None for Previewer's default 0.9pt (#850). `declared` is the
+/// table's own `border-spacing` (`st.get`). Its `cellspacing` attribute (digits of any script,
+/// white space round them) wins where there is no `border-spacing` or only calibre's own
+/// `2px` (no [`OWN_SPACING`] mark); else one or two lengths in px, pt or em, one used both
+/// ways. `int()` raises past 4,300 digits, and its product with 0.45 past a float.
+fn table_spacing(
+    dom: &Dom,
+    table: NodeId,
+    declared: Option<&str>,
+) -> Result<Option<[(f64, &'static str); 2]>, Raised> {
+    // `re.fullmatch(r"\s*(\d+)\s*", table.get("cellspacing") or "")`.
+    let cellspacing = dom.attr(table, "cellspacing").and_then(|v| {
+        let v = py::strip(v);
+        (!v.is_empty() && v.chars().all(|c| py::digit_value(c).is_some())).then_some(v)
+    });
+    // `not table.get(_OWN_SPACING)`: an empty value is no mark.
+    let own = dom.attr(table, OWN_SPACING).is_some_and(|v| !v.is_empty());
+    let ua = declared == Some("2px") && !own;
+    if let Some(digits) = cellspacing
+        && (declared.is_none() || ua)
+    {
+        if digits.chars().count() > 4300 {
+            return Err(SPACING_DIGITS);
+        }
+        let ascii: String = digits
+            .chars()
+            .filter_map(|c| py::digit_value(c).map(|d| char::from(b'0' + d as u8)))
+            .collect();
+        // Correctly rounded, as Python converts an int to a float, which raises past the
+        // largest float; Rust's parse gives infinity there.
+        let px: f64 = ascii.parse().unwrap_or(f64::INFINITY);
+        if px.is_infinite() {
+            return Err(SPACING_TOO_LARGE);
+        }
+        let n = (px * 0.45, "$318");
+        return Ok(Some([n, n]));
+    }
+    let Some(declared) = declared else {
+        return Ok(None);
+    };
+    let mut out: Vec<(f64, &'static str)> = Vec::new();
+    for part in declared.split(py::is_space).filter(|p| !p.is_empty()) {
+        let part = part.to_lowercase();
+        let Some((number, unit)) = spacing_part(&part) else {
+            return Ok(None);
+        };
+        // INFALLIBLE: `spacing_part` gives digits with at most one point between them, which
+        // `float()` reads.
+        let Some(n) = py::py_float(number) else {
+            return Ok(None);
+        };
+        let unit = if unit.is_empty() && n == 0.0 {
+            "px"
+        } else {
+            unit
+        };
+        let Some((factor, symbol)) = spacing_unit(unit) else {
+            return Ok(None);
+        };
+        out.push((n * factor, symbol));
+    }
+    Ok(match out[..] {
+        [one] => Some([one, one]),
+        [horizontal, vertical] => Some([horizontal, vertical]),
+        _ => None,
+    })
 }
 
 /// `_cell_padding(css)`: a cell's padding per side, or None when it is the default on every
@@ -1797,6 +1917,24 @@ impl Walker<'_, '_, '_, '_> {
             .filter(|line| !line.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
+        let css = self.resolve(table)?;
+        // Its own border-collapse and cell spacing (#850).
+        let (collapse, declared) = match &css {
+            Some(css) => (
+                text_of(css.get("own-border-collapse")?) == "collapse",
+                css.get("border-spacing")?.and_then(PyValue::as_str),
+            ),
+            None => (false, None),
+        };
+        let spacing = match table_spacing(dom, table, declared)? {
+            Some(pair) => PyValue::Tuple(
+                pair.iter()
+                    .map(|&(n, unit)| PyValue::Tuple(vec![PyValue::Float(n), s(unit)]))
+                    .collect(),
+            ),
+            None => PyValue::None,
+        };
+        drop(css);
         let widths = std::mem::take(&mut job.widths);
         let column_widths = self.column_widths(table, &widths)?;
         let css = self.resolve(table)?;
@@ -1843,6 +1981,8 @@ impl Walker<'_, '_, '_, '_> {
             anchor_ids: every,
             text,
             rows: PyValue::List(rows),
+            collapse,
+            spacing,
             column_widths,
             width,
             bidi,
@@ -1950,6 +2090,8 @@ impl Walker<'_, '_, '_, '_> {
             (s("anchor_ids"), strs(&built.own)),
             (s("rows"), built.rows),
             (s("border"), job.table_border),
+            (s("collapse"), PyValue::Bool(built.collapse)),
+            (s("spacing"), built.spacing),
             (s("column_widths"), built.column_widths),
             (s("width"), built.width),
             (s("bidi"), built.bidi),

@@ -168,6 +168,17 @@ unpack or write. A run carrying two margins on one side, which no converter make
 model whose run's flags are `{("run-margin-left", ("1", "$308")), ("run-margin-left", ("2",
 "$308"))}`.
 
+## Table cell spacing of another shape
+
+The converter writes a table's `spacing` as None or two `(number, unit)` pairs, the number a
+float and the unit `$318` or `$308` (`_table_spacing`, `converter.py:4018` at kfxgen 1bf329c),
+and its `collapse` as a bool. The port reads `collapse` by its truth and a truthy `spacing` as
+pairs, the first two of them, as `_table_entry_keys`' `zip` does, each number an int or a
+finite float and each unit `$` and a number (above). Anything else is a `GenerateError::Model`
+naming the spacing, where kfxgen raises on most of it (a pair of another length, an infinite
+number when it serializes it) but writes a book for a bool number, which `round()` reads as 0
+or 1. A 400-digit `border-spacing` gives an infinite number: both fail the book.
+
 ## Contents entries of another shape
 
 The converter writes a chapter's `sub_entries` as dicts of a `title` string, a `key` string
@@ -547,7 +558,11 @@ native code: measured in Task 1e-1, it matched 50,000 class selectors on a file 
 elements in 0.23 s, and takes 0.06 s for `p` and 255 classes on 100,000 elements and 0.15 s for
 200 `*` compounds over 200 nested divs holding 100,000 elements, where the port stops after a
 few such selectors (`worst_case_selectors_are_refused`). A file with many of them converts in
-Calibre and is refused by the port.
+Calibre and is refused by the port. kfxgen's marks before the flattener (`convert/marks.rs`)
+match their rules' selectors again, and those steps count too: a file of 10,000 tables under
+1,300 `border-spacing` rules no index narrows (`body > table:not(.xN)`) takes 52 million steps
+in the first cascade and passes the limit in `mark_table_spacing`, where kfxgen 1bf329c
+converts it in 23 s (`spacing_rules_past_the_selector_work_are_refused_in_the_mark`).
 
 ## Chapter headings in other namespaces
 

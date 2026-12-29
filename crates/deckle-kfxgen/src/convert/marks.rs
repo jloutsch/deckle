@@ -2,12 +2,13 @@
 //! kfxgen's marks on a spine file, made after Calibre's first cascade and before its flattener
 //! (phase 3 Task 5). Calibre's `CSSFlattener` calls the output plugin's
 //! `specialize_css_for_output(item, stylizer)` on each file just before flattening it; kfxgen's
-//! (`plugin/__init__.py`) runs `mark_source_classes`, `mark_link_state_colours` and
-//! `mark_vertical_margins` (`plugin/kfxgen/converter.py`, kfxgen `ad38ec8`; GPL v3, `NOTICE`),
+//! (`plugin/__init__.py`) runs `mark_source_classes`, `mark_link_state_colours`,
+//! `mark_vertical_margins` (`plugin/kfxgen/converter.py`, kfxgen `ad38ec8`; GPL v3, `NOTICE`)
+//! and `mark_table_spacing` (kfxgen `1bf329c`),
 //! which write `data-kfxgen-*` attributes the converter reads once the classes are renamed and
 //! the book's own CSS is gone.
 //!
-//! Hostile input: each function walks the tree once, as a loop. The two that match selectors
+//! Hostile input: each function walks the tree once, as a loop. The three that match selectors
 //! build one [`DocIndex`] of the file each and run each rule's selector once over the whole
 //! file, as the cascade does, never once per element; their steps are charged on from the
 //! first cascade's ([`deckle_limits::MAX_SELECTOR_WORK`] for the file, and through the
@@ -39,6 +40,8 @@ const V_UA: &str = "data-kfxgen-v-ua";
 const HORIZONTAL: &str = "data-kfxgen-horizontal";
 /// On the first vertical-rl element inside such a horizontal one (#247).
 const VERTICAL: &str = "data-kfxgen-vertical";
+/// On a table whose own `border-spacing` the book sets (#850).
+const OWN_SPACING: &str = "data-kfxgen-own-spacing";
 
 /// `_FRONT_MATTER`.
 const FRONT_MATTER: [&str; 5] = [
@@ -78,13 +81,14 @@ const OTHER_STATES: [&str; 14] = [
     "target-within",
 ];
 
-/// `specialize_css_for_output`: the three marks on `dom`, in kfxgen's order, from `first`, the
+/// `specialize_css_for_output`: the four marks on `dom`, in kfxgen's order, from `first`, the
 /// file's first cascade, whose selector steps and units this goes on charging. Run it after
 /// [`crate::css::cascade`] and before [`crate::css::flatten`].
 pub(crate) fn mark(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Error> {
     mark_source_classes(dom);
     mark_link_state_colours(dom, first)?;
-    mark_vertical_margins(dom, first)
+    mark_vertical_margins(dom, first)?;
+    mark_table_spacing(dom, first)
 }
 
 /// `mark_source_classes`: the root marked, and each element's class tokens and `align=` as the
@@ -298,6 +302,47 @@ fn mark_vertical_margins(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Erro
     }
     for (e, name, value) in marks {
         dom.set_attr(e, name, Some(&value));
+    }
+    Ok(())
+}
+
+/// `mark_table_spacing`: each table whose `style` holds `border-spacing` (in any case), or that
+/// a rule of the book's setting `border-spacing` selects, is marked [`OWN_SPACING`]. calibre's
+/// user agent sheet gives every table `border-spacing: 2px`, which a `cellspacing` attribute
+/// beats, and the book's own 2px does not (#850). A selector `Select` refuses is skipped, unlike
+/// in [`mark_vertical_margins`]: kfxgen reads each select inside a `try` in its loop.
+fn mark_table_spacing(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Error> {
+    let tables: Vec<NodeId> = dom
+        .descendants()
+        .filter(|&e| dom.tag(e) == "table")
+        .collect();
+    if tables.is_empty() {
+        return Ok(());
+    }
+    let mut own = vec![false; dom.node_count()];
+    for &e in &tables {
+        let style = dom.attr(e, "style").unwrap_or("").to_lowercase();
+        own[e.index()] = style.contains("border-spacing");
+    }
+    let index = DocIndex::new(dom);
+    index.spend(first.spent.work);
+    for r in &first.rules {
+        // `not rule[0] or rule[0][0] == 0`: a sort key is never empty, so the user agent's.
+        if r.origin == Origin::UserAgent || !r.decls.iter().any(|(k, _)| k == "border-spacing") {
+            continue;
+        }
+        let Parsed::Ok { selector, .. } = parse_selector(&r.selector) else {
+            continue;
+        };
+        for e in select(&selector, dom, &index)? {
+            own[e.index()] = true;
+        }
+    }
+    first.spent.work = index.work();
+    for e in tables {
+        if own[e.index()] {
+            dom.set_attr(e, OWN_SPACING, Some("1"));
+        }
     }
     Ok(())
 }

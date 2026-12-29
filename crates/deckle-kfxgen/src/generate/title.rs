@@ -306,6 +306,8 @@ mod tests {
             rows,
             anchor_keys: Vec::new(),
             border: None,
+            collapse: false,
+            spacing: [None, None],
             column_widths: None,
             width: None,
             bidi: None,
