@@ -1076,7 +1076,11 @@ crate.
   26 MB (pg86).
 - An SVG file of the manifest, and an `<svg>` drawn only with shapes in a spine page (not in
   another `<svg>`, in a page that is not itself an SVG), refuse the book (`Error::Unsupported`,
-  "SVG pictures"), even where no text shows it. kfxgen draws them with Qt.
+  "SVG pictures"), even where no text shows it. kfxgen draws them with Qt. Since 3b4340d it
+  draws a manifest SVG after the chapters, no larger than the largest em size the chapters'
+  pictures show it at (`_drawn_picture_px`, 53.3 px to the em); that bound is not ported, as
+  the port draws no SVG. The port refuses them before the chapters, so a book with an SVG
+  whose chapters kfxgen also refuses (math, say) is refused here for the SVG.
 - When several manifest pictures have "cover" in their id or href and the book names no other
   cover, the port takes the first by href. calibre's manifest is a set, so which one kfxgen
   takes varies from run to run.
@@ -1112,7 +1116,8 @@ crate.
   family holding one gets another `css_family` and name hash than in kfxgen. Smallest input:
   `font-family: "\16EA0 x"`.
 - `KFXGEN_MAX_FONT_BYTES` is not read; the cap is its default, 50 MiB. kfxgen's warnings for a
-  skipped face are not reported.
+  skipped face are not reported, "Skipping @font-face rule with no font-family" (182f4df)
+  among them.
 
 ## Added files of one name
 
@@ -1208,8 +1213,8 @@ differ from it here:
   decoded", where kfxgen prints calibre's message.
 - The read-aloud narration is looked for in the OPF Calibre reads (the container's first);
   kfxgen reads every OPF the container names.
-- kfxgen's `log.info` lines and the font table's messages about skipped faces are not
-  returned.
+- kfxgen's `log.info` lines and the font table's messages about skipped faces (one with no
+  font-family too, 182f4df) are not returned.
 - The warnings are bounded where kfxgen logs every one in full: a title, file name or link
   from the book is cut at 200 characters (`MAX_WARNING_CHARS`), ending "…", and past 999
   warnings the 1,000th line (`MAX_WARNINGS`) only counts the rest ("and N more warnings").

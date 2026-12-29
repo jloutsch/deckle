@@ -6,7 +6,7 @@
 
 use deckle_kfxgen::convert::{
     Flag, Flags, Raised, Segment, Span, css_letter_spacing, css_link_colour, css_rgb,
-    css_text_colour, normalize_runs_with_anchors, parse_css_length, parse_style,
+    css_text_colour, ex_as_em, normalize_runs_with_anchors, parse_css_length, parse_style,
     parse_vertical_align, parse_weight,
 };
 use deckle_kfxgen::pyvalue::PyValue;
@@ -94,6 +94,7 @@ fn ours(name: &str, args: &[PyValue], row: &PyValue) -> PyValue {
             length(parse_css_length(text(&args[0]), negative))
         }
         "parse_vertical_align" => parse_vertical_align(text(&args[0])).map_or(PyValue::None, s),
+        "ex_as_em" => s(&ex_as_em(text(&args[0]))),
         "css_rgb" => opt_int(ok(css_rgb(text(&args[0])), row)),
         "css_text_colour" => {
             let background = match &args[1] {
@@ -140,7 +141,7 @@ fn every_row_of_the_unit_table_matches() {
             rows += 1;
         }
     }
-    assert_eq!(rows, 349, "rows read");
+    assert_eq!(rows, 366, "rows read");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

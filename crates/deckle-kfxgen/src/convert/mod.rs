@@ -50,7 +50,7 @@ pub use initial::initial;
 pub use inline::{Serials, Walk};
 pub use inline_style::{
     Flag, Flags, Raised, Segment, Span, css_letter_spacing, css_link_colour, css_rgb,
-    css_text_colour, normalize_runs_with_anchors, parse_css_length, parse_vertical_align,
+    css_text_colour, ex_as_em, normalize_runs_with_anchors, parse_css_length, parse_vertical_align,
 };
 pub use notes::{book_link_targets, footnote_keys, note_pair_ids, note_target_ids};
 pub use options::ConvertOptions;
@@ -84,9 +84,10 @@ pub struct Converted {
 
 /// kfxgen's `convert_oeb_to_kfx` up to the generator, on the EPUB at `path`: the metadata
 /// (with the landmarks and page list, which kfxgen works out last; neither can fail or log, so
-/// the order does not show), the cover and pictures, the chapters (a second pass printing the
-/// contents listings when the first leaves the book no contents page), the split by writing
-/// mode, the fonts, then the footnotes. `display_dims` is always empty, as kfxgen passes it.
+/// the order does not show), the cover, the chapters (a second pass printing the contents
+/// listings when the first leaves the book no contents page), the split by writing mode, the
+/// pictures and the cover's picture (3b4340d), the fonts, then the footnotes. A book holding
+/// an SVG picture is refused before the chapters (`DIVERGENCES.md`). `display_dims` is always empty, as kfxgen passes it.
 ///
 /// Errors: the book cannot be read ([`Error::Book`]), uses what the port refuses
 /// ([`Error::Unsupported`]), passes one of its limits ([`Error::TooLarge`]), or shows nothing
@@ -122,14 +123,17 @@ pub fn convert_into(
             format!("  Spine item {href:?} is not a document: left out"),
         );
     }
-    let pictures = images(&book, path, opts)?;
-    warn_all(warnings, pictures.warnings);
-    let cover_href = pictures.cover_href.as_deref();
-    let chapters = chapters(&mut book, &opf, opts, cover_href, &a.title, warnings)?;
+    let mut cover = images::find_cover(&book, path, opts)?;
+    warn_all(warnings, cover.take_warnings());
+    let chapters = chapters(&mut book, &opf, opts, cover.href(), &a.title, warnings)?;
     if let Some(w) = media_warning(&book) {
         warn(warnings, w);
     }
     let chapters = split_by_writing_mode(chapters)?;
+    // After the chapters, as kfxgen 3b4340d reads them: a chapter's refusal wins over a
+    // picture's, and the pictures' warnings follow the chapters'.
+    let pictures = cover.pictures(&book)?;
+    warn_all(warnings, pictures.warnings);
     let font_table = font_table(&book, path, opts)?;
     let budgets = TextBudget::for_book(book.files.len());
     let footnotes =
@@ -251,8 +255,8 @@ pub(crate) fn cut(s: &str) -> Cow<'_, str> {
 
 /// The kfxgen release and commit the port follows, as a model names them. The commit is the
 /// one the fixtures were dumped from, `fixtures/kfxgen/README.md`.
-const KFXGEN_VERSION: &str = "5.24.0";
-const KFXGEN_COMMIT: &str = "182f4df";
+const KFXGEN_VERSION: &str = "5.25.0";
+const KFXGEN_COMMIT: &str = "3b4340d";
 
 /// `extract_chapters_from_oeb` and its rerun (`_with_listings_kept`): the files' blocks
 /// assembled into chapters, read again printing the contents listings when dropping them

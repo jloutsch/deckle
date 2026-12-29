@@ -808,7 +808,7 @@ pub fn parse_css_length(value: &str, negative: bool) -> Option<(String, &'static
     let factor = match unit.as_str() {
         "in" => Some((72.0, "pt")),
         "cm" => Some((10.0, "mm")),
-        "ex" => Some((0.44, "em")),
+        "ex" => Some((EX_AS_EM, "em")),
         _ => None,
     };
     let (mut mag, unit) = match factor {
@@ -822,6 +822,41 @@ pub fn parse_css_length(value: &str, negative: bool) -> Option<(String, &'static
     }
     // Every unit the pattern takes, lowered, is one the table has.
     kfx_unit(unit).map(|sym| (mag, sym))
+}
+
+/// `_UNIT_AS["ex"]`: 1ex is 0.44em, as Kindle Previewer 4.0.3 reads it (#486).
+const EX_AS_EM: f64 = 0.44;
+
+/// `ex_as_em(value)` (3b4340d): `value` with an ex length written in em, as
+/// [`parse_css_length`] reads ex, else `value` as it is. The length is
+/// `\s*([-+]?(?:\d+(?:\.\d+)?|\.\d+))ex\s*`, matched whole, `re.I`, its digits and white space
+/// of any script; one whose magnitude is no finite number (400 digits) is left as it is. The
+/// magnitude is written to four places, trailing zeros and point taken off: `-0.0001ex` is
+/// `-0em`.
+pub fn ex_as_em(value: &str) -> Cow<'_, str> {
+    let digits = |s: &str| s.find(|c| !is_decimal(c)).unwrap_or(s.len());
+    let s = value.trim_start_matches(py::is_space);
+    let sign = usize::from(s.starts_with(['+', '-']));
+    let body = &s[sign..];
+    let whole = digits(body);
+    let end = match body[whole..].strip_prefix('.') {
+        Some(frac) if digits(frac) > 0 => whole + 1 + digits(frac),
+        // "1." is no number, and nothing else can follow the digits but "ex".
+        Some(_) => return Cow::Borrowed(value),
+        None if whole == 0 => return Cow::Borrowed(value),
+        None => whole,
+    };
+    let rest = &body[end..];
+    let is_ex = rest.get(..2).is_some_and(|u| u.eq_ignore_ascii_case("ex"))
+        && rest[2..].chars().all(py::is_space);
+    let Some(n) = is_ex.then(|| number(&s[..sign + end])).flatten() else {
+        return Cow::Borrowed(value);
+    };
+    // Rounded half to even on the exact value, as Python's `:.4f`; never infinite, as n is
+    // finite and the factor under 1.
+    let mag = format!("{:.4}", n * EX_AS_EM);
+    let mag = mag.trim_end_matches('0').trim_end_matches('.');
+    Cow::Owned(format!("{mag}em"))
 }
 
 /// `number(text)`: `text` as a finite float, or None (b6d1fa5). A pattern such as `[\d.]+`

@@ -157,7 +157,7 @@ fn picture_sets_match_every_model() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // pictures_more's GIF, CMYK JPEG and oversize PNG, and the 17 transparent_pngs drew onto
     // white, are the 20 kfxgen made.
-    assert_eq!((as_in_the_book, made), (66, 20));
+    assert_eq!((as_in_the_book, made), (72, 20));
 }
 
 /// `transparent_pngs` (kfxgen 2c1e339): a palette PNG kfxgen drew onto white in its palette is
@@ -1407,4 +1407,148 @@ fn a_book_whose_pictures_pass_the_byte_limit_together_is_refused() {
         ),
         other => panic!("{:?}", other.map(|i| i.images.len())),
     }
+}
+
+/// The chapters' texts of a converted book's model.
+fn chapter_texts(model: &deckle_kfxgen::load::Model) -> Vec<String> {
+    let args = dict(&model.args);
+    (args["chapters"].as_list().unwrap().iter())
+        .map(|ch| dict(ch)["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A picture sized and shifted in ex is sized and shifted in em, 0.44em to the ex, as kfxgen
+/// 3b4340d writes it (`ex_as_em`; its `test_svg_drawn_size.py` values, and Python's for the
+/// rest). Before, an ex size was no size and an ex shift no shift.
+#[test]
+fn a_picture_sized_in_ex_is_sized_in_em() {
+    assert_eq!(convert::ex_as_em("2.471ex"), "1.0872em");
+    assert_eq!(convert::ex_as_em("-0.025ex"), "-0.011em");
+    assert_eq!(convert::ex_as_em(".5ex"), "0.22em");
+    assert_eq!(convert::ex_as_em("10EX"), "4.4em");
+    for kept in [
+        "1.5em",
+        "3px",
+        "auto",
+        "1.2.3ex",
+        "",
+        "1.ex",
+        "2e1ex",
+        "2\u{2003}ex",
+    ] {
+        assert_eq!(convert::ex_as_em(kept), kept);
+    }
+    // `\d` takes any script's digits, `\s` any white space, U+001C too.
+    assert_eq!(convert::ex_as_em("\u{661}ex"), "0.44em");
+    assert_eq!(convert::ex_as_em("\u{661}.\u{665}ex"), "0.66em");
+    assert_eq!(convert::ex_as_em("\u{2003}2ex\u{2003}"), "0.88em");
+    assert_eq!(convert::ex_as_em("2ex\u{1c}"), "0.88em");
+    // Rounded to four places, a tiny one keeps its sign.
+    assert_eq!(convert::ex_as_em("-0.0001ex"), "-0em");
+    assert_eq!(convert::ex_as_em("0.00005ex"), "0em");
+    // 400 digits read as infinity: no number, so as it is. 1e307 is written out whole.
+    let huge = format!("{}ex", "9".repeat(400));
+    assert_eq!(convert::ex_as_em(&huge), huge);
+    let big = format!("1{}ex", "0".repeat(307));
+    let big = convert::ex_as_em(&big);
+    assert_eq!(big.len(), 309);
+    assert!(big.starts_with("43999999999999998886406552067604189040718445828546"));
+    assert!(big.ends_with("em"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let png = encode(&picture(20, 26), ImageFormat::Png);
+    let path = dir.path().join("book.epub");
+    let body = r#"<p>Let <img src="a.png" alt="d" style="width:2.471ex; height:1.595ex"/> be.</p><p>A <img src="b.png" alt="f" style="height:4.588ex; vertical-align:-1.552ex"/> fraction.</p><div><img src="c.png" alt="block" style="height:10ex"/></div><p><img src="d.png" alt="neg" style="width:-2ex"/></p>"#;
+    let items: String = ["a", "b", "c", "d"]
+        .iter()
+        .map(|n| format!(r#"<item id="{n}" href="{n}.png" media-type="image/png"/>"#))
+        .collect();
+    let files: Vec<(&str, &[u8])> = ["a.png", "b.png", "c.png", "d.png"]
+        .iter()
+        .map(|n| (*n, &png[..]))
+        .collect();
+    write_epub(&path, "", &items, body, &files);
+    let mut warnings = Vec::new();
+    let model = convert::convert_into(&path, &ConvertOptions::default(), &mut warnings).unwrap();
+    let text = chapter_texts(&model).concat();
+    for token in [
+        "\0IMG\x01a.png\x01d\x01w=1.0872em\x01\x01h=0.7018em\0",
+        "\0IMG\x01b.png\x01f\x01h=2.0187em\x01\x01h=2.0187em;va=-0.6829em\0",
+        "\0IMG\x01c.png\x01block\x01h=4.4em\x01\x01h=4.4em\0",
+        // A negative width is no size: `_img_size` takes no sign.
+        "\0IMG\x01d.png\x01neg\0",
+    ] {
+        assert!(text.contains(token), "{token:?} not in {text:?}");
+    }
+}
+
+/// A PNG whose header claims 10,001 × 10,000 pixels, which refuses the book.
+fn png_claiming_100_megapixels() -> Vec<u8> {
+    let mut png = encode(&picture(8, 8), ImageFormat::Png);
+    png[16..20].copy_from_slice(&10_001u32.to_be_bytes());
+    png[20..24].copy_from_slice(&10_000u32.to_be_bytes());
+    fix_png_crc(&mut png, 8);
+    png
+}
+
+/// kfxgen 3b4340d reads the pictures after the chapters: a book whose chapters are refused
+/// and whose picture is too large is refused for the chapters (math, here), not the picture.
+#[test]
+fn a_chapter_refusal_wins_over_a_picture_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let png = png_claiming_100_megapixels();
+    let items = r#"<item id="p" href="p.png" media-type="image/png"/>"#;
+    let body = r#"<p><img src="p.png" alt=""/></p><p>x <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>y</mi></math></p>"#;
+    write_epub(&path, "", items, body, &[("p.png", &png)]);
+    let mut warnings = Vec::new();
+    match convert::convert_into(&path, &ConvertOptions::default(), &mut warnings) {
+        Err(Error::Unsupported { feature, file }) => {
+            assert_eq!((feature, file.as_str()), ("math", "c.xhtml"));
+        }
+        other => panic!("{:?}", other.map(drop)),
+    }
+    // Without the math the picture refuses it.
+    let body = r#"<p><img src="p.png" alt=""/></p>"#;
+    write_epub(&path, "", items, body, &[("p.png", &png)]);
+    match convert::convert_into(&path, &ConvertOptions::default(), &mut Vec::new()) {
+        Err(Error::TooLarge { what }) => assert!(what.contains("p.png"), "{what}"),
+        other => panic!("{:?}", other.map(drop)),
+    }
+    // An SVG is still refused before the chapters (DIVERGENCES.md).
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#;
+    let items = r#"<item id="p" href="p.svg" media-type="image/svg+xml"/>"#;
+    let body = r#"<p><img src="p.svg" alt=""/></p><p>x <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>y</mi></math></p>"#;
+    write_epub(&path, "", items, body, &[("p.svg", svg)]);
+    match convert::convert_into(&path, &ConvertOptions::default(), &mut Vec::new()) {
+        Err(Error::Unsupported { feature, .. }) => assert_eq!(feature, "SVG pictures"),
+        other => panic!("{:?}", other.map(drop)),
+    }
+}
+
+/// kfxgen 3b4340d's order of warnings: the cover's, said finding it, before the chapters';
+/// the pictures' after them (here after the audio and video one, said once the chapters are
+/// read).
+#[test]
+fn picture_warnings_follow_the_chapters_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let png = encode(&picture(8, 8), ImageFormat::Png);
+    let words = b"just some words, not a picture at all, long enough to be over a hundred bytes as a cover candidate must be";
+    let items = r#"<item id="cov" href="cover.png" media-type="image/png"/><item id="p" href="p.png" media-type="image/png"/><item id="t" href="text.png" media-type="image/png"/>"#;
+    let meta = r#"<meta name="cover" content="cov"/>"#;
+    // Calibre keeps only the manifest files something uses.
+    let body = r#"<p><img src="p.png" alt=""/><img src="text.png" alt=""/></p><video src="v.mp4">A clip.</video>"#;
+    let files: [(&str, &[u8]); 3] = [("cover.png", words), ("p.png", &png), ("text.png", words)];
+    write_epub(&path, meta, items, body, &files);
+    let mut warnings = Vec::new();
+    convert::convert_into(&path, &ConvertOptions::default(), &mut warnings).unwrap();
+    let at = |what: &str| {
+        (warnings.iter().position(|w| w.contains(what)))
+            .unwrap_or_else(|| panic!("{what}: {warnings:?}"))
+    };
+    let candidate = at("Skipping cover candidate \"cover.png\"");
+    let media = at("Left out, since kfxgen writes no audio or video");
+    let picture = at("Skipping image \"text.png\"");
+    assert!(candidate < media && media < picture, "{warnings:?}");
 }

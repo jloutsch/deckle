@@ -21,7 +21,7 @@ use regex::Regex;
 
 use super::href::{is_unsafe, resolve_doc_path};
 use super::inline::{keyword, text_of, words};
-use super::inline_style::{number, parse_css_length};
+use super::inline_style::{ex_as_em, number, parse_css_length};
 use super::resolver::{Resolved, Resolver};
 use super::{Error, ItemError};
 use crate::css;
@@ -184,8 +184,8 @@ fn get<'r>(css: Option<&'r Resolved>, key: &str) -> Result<Option<&'r PyValue>, 
 }
 
 /// `_img_size_hint(elem, style_resolver)`, given the element's resolved style: `w=<width>`,
-/// else `h=<height>`, from the CSS or else the attribute, when it is a length the hint
-/// accepts; None for the natural size.
+/// else `h=<height>`, from the CSS or else the attribute, an ex length written in em
+/// ([`ex_as_em`], 3b4340d), when it is a length the hint accepts; None for the natural size.
 pub(crate) fn img_size_hint(
     dom: &Dom,
     elem: NodeId,
@@ -199,8 +199,8 @@ pub(crate) fn img_size_hint(
             }
             v => text_of(v),
         };
-        let raw = py::strip(&raw);
-        if !raw.is_empty() && raw != "auto" && is_img_size(raw) {
+        let raw = ex_as_em(py::strip(&raw));
+        if !raw.is_empty() && raw != "auto" && is_img_size(&raw) {
             return Ok(Some(format!("{}={raw}", &axis[..1])));
         }
     }
@@ -220,8 +220,9 @@ const INLINE_VALIGNS: [&str; 8] = [
 ];
 
 /// `_img_inline_extras(elem, style_resolver)`, given the element's resolved style:
-/// `h=…;va=…;ml=…;mr=…;c=…` (each when it applies), or None. kfxgen raises where
-/// `parse_css_length` does on a side margin.
+/// `h=…;va=…;ml=…;mr=…;c=…` (each when it applies), or None, the height and vertical-align
+/// in ex written in em ([`ex_as_em`], 3b4340d). kfxgen raises where `parse_css_length` does on
+/// a side margin.
 pub(crate) fn img_inline_extras(
     dom: &Dom,
     elem: NodeId,
@@ -234,12 +235,13 @@ pub(crate) fn img_inline_extras(
     } else {
         height
     };
-    let raw = py::strip(&raw);
-    if is_img_size(raw) {
+    let raw = ex_as_em(py::strip(&raw));
+    if is_img_size(&raw) {
         out.push(format!("h={raw}"));
     }
     let valign = keyword(css, "vertical-align")?;
-    if INLINE_VALIGNS.contains(&valign.as_str()) || is_valign_length(&valign) {
+    let valign = ex_as_em(&valign);
+    if INLINE_VALIGNS.contains(&&*valign) || is_valign_length(&valign) {
         out.push(format!("va={valign}"));
     }
     for (side, key) in [("margin-left", "ml"), ("margin-right", "mr")] {

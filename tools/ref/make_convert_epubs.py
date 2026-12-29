@@ -60,6 +60,11 @@ One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
   with a margin, a fill, display: none, words of their own, and a list) and one of 300
   (calibre keeps about 256 levels).
 
+And for kfxgen 3b4340d:
+
+- pictures_ex.epub (3b4340d): PNGs sized and shifted in ex among words, as a block (`10EX`),
+  by a width attribute, with a negative width, and as a block in a vertical-rl page.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -1086,6 +1091,45 @@ def deep_nesting(out):
     )
 
 
+def pictures_ex(out):
+    """Pictures sized and shifted in ex, which kfxgen 3b4340d writes in em (kfxgen #844): among
+    words, as a block, by an attribute, a negative width, and a block picture in vertical-rl."""
+    words = page(
+        "Ex",
+        "<h1>Pictures in ex</h1>\n"
+        '<p>Let <img src="a.png" alt="d" '
+        'style="vertical-align:-0.5ex; width:1.176ex; height:1.595ex"/> be small.</p>\n'
+        '<p>A <img src="b.png" alt="f" style="height:4.588ex; vertical-align:-1.552ex"/> '
+        "fraction.</p>\n"
+        '<div><img src="c.png" alt="block" style="height:10EX"/></div>\n'
+        '<p><img src="d.png" alt="attr" width="3ex"/></p>\n'
+        '<p><img src="e.png" alt="neg" style="width:-2ex; vertical-align:.5ex"/></p>',
+    )
+    vertical = page(
+        "縦書き",
+        "<h1>縦書き</h1>\n<p>縦書きの文章です。</p>\n"
+        '<div><img src="f.png" alt="縦" style="height:2ex"/></div>',
+        lang="ja",
+        body_attrs=' class="vrl"',
+    )
+    css = CSS + ".vrl { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl }\n"
+    book(
+        out,
+        "pictures_ex",
+        "Pictures in Ex",
+        [("words", "Ex", words), ("vertical", "縦書き", vertical)],
+        files=[
+            ("a.png", png(20, 26, rgb=(200, 40, 40))),
+            ("b.png", png(40, 60, rgb=(40, 160, 40))),
+            ("c.png", png(300, 200, grey=0x50)),
+            ("d.png", png(30, 20, rgb=(40, 40, 200))),
+            ("e.png", png(16, 16, grey=0xA0)),
+            ("f.png", png(200, 300, rgb=(160, 120, 40))),
+        ],
+        css=css,
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1106,6 +1150,7 @@ def main(out):
         shifts,
         unreadable_values,
         deep_nesting,
+        pictures_ex,
     ):
         build(out)
 
