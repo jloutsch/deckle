@@ -896,12 +896,13 @@ fn nested_headings_are_tested_once_each() {
         .join()
         .unwrap();
     timed("250 nested headings of 4 MB", || mark_chapters(&mut dom));
-    // "Chapter" ends each heading's text, with no space after it: none matches.
-    assert!(marks(&dom).is_empty());
+    // Calibre 9.21's `\b(chapter|...)\b` finds "Chapter" at the end of each heading's text.
+    // The first two chapters at the start of the body get no mark.
+    assert_eq!(marks(&dom).len(), 248);
     let toc = timed("250 nested headings listed", || {
         generated_toc(&mut [("OEBPS/a.xhtml", true, &mut dom)])
     });
-    assert!(toc.is_empty());
+    assert_eq!(toc.len(), 250);
 }
 
 #[test]

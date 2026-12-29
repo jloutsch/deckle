@@ -124,7 +124,7 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures.len()
     );
     assert_eq!(files, 226);
-    assert_eq!(calls + skipped, 2099);
+    assert_eq!(calls + skipped, 2101);
 }
 
 /// What [`compare_inline`] compared, and the serial counters it moved.
