@@ -2,9 +2,10 @@
 
 Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference for the native
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
-kfxgen commit `8402740` (v5.26.0; it followed `d43b54f`, 5.24.0 plus #753 to #799, until
+kfxgen commit `77a0698` (v5.26.0 plus #868; it followed `8402740`, v5.26.0, until 2026-12-30,
+`d43b54f`, 5.24.0 plus #753 to #799, until
 2026-12-29, and `ad38ec8`, 5.24.0 plus #753 to #778, until 2026-11-18). `models/`, `cascade/` and
-`convert/` were dumped from `8402740`, under calibre 9.21.0 (since 2026-12-29; before that 9.18.0),
+`convert/` were dumped from `77a0698`, under calibre 9.21.0 (since 2026-12-29; before that 9.18.0),
 with Deckle's own hook (`tools/ref/kfxgen_hook/`). Nothing in the kfxgen repo is changed.
 
 Calibre 9.21.0 reads a book's CSS with kgcss 1.5.0 (`kgcss.parse_stylesheet`, `kgcss.matching.Select`,
@@ -24,9 +25,9 @@ synthetic EPUBs (`tests/fixtures/golden/inputs.py`) without Calibre, through
 | `body_images.kfx` | `6cd2d5426d20092e` |
 | `table_cells.kfx` | `2b646ac746a8baf9` |
 
-Regenerate: `git -C <kfxgen> show 8402740:tests/fixtures/golden/expected/<name>.kfx > golden/<name>.kfx`
+Regenerate: `git -C <kfxgen> show 77a0698:tests/fixtures/golden/expected/<name>.kfx > golden/<name>.kfx`
 (`body_images.kfx` changed at `f605dd6`, #769; the others are as at `4b81651`; none changed from
-`d43b54f` to `8402740`).
+`d43b54f` to `77a0698`).
 
 **Found (phase 1, task 1):** `read_kfx` then `write_kfx` with `WriteOptions::from_doc`
 reproduces all four byte for byte. kfxgen's container framing is the same as kfxlib's, so the
@@ -53,9 +54,9 @@ give the same `expected.kfx`, and the same `model.json` but for the order of the
 argument of a book with several pictures, which calibre lists in another order from run to run
 (`block_picture_769`, `block_picture_770`, `pictures_side_by_side_766` and
 `vertical_pictures_761` on 2026-11-14, and `transparent_pngs` too on 2026-11-18; the committed
-models were kept). The script needs kfxgen `8402740` or later (the commit the port follows), and
+models were kept). The script needs kfxgen `77a0698` or later (the commit the port follows), and
 stops on a `KFXGEN_REF` that doesn't contain it. It exports commit `KFXGEN_REF` (default
-`8402740`) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
+`77a0698`) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
 `git archive`, puts the hook into the export
 (`tools/ref/kfxgen_hook/inject.py` adds a call at the top of `generate_full_book`, and the two
 calls `cascade/` needs, and stops if an anchor line has moved), and builds the Calibre plugin from that export. kfxgen's `convert`
@@ -286,7 +287,7 @@ The same command also runs `corpus_cascade`, which reads each book with `book::r
 compares it with its `cascade/` dump as `book::read_book_matches_every_dump` compares the
 fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from the corpus
 folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
-was made again under calibre 9.21.0 from kfxgen `8402740` on 2026-12-29, and all nine books
+was made again under calibre 9.21.0 from kfxgen `77a0698` on 2026-12-30, and all nine books
 match: `corpus_is_byte_identical`, `corpus_matches_calibre`, `corpus_matches_kfxgen`,
 `corpus_finishes_like_kfxgen` and `the_corpus_converts_through_epub_to_kfx` pass.
 

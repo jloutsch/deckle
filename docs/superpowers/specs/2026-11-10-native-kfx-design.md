@@ -62,8 +62,8 @@ Deckle binary with no Python, no Calibre and no Previewer.
 
 - License GPL-3.0-or-later, SPDX header on every new source file. The port is a derivative of
   kfxgen; `About.tsx:122` already credits kfxgen.
-- **Pinned upstream:** kfxgen 5.26.0, commit `8402740` (`d43b54f`, 5.24.0 plus #753 to #799,
-  until 2026-12-29; `ad38ec8`, 5.24.0 plus #753 to #778, until 2026-11-18). Recorded in
+- **Pinned upstream:** kfxgen 5.26.0, commit `77a0698` (5.26.0 plus #868; `8402740`, 5.26.0, until
+  2026-12-30; `d43b54f`, 5.24.0 plus #753 to #799, until 2026-12-29; `ad38ec8`, 5.24.0 plus #753 to #778, until 2026-11-18). Recorded in
   `crates/deckle-kfxgen/src/lib.rs`, `tools/ref/kfxgen_models.sh` (`KFXGEN_REF`) and
   `fixtures/kfxgen/README.md`.
 - Reuse `deckle-kfx` for Ion, symbols, fragments, container read/write, metadata stamping,
@@ -217,9 +217,9 @@ WOFF2 fonts, tables holding `epub:switch`, list numbers too large.
 ## Keeping up with kfxgen
 
 kfxgen is still changing (5.24.0 shipped on 2026-11-11, with #753 to #778 after it). The port
-targets `8402740` (5.26.0). A sync is its own task: run `KFXGEN_REF=<new> tools/ref/kfxgen_models.sh` (it
+targets `77a0698` (5.26.0 plus #868). A sync is its own task: run `KFXGEN_REF=<new> tools/ref/kfxgen_models.sh` (it
 exports that commit and injects Deckle's dump hook; kfxgen itself is only read), list
-`git log 8402740..<new>` in kfxgen for files under `plugin/kfxgen/`, port each change, and set
+`git log 77a0698..<new>` in kfxgen for files under `plugin/kfxgen/`, port each change, and set
 the new commit in the script, the fixtures README and `crates/deckle-kfxgen/src/lib.rs`. The
 model JSON carries a `schema` number; a kfxgen change to the model bumps it.
 

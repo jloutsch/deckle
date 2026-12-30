@@ -15,7 +15,7 @@ use deckle_kfxgen::convert::{
     inline_blocks_as_spans, page_width, rename_by_display,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
-use deckle_kfxgen::generate::{GenerateError, generate};
+use deckle_kfxgen::generate::generate;
 use deckle_kfxgen::pyvalue::PyValue;
 use deckle_limits::MAX_BOOK_BLOCKS;
 
@@ -827,7 +827,7 @@ fn a_long_paragraph_in_nested_margined_divs_is_read_once() {
 
 /// `n` paragraphs holding only a picture inside 250 nested divs, each div with side margins
 /// of a whole number `digits + 1` long (calibre keeps a whole number's digits, and rounds a
-/// fraction to six places; past 308 digits kfxgen 3641f3d reads no margin).
+/// fraction to six places; past `MAX_NUMBER`, 10 digits, kfxgen 77a0698 reads no margin).
 fn pictures_in_long_margined_divs(n: usize, digits: usize) -> deckle_kfxgen::book::File {
     let (mut dom, body) = empty_page();
     let mut at = body;
@@ -848,14 +848,18 @@ fn pictures_in_long_margined_divs(n: usize, digits: usize) -> deckle_kfxgen::boo
 
 /// A paragraph holding only a picture keeps each container's side margins as written, one
 /// pair per container (`picture_boxes`), as kfxgen does. Each pair copied is charged by its
-/// length, so long margins under many containers are refused after bounded work.
+/// length; since kfxgen 77a0698 (#867) a margin past `MAX_NUMBER` is none, so a margin kept is
+/// short, and 400 pictures under 250 containers of 300-digit margins keep none.
 #[test]
-fn long_margins_kept_for_pictures_in_many_divs_are_refused() {
-    let got = extract(&pictures_in_long_margined_divs(1, 10)).unwrap();
+fn margins_kept_for_pictures_in_many_divs_stop_at_the_cap() {
+    let got = extract(&pictures_in_long_margined_divs(1, 8)).unwrap();
     match got.blocks[0].get("picture_boxes") {
         Some(PyValue::Tuple(boxes)) => assert_eq!(boxes.len(), 250),
         other => panic!("{other:?}"),
     }
+    // Past `MAX_NUMBER`: no margins kept (kfxgen 77a0698, #867).
+    let got = extract(&pictures_in_long_margined_divs(1, 9)).unwrap();
+    assert_eq!(got.blocks[0].get("picture_boxes"), None);
     let file = pictures_in_long_margined_divs(400, 300);
     let budget = TextBudget::new();
     let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
@@ -873,11 +877,9 @@ fn long_margins_kept_for_pictures_in_many_divs_are_refused() {
     let start = Instant::now();
     let got = extract_blocks(&mut Walk::new(&file, &resolver, &mut serials), &opts);
     let took = start.elapsed();
-    assert!(
-        matches!(got, Err(ItemError::Error(Error::Book(_)))),
-        "{:?}",
-        got.map(|b| b.blocks.len())
-    );
+    let got = got.unwrap();
+    assert_eq!(got.blocks.len(), 400);
+    assert!(got.blocks.iter().all(|b| b.get("picture_boxes").is_none()));
     assert!(took < COST_LIMIT, "{took:?}");
 }
 
@@ -910,25 +912,6 @@ fn what_kfxgen_raises_on_in_the_walk_is_raised() {
             ".a { text-align: 5px }",
             "AttributeError",
         ),
-        // `_spacer_em`: `round()` of an infinite line.
-        (
-            "<p>x</p><p class=\"s\">\u{a0}</p>",
-            ".s { line-height: 1e400 }",
-            "OverflowError",
-        ),
-        (
-            "<p>x</p><p class=\"s\">\u{a0}</p>",
-            // calibre drops `1e400px` as a size; digits past a float's range are infinite.
-            concat!(
-                ".s { font-size: 1",
-                "00000000000000000000000000000000000000000000000000000000000000000000000000000",
-                "00000000000000000000000000000000000000000000000000000000000000000000000000000",
-                "00000000000000000000000000000000000000000000000000000000000000000000000000000",
-                "00000000000000000000000000000000000000000000000000000000000000000000000000000",
-                "px; line-height: normal }"
-            ),
-            "OverflowError",
-        ),
         // `_attr_border_px`: `int()` of more than 4300 digits.
         (many_digits.as_str(), "", "ValueError"),
         // `_table_block`: `0.45 * int` of a border too large for a float, with no CSS border.
@@ -950,6 +933,18 @@ fn what_kfxgen_raises_on_in_the_walk_is_raised() {
             Err(ItemError::Raised(r)) => assert_eq!(r.exception, exception, "{css}"),
             other => panic!("{css}: {:?}", other.map(|b| b.blocks.len())),
         }
+    }
+    // `_spacer_em`'s line, from a line height or a font size past `MAX_NUMBER`: since kfxgen
+    // 77a0698 (#867) neither is read, so the line is finite and nothing raises.
+    let huge_size = format!(
+        ".s {{ font-size: 1{}px; line-height: normal }}",
+        "0".repeat(320)
+    );
+    for css in [".s { line-height: 1e400 }", huge_size.as_str()] {
+        assert!(
+            extract(&page("<p>x</p><p class=\"s\">\u{a0}</p>", css)).is_ok(),
+            "{css}"
+        );
     }
 }
 
@@ -3140,36 +3135,29 @@ fn a_table_keeps_its_border_collapse_and_spacing() {
     assert_eq!(tables[21].get("collapse"), Some(&PyValue::Bool(true)));
 }
 
-/// What kfxgen 1bf329c raises on in a table's cell spacing: `int()` of a `cellspacing` of more
-/// than 4,300 digits, and its product with 0.45 past a float (400 and 4,300 digits). kfxgen
-/// leaves the file out ("Spine item 1 parse failed (a.xhtml): int too large to convert to
-/// float", under calibre 9.21.0).
+/// A `cellspacing` past `MAX_NUMBER` is no spacing (kfxgen 77a0698, #867), where 1bf329c raised
+/// on 400 digits and more (`int()`, then its product with 0.45). kfxgen 77a0698's
+/// `_table_spacing` gives None for each of these.
 #[test]
-fn a_cellspacing_kfxgen_cannot_read_is_raised() {
-    for (digits, exception) in [
-        ("9".repeat(400), "OverflowError"),
-        ("9".repeat(4300), "OverflowError"),
-        ("1".repeat(4301), "ValueError"),
+fn a_cellspacing_past_the_cap_is_no_spacing() {
+    for digits in [
+        "9".repeat(400),
+        "9".repeat(4300),
+        "1".repeat(4301),
+        format!("1{}", "0".repeat(308)),
+        "1000000001".to_owned(),
     ] {
         let body = format!("<table cellspacing=\"{digits}\"><tr><td>x</td></tr></table>");
-        match extract(&page(&body, "")) {
-            Err(ItemError::Raised(r)) => assert_eq!(r.exception, exception, "{}", digits.len()),
-            other => panic!("{}: {:?}", digits.len(), other.map(|b| b.blocks.len())),
-        }
+        let got = extract(&page(&body, "")).unwrap();
+        let spacing = got.blocks[0].get("table").and_then(|t| t.get("spacing"));
+        assert_eq!(spacing, Some(&PyValue::None), "{}", digits.len());
     }
-    // 1e308 px is 4.5e307 pt, and a float.
-    let body = format!(
-        "<table cellspacing=\"1{}\"><tr><td>x</td></tr></table>",
-        "0".repeat(308)
-    );
-    assert!(extract(&page(&body, "")).is_ok());
 }
 
-/// A `border-spacing` of 400 digits is infinite as a float: the converter writes it, and
-/// kfxgen's generator raises when it serializes it (`abs()` of a str), failing the book; the
-/// port's is a model error.
+/// A `border-spacing` of 400 digits is no spacing (kfxgen 77a0698, #867), and the book is made;
+/// at 8402740 it was infinite and failed the book in the generator.
 #[test]
-fn a_400_digit_spacing_fails_the_book_in_the_generator() {
+fn a_400_digit_spacing_is_no_spacing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
     let page = format!(
@@ -3178,13 +3166,7 @@ fn a_400_digit_spacing_fails_the_book_in_the_generator() {
     );
     book_of_pages(&path, &[("a.xhtml", &page)], &[]);
     let got = convert(&path, &ConvertOptions::default()).unwrap();
-    match generate(&got.model) {
-        Err(GenerateError::Model(m)) => assert_eq!(
-            m,
-            "chapters[0].blocks[1].table.spacing: [(finite number, unit), (finite number, unit)]"
-        ),
-        r => panic!("{:?}", r.map(|_| ())),
-    }
+    assert!(generate(&got.model).is_ok());
 }
 
 /// A book of one file of 10,000 tables of one cell, the `i`th of class `c{i % 1000}`, under

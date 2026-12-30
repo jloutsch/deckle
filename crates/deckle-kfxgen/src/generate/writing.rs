@@ -15,7 +15,7 @@ use super::chunks::Chunk;
 use super::fragments::{MAX_CONTENT_FRAGMENT_SIZE, build_fragment_145};
 use super::inline::{Flag, Flags, Run, Span, Turned, read_spans, title_spans};
 use super::styles::g6;
-use super::table_styles::{apply_border, border_style_symbol};
+use super::table_styles::apply_border;
 use super::tables::{Border, Pad, Padding, read_border, read_padding};
 use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
@@ -75,11 +75,6 @@ struct RunBox {
     border: Option<Border>,
     /// `padding`, its sides sorted; None where it is unset or empty.
     padding: Option<Padding>,
-    /// The model error for a side kfxgen writes and cannot serialize (`abs()` of a str in
-    /// `serialize_vlsint`), a `border` side's infinite width or a `padding` side that is NaN
-    /// or infinite: raised where the run is written, not where it is read, as a link's
-    /// underline leaves both unwritten.
-    unwritable: Option<String>,
 }
 
 /// `x`'s place in `f64::total_cmp`'s order, so a dict holding floats has one order, as
@@ -263,31 +258,14 @@ impl Bidi {
             };
             match k.as_str().ok_or_else(shape)? {
                 "border" => {
-                    let border = read_border(Some(&sides(v)?), at)?;
-                    // `_apply_border` writes a side of a style it knows and a width `> 0`.
-                    let infinite = (border.iter().flatten()).any(|(_, (kind, w, _))| {
-                        *w == f64::INFINITY && border_style_symbol(kind).is_some()
-                    });
-                    let run_box = bidi.run_box();
-                    run_box.border = border;
-                    if infinite {
-                        run_box.unwritable = Some(format!(
-                            "{at}: a run's border, (style, a finite width, colour)"
-                        ));
-                    }
+                    // An infinite width is written, then dropped with the other numbers Ion
+                    // can't write (`skeleton::drop_unwritable_numbers`, 77a0698).
+                    bidi.run_box().border = read_border(Some(&sides(v)?), at)?;
                 }
                 "padding" => {
-                    let padding = read_padding(Some(&sides(v)?), at)?;
-                    // `if n` writes every side that is not 0, NaN and infinities too.
-                    let infinite = (padding.iter().flatten()).any(|(_, n)| match *n {
-                        Pad::Em(n) | Pad::Pct(n) => !n.is_finite(),
-                    });
-                    let run_box = bidi.run_box();
-                    run_box.padding = padding;
-                    if run_box.unwritable.is_none() && infinite {
-                        run_box.unwritable =
-                            Some(format!("{at}: a run's padding, (side, a finite number)"));
-                    }
+                    // `if n` writes every side that is not 0, NaN and infinities too, which are
+                    // dropped as a border's are.
+                    bidi.run_box().padding = read_padding(Some(&sides(v)?), at)?;
                 }
                 key => bidi.set_value(key, v, at)?,
             }
@@ -412,22 +390,16 @@ pub(crate) struct Layer {
 impl Layer {
     /// Its `$157` direction keys (:7912): its own, over a language alone among its flags,
     /// which leaves them.
-    /// A border kfxgen raises on writing is a model error naming the runs.
-    pub(crate) fn bidi_keys(&mut self) -> Result<BidiKeys, GenerateError> {
+    pub(crate) fn bidi_keys(&mut self) -> BidiKeys {
         let lang = self.flags.iter().find_map(|f| match f {
             Flag::Lang(l) if !l.is_empty() => Some(l.clone()),
             _ => None,
         });
         self.flags.retain(|f| !matches!(f, Flag::Lang(_)));
-        Ok(match &self.keys {
-            Some(keys) => {
-                if let Some(unwritable) = keys.run_box.as_ref().and_then(|b| b.unwritable.clone()) {
-                    return Err(model_err(unwritable));
-                }
-                keys.keys(lang.as_deref())
-            }
+        match &self.keys {
+            Some(keys) => keys.keys(lang.as_deref()),
             None => (lang.map(|l| vec![("$10", LayerValue::Text(l))])).unwrap_or_default(),
-        })
+        }
     }
 }
 
@@ -1277,37 +1249,7 @@ pub(crate) fn build_tcy_fragments(
 
 #[cfg(test)]
 mod tests {
-    use super::{Bidi, Run, place_event, place_events_sorted};
-    use crate::pyvalue::PyValue;
-
-    /// A flag listing `padding` before `border` keeps the padding's error when the border is
-    /// finite: the border arm sets an error only for an infinite width, never clears one.
-    #[test]
-    fn a_finite_border_after_an_infinite_padding_keeps_the_padding_error() {
-        let list = |v: Vec<PyValue>| PyValue::List(v);
-        let pair = |k: &str, v: PyValue| list(vec![PyValue::Str(k.into()), v]);
-        let padding = pair(
-            "padding",
-            list(vec![pair("left", PyValue::Float(f64::INFINITY))]),
-        );
-        let border = pair(
-            "border",
-            list(vec![pair(
-                "left",
-                list(vec![
-                    PyValue::Str("solid".into()),
-                    PyValue::Float(1.0),
-                    PyValue::None,
-                ]),
-            )]),
-        );
-        let bidi = Bidi::read_keys(&list(vec![padding, border]), "at").unwrap();
-        let unwritable = bidi.run_box.as_ref().and_then(|b| b.unwritable.as_deref());
-        assert_eq!(
-            unwritable,
-            Some("at: a run's padding, (side, a finite number)")
-        );
-    }
+    use super::{Run, place_event, place_events_sorted};
 
     /// Readings run into a text in one pass are those spliced in one at a time.
     #[test]

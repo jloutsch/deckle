@@ -503,14 +503,17 @@ fn an_opf_nested_too_deep_is_too_large() {
     assert!(matches!(refusal, Refusal::TooLarge { .. }), "{refusal:?}");
 }
 
-/// A refusal in the converter's own words (here a span's margin of 42 digits, which the KFX's
-/// decimals cannot hold) says one plain sentence; the words go in the last warning.
+/// A refusal in the converter's own words (here a cell's padding of 1em in a table of width
+/// 1e-30%, about 3e30% of the table, which kfxgen can't quantize in 28 digits) says one plain
+/// sentence; the words go in the last warning.
 #[test]
 fn the_converters_own_words_go_in_a_warning() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    let digits = "123456789012345678901234567890123456789012";
-    let page = format!(r#"<p>a <span style="margin-left: {digits}em">b</span> c</p>"#);
+    let width = format!("0.{}1%", "0".repeat(29));
+    let page = format!(
+        r#"<p>a</p><table width="{width}"><tr><td style="padding-left: 1em">x</td><td>y</td></tr></table>"#
+    );
     book_of_pages(&path, &[("a.xhtml", &page)], &[]);
     let got = epub_to_kfx(&path, &ConvertOptions::default())
         .map(drop)

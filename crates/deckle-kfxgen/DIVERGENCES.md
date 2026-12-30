@@ -1,6 +1,6 @@
 # Where the port differs from kfxgen
 
-Deliberate differences between `deckle-kfxgen` and kfxgen `8402740`, each with why. Line
+Deliberate differences between `deckle-kfxgen` and kfxgen `77a0698`, each with why. Line
 citations are at `4b81651`, an earlier pin, unless a section names another commit.
 
 ## Unicode version of Python's character classes
@@ -44,14 +44,13 @@ kfxgen writes the magnitude as `IonDecimal(magnitude)` (`build_fragment_157`,
 `native_generator.py:3640`), any length of coefficient and exponent. deckle-kfx's Ion decimal
 holds an i128 coefficient (38 digits) and an i32 exponent. A magnitude past those, such as 40
 digits or `1.5e-2147483648`, is a `GenerateError::Model` naming the length, where kfxgen writes
-a book. A CSS length reaches them: `<p>a <span style="margin-left:
-123456789012345678901234567890123456789012em">b</span> c</p>` (42 digits) fails the book with
-that error where kfxgen writes it, and so does a span's margin or a paragraph's `text-indent`
-of any whole number from 170141183460469231731687303715884105728 (an i128's largest plus one,
-39 digits) up to the largest a float holds, about 1.8e308 (measured). Past that, kfxgen reads
-no length since b6d1fa5, and the port neither. "inf" and "NaN" are model errors too, but there
-kfxgen raises as well (`abs()` of a str when it serializes them): a run's margin is "inf" when
-two nested spans' margins of 308 digits are summed.
+a book. Since kfxgen 77a0698 (#867) no CSS length reaches them: the converter reads a number
+past `MAX_NUMBER` (1e9) as none, so `<p>a <span style="margin-left:
+123456789012345678901234567890123456789012em">b</span> c</p>` (42 digits) is no margin in both
+(`a_span_margin_of_42_digits_is_no_margin`); at 8402740 it failed the book here and kfxgen
+wrote it. "inf" and "NaN", which only a hand-made model holds now, are model errors too, where
+kfxgen 77a0698 writes the book without that length (`_drop_unwritable_numbers`); at 8402740 it
+raised (`abs()` of a str when it serializes them).
 
 ## A box's width and float of another type
 
@@ -138,9 +137,10 @@ it writes: it writes a book for an unknown side whose style it doesn't draw or w
 0, which the port refuses. A key the flag holds empty (`("lang", "")`) is unset in the port, so
 a layer whose border and padding a link's underline takes (`_is_link_underline`) and that holds
 only such a key is no layer, where kfxgen keeps it. An infinite border width, or a NaN or
-infinite padding, on a side kfxgen writes is a `GenerateError::Model` naming the runs, where
-kfxgen raises too (`abs()` of a str when it serializes it); a 400-digit `border-width` gives
-the first, and a 309-digit em padding at font-size 2em (1e308 times 2) the second. A run
+infinite padding, on a side kfxgen writes is left out of the run's style with a warning, as
+kfxgen 77a0698 does (`_drop_unwritable_numbers`, #867); only a hand-made model holds one, since
+its converter reads a CSS number past 1e9 as none (a 400-digit `border-width`, a 309-digit em
+padding). A run
 carrying two languages alone is `GenerateError::Unsupported`: kfxgen would write the first in
 set order.
 
@@ -188,9 +188,11 @@ float and the unit `$318` or `$308` (`_table_spacing`, `converter.py:4018` at kf
 and its `collapse` as a bool. The port reads `collapse` by its truth and a truthy `spacing` as
 pairs, the first two of them, as `_table_entry_keys`' `zip` does, each number an int or a
 finite float and each unit `$` and a number (above). Anything else is a `GenerateError::Model`
-naming the spacing, where kfxgen raises on most of it (a pair of another length, an infinite
-number when it serializes it) but writes a book for a bool number, which `round()` reads as 0
-or 1. A 400-digit `border-spacing` gives an infinite number: both fail the book.
+naming the spacing, where kfxgen raises on a pair of another length, leaves out an infinite
+number (`_drop_unwritable_numbers`, 77a0698) and writes a book for a bool number, which
+`round()` reads as 0 or 1. A `border-spacing` or `cellspacing` past 1e9 is no spacing in both
+since 77a0698 (`a_cellspacing_past_the_cap_is_no_spacing`); at 8402740 a 400-digit one failed
+the book in both.
 
 ## Contents entries of another shape
 
@@ -257,9 +259,11 @@ serde_json stops at 128 levels, which `load_model` reaches at 27 nested boxes.
 Found by running both generators on edited models (issue #13). The converter writes none of
 them, and the port keeps its own behaviour:
 
-- **A size too small to divide by.** A `font_size` of 5e-324 makes a ratio of infinity. kfxgen
-  raises when it serializes it (`abs()` of a str, `ion_binary.py:728`). The port writes the
-  infinite decimal as 0 and makes a book.
+- **A size too small to divide by.** A `font_size` of 5e-324 can make a ratio of infinity.
+  At 8402740 kfxgen raised when it serialized it (`abs()` of a str, `ion_binary.py:728`) and
+  the port wrote 0. Since 77a0698 both leave an infinite number out of a struct
+  (`_drop_unwritable_numbers`). The model that showed it was not kept; one with a chapter's
+  body text at 5e-324 px made the same bytes in both (run 2026-12-30), with nothing left out.
 - **A font table whose `_by_family` disagrees with its `faces`.** kfxgen matches a family
   against `_by_family` as the model gives it. The port builds the same grouping from `faces`
   and does not read `_by_family`. The converter always derives one from the other.
@@ -1026,15 +1030,6 @@ kfxgen's boxes (`src/convert/blocks/boxes.rs`, at d43b54f):
   entry naming a block past the first) leaves them for each such container round it to look at
   again, so a file is refused where kfxgen makes the book only past 500,000 such looks (with the
   file's other charges).
-- A block box, a table or a cell writes an infinite top or bottom padding, or an infinite
-  border width, as 0 (`g6` in `table_styles.rs`, `apply_border`). kfxgen raises when it
-  serializes the number (`abs()` of a str, `serialize_vlsint`) and fails the book. Smallest
-  input: `<div style="border: 1px solid; font-size: 2em; padding-top: 1[308 zeros]em">` (an
-  infinite top padding), or `border: 1[400 zeros]px solid black` on the `<div>`; kfxgen refuses
-  the book (worked out from the code, not run), the port writes it with no such padding or
-  border. A left or right padding is refused in the port, as in kfxgen (`quantize_milli`). A run
-  of words refuses both since Task 7 (`a_bordered_run_of_an_infinite_width_is_a_model_error`),
-  as kfxgen does (run on those books), so the two paths differ.
 
 ## Tables
 

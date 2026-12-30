@@ -397,7 +397,21 @@ fn full_book(args: &PyValue, mut taken: Taken) -> Result<GenerateOutput, Generat
     }
     declare_content_features(&mut g, pos.max_section_pids);
 
-    // Only the local symbols a fragment uses, in the table's order (:5192).
+    // Only the local symbols a fragment uses, in the table's order (:5192), once each number
+    // Ion can't write is out (77a0698, #867).
+    let mut warnings = Vec::new();
+    let (dropped, left) = drop_unwritable_numbers(&mut g.fragments);
+    if left > 0 {
+        // kfxlib raises writing it (`abs()` of a str), and the book fails.
+        return Err(model_err(
+            "an infinite or NaN number in a list, which kfxlib can't write",
+        ));
+    }
+    if dropped > 0 {
+        warnings.push(format!(
+            "  kfxgen: left out {dropped} infinite or NaN numbers (#867)"
+        ));
+    }
     let used = symbols_used(&g.fragments);
     let mut symtab = SymbolTable::with_yj_max_id(YJ_SYMBOLS_MAX_ID);
     for name in g.symtab.local_symbols() {
@@ -438,8 +452,48 @@ fn full_book(args: &PyValue, mut taken: Taken) -> Result<GenerateOutput, Generat
     Ok(GenerateOutput {
         bytes,
         fragments,
-        warnings: Vec::new(),
+        warnings,
     })
+}
+
+/// `_drop_unwritable_numbers` (77a0698, #867): takes out each struct entry whose number Ion
+/// can't write ([`py::UNWRITABLE`], bare or as a length struct's `$307`). Gives how many it
+/// took out, and how many it left: a bare one in a list, which kfxgen leaves too (dropping it
+/// would move the items after it) and kfxlib then raises on.
+fn drop_unwritable_numbers(fragments: &mut FragmentList) -> (usize, usize) {
+    fn unwritable(v: &Value) -> bool {
+        let v = match v {
+            Value::Struct(s) => match s.get("$307") {
+                Some(v) => v,
+                None => return false,
+            },
+            v => v,
+        };
+        matches!(v, Value::Decimal(d) if *d == py::UNWRITABLE)
+    }
+    fn walk(v: &mut Value, dropped: &mut usize, left: &mut usize) {
+        match v {
+            Value::Annotated { value, .. } => walk(value, dropped, left),
+            Value::Struct(s) => {
+                let before = s.0.len();
+                s.0.retain(|(_, item)| !unwritable(item));
+                *dropped += before - s.0.len();
+                for (_, item) in &mut s.0 {
+                    walk(item, dropped, left);
+                }
+            }
+            Value::List(items) | Value::SExp(items) => {
+                items.iter_mut().for_each(|i| walk(i, dropped, left));
+            }
+            Value::Decimal(d) if *d == py::UNWRITABLE => *left += 1,
+            _ => {}
+        }
+    }
+    let (mut dropped, mut left) = (0, 0);
+    for f in &mut fragments.0 {
+        walk(&mut f.value, &mut dropped, &mut left);
+    }
+    (dropped, left)
 }
 
 /// A `$585` feature.
@@ -710,4 +764,41 @@ fn max_id(names: &[String]) -> i64 {
         }
     }
     top + 1
+}
+
+#[cfg(test)]
+mod tests {
+    use deckle_kfx::fragment::{Fragment, FragmentList};
+    use deckle_kfx::ion::{Struct, Value};
+
+    use super::{drop_unwritable_numbers, py};
+
+    /// A bare one and a length holding one go from a struct, a struct inside a list loses
+    /// its own, and a bare one in a list stays (kfxgen's `shortcut`), for the writer to refuse.
+    #[test]
+    fn unwritable_numbers_go_from_structs_and_stay_in_lists() {
+        let bad = || Value::Decimal(py::UNWRITABLE);
+        let length = |v: Value| {
+            let mut s = Struct::new();
+            s.insert("$307", v);
+            s.insert("$306", Value::Symbol("$308".into()));
+            Value::Struct(s)
+        };
+        let mut style = Struct::new();
+        style.insert("$52", length(bad()));
+        style.insert("$93", bad());
+        style.insert("$16", length(Value::Decimal(py::decimal("1.5"))));
+        style.insert("$152", Value::List(vec![length(bad()), bad()]));
+        let mut fragments = FragmentList::new();
+        fragments.push(Fragment::new("$157", Some("s"), Value::Struct(style)));
+        assert_eq!(drop_unwritable_numbers(&mut fragments), (3, 1));
+        let style = fragments.0[0].value.as_struct().unwrap();
+        let keys: Vec<&str> = style.iter().map(|(k, _)| k.0.as_str()).collect();
+        assert_eq!(keys, ["$16", "$152"]);
+        let Some(Value::List(items)) = style.get("$152") else {
+            panic!("{style:?}")
+        };
+        assert_eq!(items[0].as_struct().map(|s| s.get("$307")), Some(None));
+        assert_eq!(items[1], bad());
+    }
 }
