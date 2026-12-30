@@ -50,7 +50,7 @@ fn every_fixture_model_loads() {
     assert_eq!(dirs.len(), 122);
     for dir in dirs {
         let m = load_model(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        assert_eq!(m.kfxgen_version, "5.25.0");
+        assert_eq!(m.kfxgen_version, "5.26.0");
         let chapters = m.args.get("chapters");
         assert!(
             matches!(chapters, Some(PyValue::List(c)) if !c.is_empty()),

@@ -32,6 +32,13 @@
   (up to twice that when it converts the book again with math as text), each with a message
   saying why ([books.md](docs/books.md#the-built-in-converter-beta)). Comics and fixed-layout
   EPUBs still need Previewer; without it, each fails on its own and the rest of the send goes.
+- **The built-in converter follows kfxgen 5.26.0.** A chapter title set in a table prints once,
+  past rows of spacing; pictures sized in `ex`, or given only a height, are drawn at that size;
+  tables keep the space between their cells; a picture set as a block inside a paragraph, or
+  floated by a box round it, sits where the book puts it; full-width code lines are boxes of
+  their own; borders round words in a sentence show; no contents label prints over a first
+  paragraph the book sets as its title; and a notes file the book's contents names only at its
+  notes is listed in the contents.
 - **The paper and the Inbox without Previewer.** They get a Kindle copy when a Kindle is set up;
   a home with only a Kobo, PocketBook, reMarkable, email or export folder gets what it got
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under
