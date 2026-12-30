@@ -193,5 +193,19 @@ mod tests {
         assert!(dom.ancestors(cap).any(|a| a == code));
         dom.put_back(cap);
         assert_eq!(shape(&dom), before);
+        // Only an element moves, and only into one.
+        let dom = crate::dom::parse(
+            b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p><!-- c --><s>O</s>\
+              <code>nce</code></p></body></html>",
+        )
+        .unwrap();
+        let find = |tag: &str| dom.descendants().find(|&n| dom.tag(n) == tag).unwrap();
+        let (p, cap, code) = (find("p"), find("s"), find("code"));
+        let comment = dom.children(p)[0];
+        assert!(dom.is_comment(comment));
+        let before = shape(&dom);
+        assert!(!dom.move_first(comment, code, String::new()));
+        assert!(!dom.move_first(cap, comment, String::new()));
+        assert_eq!(shape(&dom), before);
     }
 }

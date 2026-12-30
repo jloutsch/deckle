@@ -395,9 +395,13 @@ impl Dom {
     /// sees the moved tree ([`Dom::parent`] and [`Dom::ancestors`], [`Dom::children`] and the
     /// walks over them, the siblings and indexes, [`Dom::text`] and [`Dom::tail`],
     /// [`Dom::path`]) until [`Dom::put_back`]. Through a shared tree, as [`Dom::walk_as_span`].
-    /// False, and nothing moved, when `n` has no parent or `n`, its parent or `into` is in a
-    /// move under way already.
+    /// False, and nothing moved, when `n` or `into` is a comment (or processing instruction),
+    /// `n` has no parent, or `n`, its parent or `into` is in a move under way already.
     pub(crate) fn move_first(&self, n: NodeId, into: NodeId, tail: String) -> bool {
+        // An element only: [`Dom::place`] counts it among its old parent's child elements.
+        if self.el(n).comment || self.el(into).comment {
+            return false;
+        }
         let Some(from) = self.up(n) else {
             return false;
         };

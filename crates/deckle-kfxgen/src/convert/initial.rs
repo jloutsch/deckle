@@ -290,8 +290,12 @@ pub(crate) fn initial_into_box(
             return Ok(None);
         }
     }
+    // Charged before it is read: a unit for each node below the initial, and its text.
+    for _ in dom.subtree(cap) {
+        resolver.charge(TEXT_UNIT)?;
+    }
+    resolver.charge(dom.itertext_len(cap))?;
     let shown = dom.itertext(cap);
-    resolver.charge(shown.len())?;
     if !shows_words(resolver, &shown)? {
         return Ok(None);
     }
@@ -326,11 +330,9 @@ pub(crate) fn initial_into_box(
         tail.push(' ');
     }
     tail.push_str(text);
+    // Charged before the move (its subtree was charged above), so a move made is always
+    // handed back to be put back.
     resolver.charge(tail.len())?;
-    // Charged before the move, so a move made is always handed back to be put back.
-    for _ in dom.subtree(cap) {
-        resolver.charge(TEXT_UNIT)?;
-    }
     if !dom.move_first(cap, boxed, tail) {
         // INFALLIBLE: a paragraph has one first box, its initial is a child of no other
         // paragraph, and neither is a box: no node of the move is in another.

@@ -584,3 +584,40 @@ impl Containers {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn style_with(alone: PyValue) -> BlockStyle {
+        let pairs = vec![
+            (PyValue::Str("drop_cap".into()), PyValue::Int(1)),
+            (PyValue::Str("drop_cap_alone".into()), alone),
+        ];
+        match read_block_style(Some(&PyValue::Dict(pairs)), "b") {
+            Ok(Some(bs)) => *bs,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// `style.get("drop_cap_alone")` is read for its truth, as kfxgen's `_drop_cap` and
+    /// `_block_font_size` read it.
+    #[test]
+    fn drop_cap_alone_is_read_for_its_truth() {
+        for v in [
+            PyValue::Bool(true),
+            PyValue::Int(2),
+            PyValue::Str("y".into()),
+        ] {
+            assert!(style_with(v.clone()).drop_cap_alone, "{v:?}");
+        }
+        for v in [
+            PyValue::Bool(false),
+            PyValue::Int(0),
+            PyValue::Str(String::new()),
+            PyValue::None,
+        ] {
+            assert!(!style_with(v.clone()).drop_cap_alone, "{v:?}");
+        }
+    }
+}

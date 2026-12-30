@@ -800,7 +800,7 @@ fn look_charge(make: impl Fn(&str) -> File) -> Result<usize, ItemError> {
 /// Two 60% spans round `n` empty inline-blocks: each looks through all of them for words
 /// beside it, a unit for each as a possible edge and one for its content, so the look
 /// charges `4n` units and grows with `n` and no faster. The fixture `wide_inline_blocks`
-/// holds a page of 10,000 such siblings, converted as kfxgen converts it.
+/// holds a page of 300 such siblings, converted as kfxgen converts it.
 #[test]
 fn the_look_for_words_beside_a_wide_span_is_charged() {
     let look = |n: usize| look_charge(|w| many_siblings(n, w)).unwrap();

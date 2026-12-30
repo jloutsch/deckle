@@ -89,7 +89,7 @@ And for kfxgen cbdec7b:
 - inline_borders.epub (cbdec7b): borders and the padding inside them on words in a sentence.
 - wide_inline_blocks.epub (cbdec7b): inline-blocks half the line wide or more, each a block
   of its own: code lines, a floated initial moved into the first line, words beside a line,
-  a vertical-rl page that keeps them inline, 10,000 sibling inline-blocks in one paragraph;
+  a vertical-rl page that keeps them inline, 300 sibling inline-blocks in one paragraph;
   its first page lists the others, so kfxgen converts it again with the listing kept.
 
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
@@ -1342,8 +1342,9 @@ def wide_inline_blocks(out):
     before a line, a link of 96% (kept inline), and an initial alone before a picture span
     (written dropped). The first page lists the others, so the book is converted
     again with its listing kept; a vertical-rl page keeps its 96% lines inline; a last page
-    holds a paragraph of 10,000 sibling inline-blocks between two 60% spans (each looks
-    through all of them for words beside it) and 100 60% spans side by side."""
+    holds a paragraph of 300 sibling inline-blocks between two 60% spans (each looks
+    through all of them for words beside it; the port's tests take the count higher) and
+    100 60% spans side by side."""
     img = '<img src="a.png" alt="A"/>'
     opening = page(
         "Opening",
@@ -1376,7 +1377,7 @@ def wide_inline_blocks(out):
         lang="ja",
         body_attrs=' class="vrl"',
     )
-    siblings = "".join('<span class="ib">w</span> ' for _ in range(10_000))
+    siblings = "".join('<span class="ib">w</span> ' for _ in range(300))
     side_by_side = "".join(f'<span class="h">{i}</span>' for i in range(100))
     many = page(
         "Many",
