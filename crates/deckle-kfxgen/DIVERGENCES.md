@@ -836,14 +836,20 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   what comes before its first picture for words (`_rename_by_display`). Each element looked
   at is charged a unit of the file's style text budget each time, and the white space the
   words look reads, so such elements nested deep round many elements are refused where
-  kfxgen makes the book. Input: 190 nested `<span class="c">` (`.c { display: block }`) in a
-  `<p>` round 2,533 empty `<span>`s and a picture, through the extraction (2,532 convert,
-  charged 499,986 of the 500,000 units). kfxgen 987304d's `extract_blocks_from_html`, run by
-  name outside calibre on the same markup under Python 3.13.18 (a resolver giving each
-  element its class's CSS), made its one centred picture in 11 s; at 252 levels it raises
-  `RecursionError`. kfxgen resolves every element below the body there; the port leaves out
-  an `<img>` and a tag `_draws_as_block` refuses whatever its display, as neither is renamed
-  and the fill behind each is the same when the walk asks.
+  kfxgen makes the book. Input: 100 `<span class="c">` (`.c { display: block }`) below a
+  `<p>`, each but the first in a `<div>` in the one before, round 1,558 empty `<span>`s and a
+  picture, through the extraction (1,557 convert, charged 499,857 of the 500,000 units).
+  kfxgen's `extract_blocks_from_html` at 987304d and at 8402740, run by name outside calibre
+  on the same markup under Python 3.13.18 (a resolver giving each element its class's CSS),
+  made its one centred picture in 10.5 s. kfxgen resolves every element below the body there
+  and looks below each such element; the port resolves and looks below only one that can be
+  renamed: an element with an `<img>` or a tag `_draws_as_block` refuses whatever its
+  display, one that is not a child of a `<p>`, `<div>` or `<blockquote>`, and an `<a>` with
+  no `<img>` below it, are passed over. None of these is renamed, and every element renamed
+  or moved (an initial moved into a box) is resolved before it is, so the fill behind each
+  and its font size, worked out up the ancestors to the nearest one already answered, are
+  the same when the walk asks. Spans drawn as blocks nested straight in each
+  other cost little so (190 such round 2,533 empty spans convert).
 - An inline element set `inline-block` at half the line's width or more looks through its
   siblings for words beside it, up to a line break or a block on each side, and through what
   each sibling holds (`_has_words_beside`, kfxgen cbdec7b), as kfxgen does. The port stops at
@@ -853,10 +859,14 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   element nearest on each side, so a paragraph of many costs units in proportion to them
   (the fixture `wide_inline_blocks` holds 300); wide elements nested in each other with
   no words read each level below once for each above it, so many such levels round many
-  empty elements are refused where kfxgen makes the book. Smallest input at the deepest
-  nesting the reader allows: 252 nested `<span>`s in a `<p>`, each holding an empty
-  `<span class="w">` (`.w { display: inline-block; width: 60% }`) and, below the first
-  level, 14 empty `<span>`s, through the renaming (13 charge 481,422 of the 500,000 units).
+  empty elements are refused where kfxgen makes the book. Only a wide element that is a child
+  of a `<p>`, `<div>` or `<blockquote>` looks (kfxgen looks for each, and renames only
+  those). Smallest input at the deepest nesting the reader allows: 252 nested
+  `<div class="i">`s (`.i { display: inline; border-left: 1px solid }`, so none is walked as a
+  span or ends the words beside) in a `<p>`, the `<p>` and each `<div>` but the last holding
+  an empty `<span class="w">` (`.w { display: inline-block; width: 60% }`), and each `<div>`
+  but the last 14 empty `<span>`s, through the renaming (13 charge 485,439 of the 500,000
+  units). The same levels nested in `<span>`s cost little.
   A shallower nesting needs more empty elements at each level. An ordinary book does not
   reach it: it takes about 250 levels with no words, each holding a box 50 to 92% wide.
   That kfxgen makes this book is worked out (it has no such budget), not run.

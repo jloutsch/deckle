@@ -3708,13 +3708,20 @@ fn a_comment_before_a_block_span_picture_adds_only_its_tail() {
     );
 }
 
-/// `levels` spans drawn as blocks, each in the one before, in a `<p>`, the innermost round
-/// `many` empty `<span>`s and then a picture: each looks through all that is below it for the
-/// picture.
-fn nested_block_span_pictures(levels: usize, many: usize) -> deckle_kfxgen::book::File {
+/// `levels` spans drawn as blocks below a `<p>`, each in a `<div>` in the one before (each a
+/// child of a paragraph, so each can be renamed), or each straight in the one before when not
+/// `in_divs`; the innermost round `many` empty `<span>`s and then a picture.
+fn nested_block_span_pictures(
+    levels: usize,
+    many: usize,
+    in_divs: bool,
+) -> deckle_kfxgen::book::File {
     let (mut dom, body) = empty_page();
     let mut n = dom.append_child(body, "p");
-    for _ in 0..levels {
+    for level in 0..levels {
+        if in_divs && level > 0 {
+            n = dom.append_child(n, "div");
+        }
         n = dom.append_child(n, "span");
         dom.set_attr(n, "class", Some("c"));
     }
@@ -3745,21 +3752,65 @@ fn picture_spans_charge(file: &deckle_kfxgen::book::File) -> Result<usize, ItemE
     got.map(|()| budget.charged())
 }
 
-/// Each span drawn as a block looks through what is below it for a picture, as kfxgen does
-/// (nested ones look through the same elements once each): a unit for each element each time.
-/// Past the file's budget the search stops the file (40 ms in a debug build, 2.4 ms in a
-/// release build).
+/// Each span drawn as a block that is a child of a paragraph looks through what is below it
+/// for a picture, as kfxgen does (nested ones look through the same elements once each): a
+/// unit for each element each time. Past the file's budget the search stops the file. Spans
+/// nested straight in each other are looked through only at the top: those below are children
+/// of a span, which kfxgen looks through too but never renames, and the port passes over.
 #[test]
 fn the_search_below_block_span_pictures_is_charged() {
-    let levels = deckle_limits::MAX_DEPTH - 4;
-    let more = picture_spans_charge(&nested_block_span_pictures(levels, 400)).unwrap();
-    let fewer = picture_spans_charge(&nested_block_span_pictures(levels, 200)).unwrap();
-    assert_eq!(more - fewer, levels * 200);
-    let got = picture_spans_charge(&nested_block_span_pictures(levels, 5_000));
+    let levels = (deckle_limits::MAX_DEPTH - 4) / 2;
+    let charge =
+        |many, in_divs| picture_spans_charge(&nested_block_span_pictures(levels, many, in_divs));
+    assert_eq!(
+        charge(400, true).unwrap() - charge(200, true).unwrap(),
+        levels * 200
+    );
+    let got = charge(5_000, true);
     assert!(
         matches!(got, Err(ItemError::Error(Error::Book(_)))),
         "{got:?}"
     );
+    assert_eq!(
+        charge(400, false).unwrap() - charge(200, false).unwrap(),
+        200
+    );
+}
+
+/// The renaming resolves only an element that can still be renamed, a child of a `<p>`,
+/// `<div>` or `<blockquote>` that is no `<a>` without a picture below it: 240,000 empty spans
+/// in list items nested 120 deep, and 200,000 empty `<a id>`s in a hidden `<div>`, are none of
+/// them resolved (kfxgen resolves each; from ccc8c90f to 9f668e8d the port did too, which took
+/// 13 s in a debug build).
+#[test]
+fn the_renaming_resolves_no_element_that_cannot_be_renamed() {
+    let worked_out = |file: &deckle_kfxgen::book::File| {
+        let budget = TextBudget::new();
+        let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
+        let mut serials = Serials::default();
+        let walk = Walk::new(file, &resolver, &mut serials);
+        drop(rename_by_display(&walk).unwrap());
+        resolver.worked_out()
+    };
+    let (mut dom, body) = empty_page();
+    let mut n = body;
+    for _ in 0..120 {
+        n = dom.append_child(n, "ol");
+        n = dom.append_child(n, "li");
+        for _ in 0..2_000 {
+            dom.append_child(n, "span");
+        }
+    }
+    assert_eq!(worked_out(&file_of(dom, "")), 0);
+    let (mut dom, body) = empty_page();
+    let hidden = dom.append_child(body, "div");
+    dom.set_attr(hidden, "class", Some("h"));
+    for i in 0..200_000 {
+        let a = dom.append_child(hidden, "a");
+        dom.set_attr(a, "id", Some(&format!("i{i}")));
+    }
+    // The `<div>`, which the search for blocks drawn inline resolves.
+    assert_eq!(worked_out(&file_of(dom, ".h { display: none }")), 1);
 }
 
 /// 10,000 sibling spans drawn as blocks round a picture each, in one `<p>`: each is looked

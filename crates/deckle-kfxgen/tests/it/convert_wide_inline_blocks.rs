@@ -809,10 +809,12 @@ fn the_look_for_words_beside_a_wide_span_is_charged() {
     assert_eq!(all - none, 2 * (half - none));
 }
 
-/// `levels` spans, each nested in the last below a `<p>` and each holding an empty span of
-/// `width` and `many` empty spans: the wide span at each level looks through every level
-/// below it for words beside it, as kfxgen does, as none has any.
-fn nested_wide(levels: usize, many: usize, width: &str) -> File {
+/// `levels` levels below a `<p>`, each holding an empty span of `width`, `many` empty spans
+/// below the first level, and the next level: a `<div>` drawn inline with a border of its own
+/// (so it is not walked as a span, and is no edge of the words beside) when `in_divs`, else a
+/// `<span>`. In `<div>`s each wide span is a child of a paragraph and looks through every level
+/// below it for words beside it, as kfxgen does, as none has any; in spans only the first is.
+fn nested_wide(levels: usize, many: usize, width: &str, in_divs: bool) -> File {
     let (mut dom, body) = empty_page();
     let mut n = dom.append_child(body, "p");
     for level in 0..levels {
@@ -823,32 +825,44 @@ fn nested_wide(levels: usize, many: usize, width: &str) -> File {
                 dom.append_child(n, "span");
             }
         }
-        n = dom.append_child(n, "span");
+        if in_divs {
+            n = dom.append_child(n, "div");
+            dom.set_attr(n, "class", Some("i"));
+        } else {
+            n = dom.append_child(n, "span");
+        }
     }
     file_of(
         dom,
-        &format!(".w {{ display: inline-block; width: {width} }}"),
+        &format!(
+            ".w {{ display: inline-block; width: {width} }} \
+             .i {{ display: inline; border-left: 1px solid }}"
+        ),
     )
 }
 
-/// The look below nested wide spans reads each level below once for each wide span above
-/// it: the charge grows with the square of the depth, and is charged, a unit for each
-/// element read. Past the file's budget the look stops the file (the test takes 0.8 s in a
-/// debug build, 0.1 s in a release build).
+/// The look below nested wide spans that are children of a paragraph reads each level below
+/// once for each wide span above it: the charge grows with the square of the depth, and is
+/// charged, a unit for each element read. Past the file's budget the look stops the file. Wide
+/// spans nested in spans are looked at only at the top: kfxgen looks below each, but renames
+/// none of those below, which the port passes over.
 #[test]
 fn the_look_below_nested_wide_spans_is_charged() {
     let levels = deckle_limits::MAX_DEPTH - 4;
-    let look = |many: usize| look_charge(|w| nested_wide(levels, many, w));
-    let more = look(8).unwrap();
-    let fewer = look(4).unwrap();
+    let look = |many: usize, in_divs| look_charge(|w| nested_wide(levels, many, w, in_divs));
+    let more = look(8, true).unwrap();
+    let fewer = look(4, true).unwrap();
     // The wide span at level i reads the `many` empty spans of each level below it.
     let read = (1..levels).map(|level| level * 4).sum::<usize>();
     assert!(more - fewer >= read, "{more} - {fewer} < {read}");
-    let got = rename_charge(&nested_wide(levels, 40, "60%"));
+    let got = rename_charge(&nested_wide(levels, 40, "60%", true));
     assert!(
         matches!(got, Err(ItemError::Error(Error::Book(_)))),
         "{got:?}"
     );
+    let more = look(8, false).unwrap();
+    let fewer = look(4, false).unwrap();
+    assert!(more - fewer < 8 * levels, "{more} - {fewer}");
 }
 
 /// `wide_inline_blocks` lists its other pages on its first, so kfxgen converts it a second

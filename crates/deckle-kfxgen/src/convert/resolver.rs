@@ -369,6 +369,8 @@ pub struct Resolver<'a> {
     replay: RefCell<Option<Vec<usize>>>,
     /// How many walks up the ancestors are under way: their charges are not made again.
     walking: Cell<u32>,
+    /// How many times `resolve` has worked an element's values out ([`Self::worked_out`]).
+    worked_out: Cell<usize>,
 }
 
 impl<'a> Resolver<'a> {
@@ -394,7 +396,14 @@ impl<'a> Resolver<'a> {
             kept: RefCell::new((0..KEPT).map(|_| None).collect()),
             replay: RefCell::new(None),
             walking: Cell::new(0),
+            worked_out: Cell::new(0),
         }
+    }
+
+    /// How many times [`Self::resolve`] has worked an element's values out rather than found
+    /// them kept: a count of the work, for tests that bound how many elements a step resolves.
+    pub fn worked_out(&self) -> usize {
+        self.worked_out.get()
     }
 
     /// [`TextBudget::charge`]: called before every copy, parse or case-fold of a value.
@@ -485,6 +494,7 @@ impl<'a> Resolver<'a> {
             }));
         }
         self.replay.replace(Some(Vec::new()));
+        self.worked_out.set(self.worked_out.get().saturating_add(1));
         let worked = self.work_out(n);
         let replay = self.replay.take().unwrap_or_default();
         let values = worked?.map(|mut values| {

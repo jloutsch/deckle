@@ -598,39 +598,17 @@ pub fn picture_spans_as_blocks<'a>(
     for elem in below {
         crate::cancel::check()?;
         let local = dom.tag(elem);
-        // A tag `_draws_as_block` refuses whatever its display, and an `<img>`, are not
-        // resolved here, where kfxgen resolves them: neither is renamed, nor fills its line, so
-        // the fill behind each (the resolver's one answer that hangs on tags, kept once asked)
-        // is the same when the walk asks. Every other element is resolved before any is
-        // renamed, as in kfxgen, so a renamed span's own fill is not one a `<div>` draws.
+        // kfxgen resolves every element here, then tests the rest; the port tests first what
+        // needs no style, and resolves only an element that can still be renamed. The fill
+        // behind an element and its font size are the resolver's answers that hang on tags
+        // or parents and are kept once asked; each is worked out up the ancestors to the
+        // nearest one already answered. Every element renamed is resolved here, before any is
+        // renamed, as in kfxgen (so a renamed span's own fill is not one a `<div>` draws), and
+        // the one element moved, an initial, is resolved before `initial_into_box` moves it.
+        // So the walk up from an element left out meets only tags and parents as they were,
+        // up to one answered as kfxgen answered it, and gets kfxgen's answer whenever asked.
         if local == "img" || !draws_as_block(local, "block") {
             continue;
-        }
-        let css = resolver.resolve(elem)?;
-        let wide = fills_its_line(dom, resolver, elem, css.as_ref(), &mut vertical)?;
-        if !(wide || draws_as_block(local, &keyword(css.as_ref(), "display")?)) {
-            continue;
-        }
-        if local == "a" && dom.attr(elem, "href").is_some() {
-            // A link: renamed, it was lost (QA's C21 on kfxgen #853).
-            continue;
-        }
-        if float_side(css.as_ref())?.is_some() {
-            continue;
-        }
-        if !wide {
-            let mut holds_picture = false;
-            for d in dom.subtree(elem).skip(1) {
-                crate::cancel::check()?;
-                resolver.charge(TEXT_UNIT)?;
-                if !dom.is_comment(d) && dom.tag(d) == "img" {
-                    holds_picture = true;
-                    break;
-                }
-            }
-            if !holds_picture {
-                continue;
-            }
         }
         // A child of the paragraph itself: inside a link or an <em> the paragraph would still
         // be walked as words, round a <div>.
@@ -639,6 +617,35 @@ pub fn picture_spans_as_blocks<'a>(
             .is_some_and(|h| splits_for_picture(dom.tag(h)))
         {
             continue;
+        }
+        let mut holds_picture = None;
+        if local == "a" {
+            if dom.attr(elem, "href").is_some() {
+                // A link: renamed, it was lost (QA's C21 on kfxgen #853).
+                continue;
+            }
+            // An `<a>` never fills its line: it is renamed only round a picture.
+            if !holds_img(dom, resolver, elem)? {
+                continue;
+            }
+            holds_picture = Some(true);
+        }
+        let css = resolver.resolve(elem)?;
+        let wide = fills_its_line(dom, resolver, elem, css.as_ref(), &mut vertical)?;
+        if !(wide || draws_as_block(local, &keyword(css.as_ref(), "display")?)) {
+            continue;
+        }
+        if float_side(css.as_ref())?.is_some() {
+            continue;
+        }
+        if !wide {
+            let holds = match holds_picture {
+                Some(holds) => holds,
+                None => holds_img(dom, resolver, elem)?,
+            };
+            if !holds {
+                continue;
+            }
         }
         renamed.divs.push(elem);
     }
@@ -674,6 +681,19 @@ pub fn picture_spans_as_blocks<'a>(
         renamed.split.push((holder, lead));
     }
     Ok(renamed)
+}
+
+/// Whether an `<img>` is below `elem` (`any(... for d in elem.iterdescendants())`), a unit
+/// charged for each node looked at, up to the first.
+fn holds_img(dom: &Dom, resolver: &Resolver, elem: NodeId) -> Result<bool, ItemError> {
+    for d in dom.subtree(elem).skip(1) {
+        crate::cancel::check()?;
+        resolver.charge(TEXT_UNIT)?;
+        if !dom.is_comment(d) && dom.tag(d) == "img" {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `_opens_in_normal_space(holder, style_resolver)`: whether the element holding a paragraph's
