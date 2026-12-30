@@ -263,7 +263,8 @@ impl Sizes {
     fn add(&mut self, size: Option<f64>, n: usize) {
         // As `==` has it: a zero of either sign is one size, a NaN none.
         if size.is_some_and(f64::is_nan) {
-            return self.list.push((size, n));
+            self.list.push((size, n));
+            return;
         }
         match self.at.entry(size.map(|v| (v + 0.0).to_bits())) {
             Entry::Occupied(at) => self.list[*at.get()].1 += n,
