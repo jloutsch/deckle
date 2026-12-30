@@ -679,6 +679,17 @@ mod tests {
         block
     }
 
+    /// `<p><i>…</i></p>`: one italic run over all its words.
+    fn italic_run(text: &str) -> Block {
+        let mut block = plain(text);
+        block.spans = vec![crate::generate::inline::Span {
+            start: 0,
+            len: py::len(text) as i64,
+            flags: [Flag::Italic].into_iter().collect(),
+        }];
+        block
+    }
+
     /// kfxgen 7f1a1dc's `test_a_first_paragraph_set_as_a_title_takes_the_labels_place` (#856):
     /// whether the label gives way, case by case, on a page kfxgen does not size itself. Each
     /// expectation is kfxgen's, as the `title_paragraph` fixture checks too.
@@ -724,6 +735,11 @@ mod tests {
             (
                 "bold-start",
                 vec![bold_run("Kobo Aura", 0, 4), plain("Body.")],
+                false,
+            ),
+            (
+                "italic",
+                vec![italic_run("Kobo Aura"), plain("Body.")],
                 false,
             ),
             ("not-first", vec![plain("Body."), big_bold()], false),
