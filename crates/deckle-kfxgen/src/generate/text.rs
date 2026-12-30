@@ -679,7 +679,7 @@ pub(crate) fn build_chapter_content(
                 &base,
                 &body_anchor_map,
                 &popups,
-            );
+            )?;
             writing::place_rubies(
                 &chunk.spans,
                 &mut runs,

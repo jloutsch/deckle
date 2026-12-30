@@ -137,8 +137,12 @@ number, and a side `_BORDER_SIDE_KEYS` or `_RUN_PADDING_KEYS` doesn't have, but 
 it writes: it writes a book for an unknown side whose style it doesn't draw or whose padding is
 0, which the port refuses. A key the flag holds empty (`("lang", "")`) is unset in the port, so
 a layer whose border and padding a link's underline takes (`_is_link_underline`) and that holds
-only such a key is no layer, where kfxgen keeps it. A run carrying two languages alone is
-`GenerateError::Unsupported`: kfxgen would write the first in set order.
+only such a key is no layer, where kfxgen keeps it. An infinite border width, or a NaN or
+infinite padding, on a side kfxgen writes is a `GenerateError::Model` naming the runs, where
+kfxgen raises too (`abs()` of a str when it serializes it); a 400-digit `border-width` gives
+the first, and a 309-digit em padding at font-size 2em (1e308 times 2) the second. A run
+carrying two languages alone is `GenerateError::Unsupported`: kfxgen would write the first in
+set order.
 
 ## Rubies of another shape
 

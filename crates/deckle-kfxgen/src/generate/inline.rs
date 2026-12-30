@@ -815,7 +815,7 @@ pub(crate) fn entry_runs(
     base: &RunBase,
     body_anchor_map: &BTreeMap<String, String>,
     popups: &Popups,
-) -> Vec<Run> {
+) -> Result<Vec<Run>, GenerateError> {
     let mut runs = Vec::new();
     for mut layer in direction_layers(&without_entries(spans)) {
         // A run layered on others starts from their weight, slant and font (#715).
@@ -838,7 +838,7 @@ pub(crate) fn entry_runs(
         }
         // A language alone is a flag of the run's (#710's P01); its keys are written as they
         // are, not against the paragraph's (:7912).
-        let bidi = layer.bidi_keys();
+        let bidi = layer.bidi_keys()?;
         let (start, len, mut flags) = (layer.start, layer.len, layer.flags);
         if flags.is_empty() && bidi.is_empty() {
             continue;
@@ -977,7 +977,7 @@ pub(crate) fn entry_runs(
             });
         }
     }
-    runs
+    Ok(runs)
 }
 
 /// The runs of a text set the other way (#247, b067638): a style for what sets a run apart,

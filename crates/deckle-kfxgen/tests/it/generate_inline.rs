@@ -543,3 +543,91 @@ fn a_line_under_a_link_and_more_is_drawn() {
     let runs = runs_of(inner, LINE, "p");
     assert_eq!(texts(&runs, bordered), ["two one"]);
 }
+
+/// The KFX the port makes of "a INNER z" under `css`, or its error.
+fn generated(
+    inner: &str,
+    css: &str,
+) -> Result<deckle_kfxgen::generate::GenerateOutput, GenerateError> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.epub");
+    let page = format!(
+        "<head><title>T</title><style>{css}</style></head><body>{FILLER}<p>a {inner} z</p></body>"
+    );
+    book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    generate(&convert(&path, &ConvertOptions::default()).unwrap().model)
+}
+
+/// A border of 400 digits is an infinite width, which kfxgen cbdec7b raises on when it
+/// serializes the run's style (`abs()` of a str, `serialize_vlsint`; run on these books' CSS):
+/// a model error naming the runs, on every side or only the bottom. A link's underline of that
+/// width is not written (`_is_link_underline`), so the book is, as kfxgen's is. A NaN width is
+/// no side drawn (`> 0`), in both. A padding of 309 digits in ems at font-size 2em is 1e308
+/// times 2, infinite, and kfxgen raises on it the same way; under a link's underline it is not
+/// written either.
+#[test]
+fn a_bordered_run_of_an_infinite_width_is_a_model_error() {
+    let big = format!("1{}", "0".repeat(400));
+    let want = "chapters[0].blocks[1].spans: a run's border, (style, a finite width, colour)";
+    for css in [
+        format!(".b {{ border: {big}px solid black }}"),
+        format!(".b {{ border-bottom: {big}px solid black }}"),
+    ] {
+        match generated(r#"<span class="b">one</span>"#, &css) {
+            Err(GenerateError::Model(m)) => assert_eq!(m, want, "{css}"),
+            r => panic!("{css}: {:?}", r.map(|_| ())),
+        }
+    }
+    let underline = format!(".b {{ border-bottom: {big}px solid black }}");
+    let inner = r##"<a class="b" href="#z">one</a><i id="z"/>"##;
+    assert!(generated(inner, &underline).is_ok());
+    let huge = format!("1{}em", "0".repeat(308));
+    let padded = format!(".b {{ border: 1px solid black; font-size: 2em; padding-left: {huge} }}");
+    let want = "chapters[0].blocks[1].spans: a run's padding, (side, a finite number)";
+    match generated(r#"<span class="b">one</span>"#, &padded) {
+        Err(GenerateError::Model(m)) => assert_eq!(m, want),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
+    let line = format!(".b {{ border-bottom: 1px solid; font-size: 2em; padding-left: {huge} }}");
+    assert!(generated(inner, &line).is_ok());
+}
+
+/// A padding of 400 digits kfxgen reads as none (`_padding_em`'s `_number`), in em, px or %,
+/// so it writes no padding; one of 300 digits it writes: px in the run's ems as
+/// `Decimal("3.75e+298")`, a % as `Decimal("1e+300")`. kfxgen cbdec7b's values, run on these
+/// pages' CSS.
+#[test]
+fn a_bordered_runs_huge_padding_is_written_as_kfxgen_writes_it() {
+    let pads = ["$52", "$53", "$54", "$55"];
+    for unit in ["em", "px", "%"] {
+        let css = format!(
+            ".b {{ border: 1px solid black; padding-left: 1{}{unit} }}",
+            "0".repeat(400)
+        );
+        let runs = runs_of(r#"<span class="b">one</span>"#, &css, "p");
+        let [(_, style)] = &runs[..] else {
+            panic!("{unit}: {runs:?}")
+        };
+        assert!(has(style, "$93"), "{unit}");
+        assert!(!pads.iter().any(|k| has(style, k)), "{unit}: {style:?}");
+    }
+    for (unit, want) in [("px", (375, 296, "$308")), ("%", (1, 300, "$314"))] {
+        let css = format!(
+            ".b {{ border: 1px solid black; padding-left: 1{}{unit} }}",
+            "0".repeat(300)
+        );
+        let runs = runs_of(r#"<span class="b">one</span>"#, &css, "p");
+        let [(_, style)] = &runs[..] else {
+            panic!("{unit}: {runs:?}")
+        };
+        let m = style.get("$53").and_then(Value::as_struct).unwrap();
+        let Some(Value::Decimal(d)) = m.get("$307") else {
+            panic!("{unit}: no decimal")
+        };
+        let got_unit = m.get("$306").and_then(Value::as_sym).unwrap().as_str();
+        assert_eq!((d.coefficient, d.exponent, got_unit), want, "{unit}");
+        for k in ["$52", "$54", "$55"] {
+            assert!(!has(style, k), "{unit}: {k}");
+        }
+    }
+}

@@ -15,7 +15,7 @@ use super::chunks::Chunk;
 use super::fragments::{MAX_CONTENT_FRAGMENT_SIZE, build_fragment_145};
 use super::inline::{Flag, Flags, Run, Span, Turned, read_spans, title_spans};
 use super::styles::g6;
-use super::table_styles::apply_border;
+use super::table_styles::{apply_border, border_style_symbol};
 use super::tables::{Border, Pad, Padding, read_border, read_padding};
 use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
@@ -42,7 +42,8 @@ fn bidi_symbol(value: &str) -> Option<&'static str> {
     })
 }
 
-/// `_RUN_PADDING_KEYS` (cbdec7b :127): a run's padding side's `$157` key.
+/// `_RUN_PADDING_KEYS` (cbdec7b :127): a run's padding side's `$157` key. Any other side is
+/// `$55`: `read_padding` has refused a side not in `SIDES` already.
 fn run_padding_key(side: &str) -> &'static str {
     match side {
         "top" => "$52",
@@ -63,10 +64,22 @@ pub(crate) struct Bidi {
     set_here: Vec<String>,
     /// Not `{}`: `page_bidi` and kfxgen's `or` read the dict for its truth.
     pub set: bool,
-    /// A direction flag's `border`, its sides sorted; None where it is unset or empty.
+    /// A direction flag's border and padding (#859), boxed: most `bidi` dicts have none.
+    run_box: Option<Box<RunBox>>,
+}
+
+/// An inline element's border and the padding inside it, as its direction flag holds them.
+#[derive(Clone, Debug, Default)]
+struct RunBox {
+    /// `border`, its sides sorted; None where it is unset or empty.
     border: Option<Border>,
-    /// A direction flag's `padding`, its sides sorted; None where it is unset or empty.
+    /// `padding`, its sides sorted; None where it is unset or empty.
     padding: Option<Padding>,
+    /// The model error for a side kfxgen writes and cannot serialize (`abs()` of a str in
+    /// `serialize_vlsint`), a `border` side's infinite width or a `padding` side that is NaN
+    /// or infinite: raised where the run is written, not where it is read, as a link's
+    /// underline leaves both unwritten.
+    unwritable: Option<String>,
 }
 
 /// `x`'s place in `f64::total_cmp`'s order, so a dict holding floats has one order, as
@@ -77,6 +90,18 @@ fn total(x: f64) -> i64 {
 }
 
 impl Bidi {
+    fn border(&self) -> Option<&Border> {
+        self.run_box.as_ref()?.border.as_ref()
+    }
+
+    fn padding(&self) -> Option<&Padding> {
+        self.run_box.as_ref()?.padding.as_ref()
+    }
+
+    fn run_box(&mut self) -> &mut RunBox {
+        self.run_box.get_or_insert_with(Box::default)
+    }
+
     /// What it is compared and ordered by: its fields, the floats by [`total`].
     #[allow(clippy::type_complexity)]
     fn order_key(
@@ -88,12 +113,12 @@ impl Bidi {
         Option<Vec<(&str, &str, i64, Option<i64>)>>,
         Option<Vec<(&str, bool, i64)>>,
     ) {
-        let border = self.border.as_ref().map(|b| {
+        let border = self.border().map(|b| {
             b.iter()
                 .map(|(side, (kind, w, c))| (side.as_str(), kind.as_str(), total(*w), *c))
                 .collect()
         });
-        let padding = self.padding.as_ref().map(|p| {
+        let padding = self.padding().map(|p| {
             p.iter()
                 .map(|(side, n)| match n {
                     Pad::Em(n) => (side.as_str(), false, total(*n)),
@@ -154,7 +179,8 @@ pub(crate) fn apply_layer(value: &mut Struct, keys: &[(&'static str, LayerValue)
                         Pad::Em(n) => (n, "$308"),
                         Pad::Pct(n) => (n, "$314"),
                     };
-                    // `if n`: a NaN is written.
+                    // `if n`: 0 and -0 are not written. A NaN or infinite side (a 1e308em
+                    // padding at font-size 2em) is refused before this, in `read_keys`.
                     if n != 0.0 {
                         value.insert(run_padding_key(side), g6(n, unit));
                     }
@@ -236,8 +262,30 @@ impl Bidi {
                 return Err(shape());
             };
             match k.as_str().ok_or_else(shape)? {
-                "border" => bidi.border = read_border(Some(&sides(v)?), at)?,
-                "padding" => bidi.padding = read_padding(Some(&sides(v)?), at)?,
+                "border" => {
+                    let border = read_border(Some(&sides(v)?), at)?;
+                    // `_apply_border` writes a side of a style it knows and a width `> 0`.
+                    let infinite = (border.iter().flatten()).any(|(_, (kind, w, _))| {
+                        *w == f64::INFINITY && border_style_symbol(kind).is_some()
+                    });
+                    let run_box = bidi.run_box();
+                    run_box.border = border;
+                    run_box.unwritable = infinite
+                        .then(|| format!("{at}: a run's border, (style, a finite width, colour)"));
+                }
+                "padding" => {
+                    let padding = read_padding(Some(&sides(v)?), at)?;
+                    // `if n` writes every side that is not 0, NaN and infinities too.
+                    let infinite = (padding.iter().flatten()).any(|(_, n)| match *n {
+                        Pad::Em(n) | Pad::Pct(n) => !n.is_finite(),
+                    });
+                    let run_box = bidi.run_box();
+                    run_box.padding = padding;
+                    if run_box.unwritable.is_none() && infinite {
+                        run_box.unwritable =
+                            Some(format!("{at}: a run's padding, (side, a finite number)"));
+                    }
+                }
                 key => bidi.set_value(key, v, at)?,
             }
         }
@@ -255,10 +303,10 @@ impl Bidi {
                 Some((*sym, LayerValue::Text(v.to_owned())))
             })
             .collect();
-        if let Some(border) = &self.border {
+        if let Some(border) = self.border() {
             keys.push(("border", LayerValue::Border(border.clone())));
         }
-        if let Some(padding) = &self.padding {
+        if let Some(padding) = self.padding() {
             keys.push(("padding", LayerValue::Padding(padding.clone())));
         }
         keys
@@ -270,11 +318,10 @@ impl Bidi {
     /// links itself (#859).
     fn is_link_underline(&self, (start, end): (i64, i64), links: &HashSet<(i64, i64)>) -> bool {
         let only_bottom = self
-            .border
-            .as_ref()
+            .border()
             .is_some_and(|b| b.len() == 1 && b[0].0 == "bottom");
         // `dict(padding).get("bottom")`'s truth: a % is a tuple, never false.
-        let padded_below = (self.padding.iter().flatten()).any(|(side, n)| {
+        let padded_below = (self.padding().into_iter().flatten()).any(|(side, n)| {
             side == "bottom"
                 && match n {
                     Pad::Em(n) => *n != 0.0,
@@ -286,7 +333,9 @@ impl Bidi {
 
     /// No key: a direction flag's dict is empty.
     fn is_empty(&self) -> bool {
-        self.values.iter().all(Option::is_none) && self.border.is_none() && self.padding.is_none()
+        self.values.iter().all(Option::is_none)
+            && self.border().is_none()
+            && self.padding().is_none()
     }
 }
 
@@ -360,16 +409,22 @@ pub(crate) struct Layer {
 impl Layer {
     /// Its `$157` direction keys (:7912): its own, over a language alone among its flags,
     /// which leaves them.
-    pub(crate) fn bidi_keys(&mut self) -> BidiKeys {
+    /// A border kfxgen raises on writing is a model error naming the runs.
+    pub(crate) fn bidi_keys(&mut self) -> Result<BidiKeys, GenerateError> {
         let lang = self.flags.iter().find_map(|f| match f {
             Flag::Lang(l) if !l.is_empty() => Some(l.clone()),
             _ => None,
         });
         self.flags.retain(|f| !matches!(f, Flag::Lang(_)));
-        match &self.keys {
-            Some(keys) => keys.keys(lang.as_deref()),
+        Ok(match &self.keys {
+            Some(keys) => {
+                if let Some(unwritable) = keys.run_box.as_ref().and_then(|b| b.unwritable.clone()) {
+                    return Err(model_err(unwritable));
+                }
+                keys.keys(lang.as_deref())
+            }
             None => (lang.map(|l| vec![("$10", LayerValue::Text(l))])).unwrap_or_default(),
-        }
+        })
     }
 }
 
@@ -491,8 +546,7 @@ pub(crate) fn direction_layers(spans: &[Span]) -> Vec<Layer> {
         if !keys.is_link_underline((r.start, r.end), &link_ends) {
             return true;
         }
-        keys.border = None;
-        keys.padding = None;
+        keys.run_box = None;
         !keys.is_empty()
     });
     if dirs.is_empty() && links.is_empty() {
