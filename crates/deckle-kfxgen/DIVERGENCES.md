@@ -601,11 +601,12 @@ the port's sheet drops it from a selector it writes (`css/selector.rs`), but for
 selector it does not write, which it keeps as the source has it. Matching is the same either
 way; only the text in `Cascaded::rules` differs.
 
-kgcss also writes the line break inside a selector it can't read as a space: the rule
-`b; color: red}\n.calibre2 {…}` has the text `b; color: red} .calibre2` in kgcss, and the port
-keeps the line break (`b; color: red}\n.calibre2`). Smallest input: a stylesheet
-`p { b; color: red}\n.a { color: blue }`. The rule matches the same elements; only the text in
-`Cascaded::rules` differs (kgcss's text from the Task 1e-2 report; kfxgen not run).
+kgcss also writes the line break in stray text before a rule's `{` as a space: a stylesheet
+`b; color: red}\n.a { color: blue }` gives one rule whose selector text is `b; color: red} .a`
+in kgcss, and the port keeps the line break (`b; color: red}\n.a`). Smallest input: that
+stylesheet. The rule matches the same elements (none, the selector can't be read); only the text
+in `Cascaded::rules` differs (kgcss's text from the Task 1e-2 report, item 3, there with
+`.calibre2`; kfxgen not run).
 
 ## Declarations one book file's cascade stores
 
@@ -1304,13 +1305,12 @@ differ from it here:
   naming no manifest item is dropped without a warning.
 - A CMYK JPEG or a transparent PNG kept as it is because it can't be decoded says "it can't be
   decoded", where kfxgen prints calibre's message.
-- The cover's "can't be decoded" warning comes before the warnings of the other pictures
-  ("unsupported format" and the rest), because the port checks the pictures after the chapters.
-  kfxgen extracts the cover first, before `_check_and_optimize` reads the others. Smallest
-  input: a book whose cover is a CMYK JPEG and whose body holds a picture in a format kfxgen
-  does not keep; the port lists the cover's warning first, kfxgen's order is the other way
-  round (worked out from the code, not run). The same warnings are returned; only their order
-  differs.
+- The warning "Skipping the cover …: it can't be decoded" comes before the warnings "Skipping
+  image …: it can't be decoded" of the body pictures. `optimize_images` (`image_optimize.py`)
+  checks the body pictures first and the cover after them, so kfxgen warns about the cover
+  last. Smallest input: a cover that is a truncated JPEG and one body picture that is a
+  truncated JPEG; the port lists the cover's warning first (worked out from the code, not
+  run). The same warnings are returned; only their order differs.
 - The read-aloud narration is looked for in the OPF Calibre reads (the container's first);
   kfxgen reads every OPF the container names.
 - kfxgen's `log.info` lines and the font table's messages about skipped faces (one with no
