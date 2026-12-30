@@ -92,6 +92,12 @@ And for kfxgen cbdec7b:
   a vertical-rl page that keeps them inline, 300 sibling inline-blocks in one paragraph;
   its first page lists the others, so kfxgen converts it again with the listing kept.
 
+And for kfxgen f76bcee:
+
+- notes_toc_nested.epub, notes_toc_flat.epub (f76bcee): a notes file headed "Notes" past the
+  last contents entry kept, which the NCX names only at its first note, as "Endnotes": with
+  "Note 2" nested under that entry, "Endnotes" names the file; alone, the heading does.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -1412,6 +1418,53 @@ def wide_inline_blocks(out):
     )
 
 
+def notes_toc(out, nested):
+    """A notes file past the last contents entry kept, which the book's NCX names only at its
+    first note, as kfxgen's `test_a_notes_file_the_books_toc_names_at_a_note` builds it
+    (kfxgen f76bcee, #860): a chapter of note references, then `notes.xhtml`, headed "Notes",
+    of endnotes linking back. The NCX's last entry is "Endnotes" at the first note; `nested`
+    puts "Note 2", at the second, under it, so "Endnotes" names the file; else its heading
+    does. Every entry at a note is passed over as one, so the file is a tail file."""
+    claims = " ".join(
+        f'Claim {n}<a id="r{n}" epub:type="noteref" href="notes.xhtml#n{n}"><sup>{n}</sup></a>.'
+        for n in range(1, 4)
+    )
+    chapter = page("Chapter", f"<h1>Chapter</h1>\n<p>{claims}</p>")
+    notes = page(
+        "Notes",
+        "<h1>Notes</h1>\n"
+        + "".join(
+            f'<aside epub:type="endnote" role="doc-endnote" id="n{n}"><p>'
+            f'<a href="ch.xhtml#r{n}">{n}</a>. Note {n} text.</p></aside>'
+            for n in range(1, 4)
+        ),
+    )
+
+    def point(n, label, src, kids=""):
+        return (
+            f'<navPoint id="n{n}" playOrder="{n}"><navLabel><text>{label}</text></navLabel>'
+            f'<content src="{src}"/>{kids}</navPoint>'
+        )
+
+    child = point(3, "Note 2", "notes.xhtml#n2") if nested else ""
+    name = "notes_toc_nested" if nested else "notes_toc_flat"
+    book(
+        out,
+        name,
+        "Notes Toc Nested" if nested else "Notes Toc Flat",
+        [("ch", None, chapter), ("notes", None, notes)],
+        navmap=point(1, "Chapter", "ch.xhtml") + point(2, "Endnotes", "notes.xhtml#n1", child),
+    )
+
+
+def notes_toc_nested(out):
+    notes_toc(out, nested=True)
+
+
+def notes_toc_flat(out):
+    notes_toc(out, nested=False)
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1438,6 +1491,8 @@ def main(out):
         wrapper_floats,
         inline_borders,
         wide_inline_blocks,
+        notes_toc_nested,
+        notes_toc_flat,
     ):
         build(out)
 

@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>Notes Toc Flat</text></docTitle><navMap><navPoint id="n1" playOrder="1"><navLabel><text>Chapter</text></navLabel><content src="ch.xhtml"/></navPoint><navPoint id="n2" playOrder="2"><navLabel><text>Endnotes</text></navLabel><content src="notes.xhtml#n1"/></navPoint></navMap></ncx>

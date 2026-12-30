@@ -68,6 +68,8 @@ const FIXTURES: &[&str] = &[
     "navigation",
     "no_toc",
     "notes",
+    "notes_toc_flat",
+    "notes_toc_nested",
     "package_more",
     "package_quirks",
     "page_list",
