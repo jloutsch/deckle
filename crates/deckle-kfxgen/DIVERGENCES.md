@@ -601,6 +601,12 @@ the port's sheet drops it from a selector it writes (`css/selector.rs`), but for
 selector it does not write, which it keeps as the source has it. Matching is the same either
 way; only the text in `Cascaded::rules` differs.
 
+kgcss also writes the line break inside a selector it can't read as a space: the rule
+`b; color: red}\n.calibre2 {…}` has the text `b; color: red} .calibre2` in kgcss, and the port
+keeps the line break (`b; color: red}\n.calibre2`). Smallest input: a stylesheet
+`p { b; color: red}\n.a { color: blue }`. The rule matches the same elements; only the text in
+`Cascaded::rules` differs (kgcss's text from the Task 1e-2 report; kfxgen not run).
+
 ## Declarations one book file's cascade stores
 
 Calibre keeps a dictionary of declarations for every element, however many. The port shares one
@@ -1009,6 +1015,15 @@ kfxgen's boxes (`src/convert/blocks/boxes.rs`, at d43b54f):
   entry naming a block past the first) leaves them for each such container round it to look at
   again, so a file is refused where kfxgen makes the book only past 500,000 such looks (with the
   file's other charges).
+- A block box, a table or a cell writes an infinite top or bottom padding, or an infinite
+  border width, as 0 (`g6` in `table_styles.rs`, `apply_border`). kfxgen raises when it
+  serializes the number (`abs()` of a str, `serialize_vlsint`) and fails the book. Smallest
+  input: `<div style="border: 1px solid; font-size: 2em; padding-top: 1[308 zeros]em">` (an
+  infinite top padding), or `border: 1[400 zeros]px solid black` on the `<div>`; kfxgen refuses
+  the book (worked out from the code, not run), the port writes it with no such padding or
+  border. A left or right padding is refused in the port, as in kfxgen (`quantize_milli`). A run
+  of words refuses both since Task 7 (`a_bordered_run_of_an_infinite_width_is_a_model_error`),
+  as kfxgen does (run on those books), so the two paths differ.
 
 ## Tables
 
@@ -1217,10 +1232,10 @@ key holding the file's path for each id or link they keep, and read the path aga
 link they resolve. The port charges each key made, and each path read, to the file's style
 text budget, as the anchor keys are; the budget counts whole 64-byte units per charge, so keys
 under 64 bytes cost nothing and the book's node limit bounds the rest. Measured: 5 files of
-95,000 noteref links each held about 720 bytes a link (peak 761 MB, 6.3 s in a debug build). For example, a file at a path of 2,000 characters with
-40,000 note markers linking to notes that link back stops the conversion (`Error::TooLarge`, "more
-than 32000000 bytes") where kfxgen makes the book; at a path of 100 characters it
-converts.
+95,000 noteref links each held about 720 bytes a link (peak 761 MB, 6.3 s in a debug build). For
+example, a file at a path of 2,000 characters with 40,000 note markers linking to notes that
+link back stops the conversion (`Error::TooLarge`, "more than 32000000 bytes") where kfxgen
+makes the book; at a path of 100 characters it converts.
 
 ## Headings a contents page repeats
 
@@ -1289,6 +1304,13 @@ differ from it here:
   naming no manifest item is dropped without a warning.
 - A CMYK JPEG or a transparent PNG kept as it is because it can't be decoded says "it can't be
   decoded", where kfxgen prints calibre's message.
+- The cover's "can't be decoded" warning comes before the warnings of the other pictures
+  ("unsupported format" and the rest), because the port checks the pictures after the chapters.
+  kfxgen extracts the cover first, before `_check_and_optimize` reads the others. Smallest
+  input: a book whose cover is a CMYK JPEG and whose body holds a picture in a format kfxgen
+  does not keep; the port lists the cover's warning first, kfxgen's order is the other way
+  round (worked out from the code, not run). The same warnings are returned; only their order
+  differs.
 - The read-aloud narration is looked for in the OPF Calibre reads (the container's first);
   kfxgen reads every OPF the container names.
 - kfxgen's `log.info` lines and the font table's messages about skipped faces (one with no

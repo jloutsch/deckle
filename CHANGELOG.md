@@ -35,10 +35,14 @@
 - **The built-in converter follows kfxgen 5.26.0.** A chapter title set in a table prints once,
   past rows of spacing; pictures sized in `ex`, or given only a height, are drawn at that size;
   tables keep the space between their cells; a picture set as a block inside a paragraph, or
-  floated by a box round it, sits where the book puts it; full-width code lines are boxes of
-  their own; borders round words in a sentence show; no contents label prints over a first
+  floated by a box round it, sits where the book puts it; a code line set as an inline block
+  of 93% or more of the line, or of half of it with no words beside it, gets a line of its own; borders round words in a sentence show; no contents label prints over a first
   paragraph the book sets as its title; and a notes page that opens with a heading, which the
   book's contents reaches only through its notes' links, now appears in the contents.
+  It reads CSS as calibre 9.21 does, so in a book: elements marked `hidden`, `<template>` and a
+  closed `<dialog>` no longer show; `<figure>` has its side margins; `<mark>` text is black on
+  yellow; `<article>`, `<section>`, `<nav>`, `<aside>` and the other HTML5 block elements
+  start a new line; and a `<fieldset>` has its border.
 - **The paper and the Inbox without Previewer.** They get a Kindle copy when a Kindle is set up;
   a home with only a Kobo, PocketBook, reMarkable, email or export folder gets what it got
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under
