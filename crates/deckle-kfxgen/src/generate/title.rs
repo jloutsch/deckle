@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Whether and how a chapter's title is already in its text: kfxgen's heading takes the title's
 //! place, so the text and blocks are cut of it (`_normalize_title` :827 and its callers).
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use super::boxes::{Line, box_title_lines, drop_box_lines, drop_edge_rules, unboxed};
 use super::chapters::Block;
 use super::images::IMG_TOKEN;
@@ -237,7 +240,7 @@ fn all_bold(block: &Block) -> bool {
 
 /// `collections.Counter`'s `max(counter, key=counter.get)`: the key of the most characters,
 /// the first inserted on a tie. A key is inserted when first met, even for 0 characters.
-fn most<K: PartialEq + Copy>(counts: &[(K, usize)]) -> Option<K> {
+fn most<K: Copy>(counts: &[(K, usize)]) -> Option<K> {
     let mut best: Option<(K, usize)> = None;
     for &(k, n) in counts {
         if best.is_none_or(|(_, m)| n > m) {
@@ -247,10 +250,28 @@ fn most<K: PartialEq + Copy>(counts: &[(K, usize)]) -> Option<K> {
     best.map(|(k, _)| k)
 }
 
-fn count<K: PartialEq>(counts: &mut Vec<(K, usize)>, key: K, n: usize) {
-    match counts.iter_mut().find(|(k, _)| *k == key) {
-        Some((_, m)) => *m += n,
-        None => counts.push((key, n)),
+/// Characters by paragraph size, a `collections.Counter` of `font_size`s in the order first
+/// met. Looked up by hash, as Python's is, so a chapter of many sizes costs one step each.
+#[derive(Default)]
+struct Sizes {
+    list: Vec<(Option<f64>, usize)>,
+    /// Where in `list` a size stands. Never iterated.
+    at: HashMap<Option<u64>, usize>,
+}
+
+impl Sizes {
+    fn add(&mut self, size: Option<f64>, n: usize) {
+        // As `==` has it: a zero of either sign is one size, a NaN none.
+        if size.is_some_and(f64::is_nan) {
+            return self.list.push((size, n));
+        }
+        match self.at.entry(size.map(|v| (v + 0.0).to_bits())) {
+            Entry::Occupied(at) => self.list[*at.get()].1 += n,
+            Entry::Vacant(at) => {
+                at.insert(self.list.len());
+                self.list.push((size, n));
+            }
+        }
     }
 }
 
@@ -268,20 +289,25 @@ fn set_as_title(blocks: &[Block], by_size: bool) -> bool {
     if !first.is_paragraph() || py::strip(&IMG_TOKEN.replace_all(&first.text, "")).is_empty() {
         return false;
     }
-    let mut sizes: Vec<(Option<f64>, usize)> = Vec::new();
-    let mut bold: Vec<(bool, usize)> = Vec::new();
+    let mut sizes = Sizes::default();
+    // Bold and not, in the order first met.
+    let mut bold: Vec<(bool, usize)> = Vec::with_capacity(2);
     for b in unboxed(&blocks[1..])
         .into_iter()
         .filter(|b| b.is_paragraph())
     {
         let n = py::len(py::strip(&IMG_TOKEN.replace_all(&b.text, "")));
-        count(&mut sizes, b.style.as_ref().and_then(|s| s.font_size), n);
-        count(&mut bold, all_bold(b), n);
+        sizes.add(b.style.as_ref().and_then(|s| s.font_size), n);
+        let b = all_bold(b);
+        match bold.iter_mut().find(|(k, _)| *k == b) {
+            Some((_, m)) => *m += n,
+            None => bold.push((b, n)),
+        }
     }
-    if sizes.iter().map(|&(_, n)| n).sum::<usize>() == 0 {
+    if sizes.list.iter().map(|&(_, n)| n).sum::<usize>() == 0 {
         return false;
     }
-    let main = most(&sizes).flatten();
+    let main = most(&sizes.list).flatten();
     let size = first.style.as_ref().and_then(|s| s.font_size);
     // 5% at least, rounded as the resolver rounds sizes, so exactly 5% counts.
     if by_size
@@ -830,6 +856,37 @@ mod tests {
         ];
         assert!(set_as_title(&blocks, true));
         assert_eq!(most(&[(1, 0), (2, 0)]), Some(1));
+    }
+
+    /// Sizes are one key as Python's `==` has them: 0 and -0 are one, each NaN its own, an int
+    /// and a float of one value one. A chapter of 20,000 paragraphs each at its own size is
+    /// counted by hash, one lookup each, not by a search of the sizes met.
+    #[test]
+    fn sizes_are_counted_as_a_counter_counts_them() {
+        let mut sizes = Sizes::default();
+        for v in [
+            Some(0.0),
+            Some(-0.0),
+            Some(f64::NAN),
+            Some(f64::NAN),
+            None,
+            None,
+        ] {
+            sizes.add(v, 1);
+        }
+        let counts: Vec<usize> = sizes.list.iter().map(|&(_, n)| n).collect();
+        assert_eq!(counts, [2, 1, 1, 2]);
+
+        let start = std::time::Instant::now();
+        let mut blocks = vec![styled("Kobo Aura", Some(1.0e6), false)];
+        blocks.extend((0..20_000).map(|i| styled("Body.", Some(10.0 + f64::from(i)), false)));
+        let mut sizes = Sizes::default();
+        for b in &blocks[1..] {
+            sizes.add(b.style.as_ref().and_then(|s| s.font_size), 5);
+        }
+        assert_eq!((sizes.list.len(), sizes.at.len()), (20_000, 20_000));
+        assert!(set_as_title(&blocks, true));
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
     }
 
     /// A box's paragraphs count as the rest of the section, a table's text does not; a box
