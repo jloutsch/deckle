@@ -618,17 +618,16 @@ pub fn picture_spans_as_blocks<'a>(
         {
             continue;
         }
-        let mut holds_picture = None;
         if local == "a" {
             if dom.attr(elem, "href").is_some() {
                 // A link: renamed, it was lost (QA's C21 on kfxgen #853).
                 continue;
             }
-            // An `<a>` never fills its line: it is renamed only round a picture.
-            if !holds_img(dom, resolver, elem)? {
+            // An `<a>` never fills its line, so one holding no element holds no picture and
+            // is never renamed (an empty `<a id>`, the commonest).
+            if dom.children(elem).iter().all(|&c| dom.is_comment(c)) {
                 continue;
             }
-            holds_picture = Some(true);
         }
         let css = resolver.resolve(elem)?;
         let wide = fills_its_line(dom, resolver, elem, css.as_ref(), &mut vertical)?;
@@ -638,14 +637,8 @@ pub fn picture_spans_as_blocks<'a>(
         if float_side(css.as_ref())?.is_some() {
             continue;
         }
-        if !wide {
-            let holds = match holds_picture {
-                Some(holds) => holds,
-                None => holds_img(dom, resolver, elem)?,
-            };
-            if !holds {
-                continue;
-            }
+        if !wide && !holds_img(dom, resolver, elem)? {
+            continue;
         }
         renamed.divs.push(elem);
     }

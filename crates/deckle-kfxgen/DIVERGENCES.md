@@ -843,9 +843,9 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   on the same markup under Python 3.13.18 (a resolver giving each element its class's CSS),
   made its one centred picture in 10.5 s. kfxgen resolves every element below the body there
   and looks below each such element; the port resolves and looks below only one that can be
-  renamed: an element with an `<img>` or a tag `_draws_as_block` refuses whatever its
-  display, one that is not a child of a `<p>`, `<div>` or `<blockquote>`, and an `<a>` with
-  no `<img>` below it, are passed over. None of these is renamed, and every element renamed
+  renamed: an `<img>`, an element whose tag `_draws_as_block` refuses whatever its display,
+  one that is not a child of a `<p>`, `<div>` or `<blockquote>`, an `<a href>`, and an `<a>`
+  that holds no element, are passed over before they are resolved. None of these is renamed, and every element renamed
   or moved (an initial moved into a box) is resolved before it is, so the fill behind each
   and its font size, worked out up the ancestors to the nearest one already answered, are
   the same when the walk asks. Spans drawn as blocks nested straight in each

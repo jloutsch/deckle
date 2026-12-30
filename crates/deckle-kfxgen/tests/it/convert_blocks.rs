@@ -3813,6 +3813,38 @@ fn the_renaming_resolves_no_element_that_cannot_be_renamed() {
     assert_eq!(worked_out(&file_of(dom, ".h { display: none }")), 1);
 }
 
+/// `levels` `<a id>`s, each in a `<div>` in the one before, each holding `many` empty spans
+/// and the next `<div>`: none drawn as a block, so none is looked through for a picture.
+fn nested_named_anchors(levels: usize, many: usize) -> deckle_kfxgen::book::File {
+    let (mut dom, body) = empty_page();
+    let mut n = body;
+    for level in 0..levels {
+        n = dom.append_child(n, "div");
+        n = dom.append_child(n, "a");
+        dom.set_attr(n, "id", Some(&format!("a{level}")));
+        for _ in 0..many {
+            dom.append_child(n, "span");
+        }
+    }
+    file_of(dom, "")
+}
+
+/// An `<a>` without a link that holds elements is resolved, and looked through for a picture
+/// only when it is drawn as a block and not floated, as kfxgen orders them: nested `<a id>`s
+/// in `<div>`s round many elements are not each looked through to the bottom, and the charge
+/// grows with the elements and no faster (aef2c68e looked each through, and refused this file
+/// at 200 elements a level).
+#[test]
+fn nested_named_anchors_are_not_looked_through() {
+    let levels = 120;
+    let charge = |many| picture_spans_charge(&nested_named_anchors(levels, many)).unwrap();
+    let (none, half, all) = (charge(0), charge(200), charge(400));
+    assert_eq!(all - none, 2 * (half - none));
+    // At most a unit for each element added, where looking each `<a>` through to the bottom
+    // charges each about once for every level above it.
+    assert!(all - none <= levels * 400, "{none}, {all}");
+}
+
 /// 10,000 sibling spans drawn as blocks round a picture each, in one `<p>`: each is looked
 /// through once and charged a unit for its picture and one as the paragraph's child, so the
 /// charge grows with the count and no faster (the renaming takes 0.48 s in a debug build,
