@@ -3,6 +3,8 @@
 //! place, so the text and blocks are cut of it (`_normalize_title` :827 and its callers).
 use super::boxes::{Line, box_title_lines, drop_box_lines, drop_edge_rules, unboxed};
 use super::chapters::Block;
+use super::images::IMG_TOKEN;
+use super::inline::Flag;
 use super::{py, tables};
 
 /// `_MAX_SPLIT_TITLE_BLOCKS` (:824).
@@ -220,11 +222,89 @@ pub(crate) fn title_in_table(blocks: &[Block], title: &str) -> bool {
     opens(blocks) || opens(&blocks.iter().map(in_written_order).collect::<Vec<_>>())
 }
 
+/// `_all_bold` (kfxgen 7f1a1dc): all of the block's words are bold, by its own style or by one
+/// bold run from its first to its last non-space character.
+fn all_bold(block: &Block) -> bool {
+    if block.style.as_ref().is_some_and(|s| s.bold) {
+        return true;
+    }
+    let words = py::len(py::strip(&block.text)) as i64;
+    let lead = (py::len(&block.text) - py::len(py::lstrip(&block.text))) as i64;
+    block.spans.iter().any(|s| {
+        s.flags.contains(&Flag::Bold) && s.start <= lead && s.start + s.len >= lead + words
+    })
+}
+
+/// `collections.Counter`'s `max(counter, key=counter.get)`: the key of the most characters,
+/// the first inserted on a tie. A key is inserted when first met, even for 0 characters.
+fn most<K: PartialEq + Copy>(counts: &[(K, usize)]) -> Option<K> {
+    let mut best: Option<(K, usize)> = None;
+    for &(k, n) in counts {
+        if best.is_none_or(|(_, m)| n > m) {
+            best = Some((k, n));
+        }
+    }
+    best.map(|(k, _)| k)
+}
+
+fn count<K: PartialEq>(counts: &mut Vec<(K, usize)>, key: K, n: usize) {
+    match counts.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, m)) => *m += n,
+        None => counts.push((key, n)),
+    }
+}
+
+/// `_set_as_title` (kfxgen 7f1a1dc, #856): the section's first block is a paragraph set as its
+/// title, bold where most of the section's other text is not, or (with `by_size`) at least 5%
+/// larger than most of it. A picture, a box or a table first is not one, nor a block with no
+/// other text to compare it with. The other text is the paragraphs, a box's included, not a
+/// table's.
+fn set_as_title(blocks: &[Block], by_size: bool) -> bool {
+    let Some(first) = blocks.first() else {
+        return false;
+    };
+    // A box or a table has no style and no runs of its own in kfxgen's model, so it is never
+    // set as a title.
+    if !first.is_paragraph() || py::strip(&IMG_TOKEN.replace_all(&first.text, "")).is_empty() {
+        return false;
+    }
+    let mut sizes: Vec<(Option<f64>, usize)> = Vec::new();
+    let mut bold: Vec<(bool, usize)> = Vec::new();
+    for b in unboxed(&blocks[1..])
+        .into_iter()
+        .filter(|b| b.is_paragraph())
+    {
+        let n = py::len(py::strip(&IMG_TOKEN.replace_all(&b.text, "")));
+        count(&mut sizes, b.style.as_ref().and_then(|s| s.font_size), n);
+        count(&mut bold, all_bold(b), n);
+    }
+    if sizes.iter().map(|&(_, n)| n).sum::<usize>() == 0 {
+        return false;
+    }
+    let main = most(&sizes).flatten();
+    let size = first.style.as_ref().and_then(|s| s.font_size);
+    // 5% at least, rounded as the resolver rounds sizes, so exactly 5% counts.
+    if by_size
+        && let (Some(size), Some(main)) = (size, main)
+        && size != 0.0
+        && main != 0.0
+        && size >= py::round(main * 1.05, 3)
+    {
+        return true;
+    }
+    all_bold(first) && !most(&bold).unwrap_or(false)
+}
+
 /// `_heading_near_start` (:1204): the book prints its own heading among the first blocks,
 /// a box's or a table cell's included (#492, #654, #660). A heading opening the first box
-/// counts only when it is not `title` (#646, #749).
-pub(crate) fn heading_near_start(blocks: &[Block], title: &str) -> bool {
+/// counts only when it is not `title` (#646, #749). So does a first paragraph set as a title
+/// (kfxgen 7f1a1dc, #856), weighed by size only when `by_size`, on a page kfxgen does not size
+/// itself.
+pub(crate) fn heading_near_start(blocks: &[Block], title: &str, by_size: bool) -> bool {
     let blocks = drop_edge_rules(blocks);
+    if set_as_title(blocks, by_size) {
+        return true;
+    }
     blocks
         .iter()
         .take(MAX_SPLIT_TITLE_BLOCKS)
@@ -257,7 +337,8 @@ pub(crate) fn heading_near_start(blocks: &[Block], title: &str) -> bool {
 
 /// kfxgen's `tests/unit/test_title_in_table.py` cases (#827, #830, #832): `title_in_table` on
 /// blocks built as the model's `_table_block` and `_box_block` make them. Each expectation was
-/// checked against kfxgen at 182f4df.
+/// checked against kfxgen at 182f4df. Then `tests/unit/test_heading_near_start.py`'s cases of
+/// a first paragraph set as a title (#856), checked against kfxgen at 7f1a1dc.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +626,279 @@ mod tests {
             &["Harbour"],
         ])])];
         assert!(eat_split_title(&in_a_box, "The Harbour").is_some());
+    }
+
+    /// A paragraph of `text` with a block style of `px` (None for no size), bold or not.
+    fn styled(text: &str, px: Option<f64>, bold: bool) -> Block {
+        let mut block = Block::plain(text.to_string());
+        block.style = Some(Box::new(crate::generate::block_styles::BlockStyle {
+            font_size: px,
+            bold,
+            ..Default::default()
+        }));
+        block
+    }
+
+    fn plain(text: &str) -> Block {
+        styled(text, Some(16.0), false)
+    }
+
+    fn bold_run(text: &str, start: i64, len: i64) -> Block {
+        let mut block = plain(text);
+        block.spans = vec![crate::generate::inline::Span {
+            start,
+            len,
+            flags: [Flag::Bold].into_iter().collect(),
+        }];
+        block
+    }
+
+    /// kfxgen 7f1a1dc's `test_a_first_paragraph_set_as_a_title_takes_the_labels_place` (#856):
+    /// whether the label gives way, case by case, on a page kfxgen does not size itself. Each
+    /// expectation is kfxgen's, as the `title_paragraph` fixture checks too.
+    #[test]
+    fn a_first_paragraph_set_as_a_title_takes_the_labels_place() {
+        let pic = "\u{0}IMG\u{1}a.jpg\u{1}\u{0}";
+        let big_bold = || styled("Kobo Aura", Some(32.0), true);
+        let cases: Vec<(&str, Vec<Block>, bool)> = vec![
+            (
+                "big-bold",
+                vec![big_bold(), plain("Body."), plain("More.")],
+                true,
+            ),
+            (
+                "big",
+                vec![styled("Kobo Aura", Some(32.0), false), plain("Body.")],
+                true,
+            ),
+            (
+                "bold",
+                vec![styled("Kobo Aura", Some(16.0), true), plain("Body.")],
+                true,
+            ),
+            (
+                "bold-run",
+                vec![bold_run("Kobo Aura", 0, 9), plain("Body.")],
+                true,
+            ),
+            ("plain", vec![plain("Kobo Aura"), plain("Body.")], false),
+            (
+                "all-bold",
+                vec![
+                    styled("Kobo Aura", Some(16.0), true),
+                    styled("Body.", Some(16.0), true),
+                ],
+                false,
+            ),
+            (
+                "part-bold",
+                vec![bold_run("Kobo Aura", 5, 4), plain("Body.")],
+                false,
+            ),
+            (
+                "bold-start",
+                vec![bold_run("Kobo Aura", 0, 4), plain("Body.")],
+                false,
+            ),
+            ("not-first", vec![plain("Body."), big_bold()], false),
+            (
+                "under-5-percent",
+                vec![styled("Kobo Aura", Some(16.7), false), plain("Body.")],
+                false,
+            ),
+            (
+                "5-percent",
+                vec![styled("Kobo Aura", Some(16.8), false), plain("Body.")],
+                true,
+            ),
+            (
+                "5-percent-at-12px",
+                vec![
+                    styled("Kobo Aura", Some(12.6), false),
+                    styled("Body.", Some(12.0), false),
+                ],
+                true,
+            ),
+            (
+                "smaller-note",
+                vec![
+                    styled("Kobo Aura", Some(14.0), false),
+                    plain("Body."),
+                    plain("Body two."),
+                    plain("Body three."),
+                    styled("A note.", Some(12.8), false),
+                ],
+                false,
+            ),
+            (
+                "some-bold-rest",
+                vec![
+                    styled("Kobo Aura", Some(16.0), true),
+                    plain("Body one."),
+                    plain("Body two."),
+                    styled("Bold.", Some(16.0), true),
+                ],
+                true,
+            ),
+            ("alone", vec![big_bold()], false),
+            ("only-a-picture-after", vec![big_bold(), plain(pic)], false),
+            (
+                "picture-first",
+                vec![plain(pic), styled("Kobo", Some(32.0), true), plain("Body.")],
+                false,
+            ),
+            (
+                "big-picture",
+                vec![styled(pic, Some(32.0), true), plain("Body.")],
+                false,
+            ),
+        ];
+        for (id, blocks, expected) in cases {
+            assert_eq!(
+                heading_near_start(&blocks, "Review: Kobo", true),
+                expected,
+                "{id}"
+            );
+        }
+    }
+
+    /// `round(main * 1.05, 3)`: 1.05 times the main size is a title, 1.04 times is not; 12 *
+    /// 1.05 is 12.600000000000001, rounded to 12.6.
+    #[test]
+    fn five_percent_larger_is_a_title_and_four_percent_is_not() {
+        for (main, first, expected) in [
+            (16.0, 16.8, true),
+            (16.0, 16.64, false),
+            (12.0, 12.6, true),
+            (12.0, 12.48, false),
+            (20.0, 21.0, true),
+        ] {
+            let blocks = [
+                styled("Kobo Aura", Some(first), false),
+                styled("Body.", Some(main), false),
+            ];
+            assert_eq!(set_as_title(&blocks, true), expected, "{first} over {main}");
+        }
+        // No size, on the first or on the rest, is not larger; nor is a size of 0.
+        for (first, rest) in [
+            (None, Some(16.0)),
+            (Some(20.0), None),
+            (Some(20.0), Some(0.0)),
+        ] {
+            let blocks = [
+                styled("Kobo Aura", first, false),
+                styled("Body.", rest, false),
+            ];
+            assert!(!set_as_title(&blocks, true), "{first:?} over {rest:?}");
+        }
+        // Past f64's range, kfxgen's `round` gives infinity, which no size reaches.
+        let blocks = [
+            styled("Kobo Aura", Some(f64::MAX), false),
+            styled("Body.", Some(f64::MAX), false),
+        ];
+        assert!(!set_as_title(&blocks, true));
+    }
+
+    /// `max(counter, key=counter.get)`: on a tie of characters the size or bold value met
+    /// first is the most, and a size of no characters met first still is one of the sizes.
+    #[test]
+    fn the_first_size_met_wins_a_tie() {
+        let tie = |a: f64, b: f64| {
+            [
+                styled("Kobo Aura", Some(16.8), false),
+                styled("Ten chars.", Some(a), false),
+                styled("Ten chars!", Some(b), false),
+            ]
+        };
+        assert!(set_as_title(&tie(16.0, 20.0), true));
+        assert!(!set_as_title(&tie(20.0, 16.0), true));
+        let bold_tie = |plain_first: bool| {
+            [
+                styled("Kobo Aura", Some(16.0), true),
+                styled("Ten chars.", Some(16.0), !plain_first),
+                styled("Ten chars!", Some(16.0), plain_first),
+            ]
+        };
+        assert!(set_as_title(&bold_tie(true), true));
+        assert!(!set_as_title(&bold_tie(false), true));
+        // A picture's paragraph at 20px is met first with no characters: 16px is still the
+        // most.
+        let blocks = [
+            styled("Kobo Aura", Some(16.8), false),
+            styled("\u{0}IMG\u{1}a.jpg\u{1}\u{0}", Some(20.0), false),
+            plain("Body."),
+        ];
+        assert!(set_as_title(&blocks, true));
+        assert_eq!(most(&[(1, 0), (2, 0)]), Some(1));
+    }
+
+    /// A box's paragraphs count as the rest of the section, a table's text does not; a box
+    /// first is not set as a title; a rule first is passed over.
+    #[test]
+    fn a_box_counts_a_table_does_not() {
+        let bold = || styled("Kobo Aura", Some(16.0), true);
+        let boxed_rest = [bold(), boxed(vec![plain("Body."), plain("More.")])];
+        assert!(heading_near_start(&boxed_rest, "T", true));
+        let table_rest = [
+            bold(),
+            table(&[&["A plain cell of many words."]]),
+            styled("Bold.", Some(16.0), true),
+        ];
+        assert!(!heading_near_start(&table_rest, "T", true));
+        let box_first = [boxed(vec![bold()]), plain("Body.")];
+        assert!(!heading_near_start(&box_first, "T", true));
+        let mut rule = Block::plain(String::new());
+        rule.rule = Some(crate::generate::boxes::RuleStyle {
+            space_above: None,
+            space_below: None,
+            width: None,
+            align: None,
+            margin_left: None,
+            margin_right: None,
+            border: None,
+            fill: None,
+            height: None,
+            clear: None,
+        });
+        let after_rule = [rule, bold(), plain("Body.")];
+        assert!(heading_near_start(&after_rule, "T", true));
+    }
+
+    /// kfxgen 7f1a1dc's `test_a_section_of_no_blocks_has_no_title`.
+    #[test]
+    fn a_section_of_no_blocks_has_no_title() {
+        assert!(!heading_near_start(&[], "T", true));
+        assert!(!heading_near_start(&[], "T", false));
+    }
+
+    /// kfxgen 7f1a1dc's `test_on_a_page_kfxgen_sizes_only_bold_makes_a_title`: on a page
+    /// kfxgen prints at a size of its own (a chapter `font_size` of 0.75), a larger first
+    /// paragraph keeps the label and a bold one does not.
+    #[test]
+    fn on_a_page_kfxgen_sizes_only_bold_makes_a_title() {
+        let page = |first: Block| [first, plain("Body."), plain("More.")];
+        assert!(!heading_near_start(
+            &page(styled("Kobo Aura", Some(17.6), false)),
+            "T",
+            false
+        ));
+        assert!(heading_near_start(
+            &page(styled("Kobo Aura", Some(17.6), false)),
+            "T",
+            true
+        ));
+        assert!(heading_near_start(
+            &page(styled("Kobo Aura", Some(16.0), true)),
+            "T",
+            false
+        ));
+    }
+
+    /// kfxgen 7f1a1dc's `test_a_bold_run_over_the_words_past_a_leading_space`.
+    #[test]
+    fn a_bold_run_over_the_words_past_a_leading_space() {
+        assert!(all_bold(&bold_run(" Kobo Aura", 1, 9)));
+        assert!(!all_bold(&bold_run(" Kobo Aura H2O", 1, 9)));
+        assert!(!all_bold(&bold_run("Kobo Aura ", 1, 9)));
     }
 }

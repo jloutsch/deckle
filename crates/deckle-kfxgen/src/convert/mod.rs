@@ -258,7 +258,7 @@ pub(crate) fn cut(s: &str) -> Cow<'_, str> {
 /// The kfxgen release and commit the port follows, as a model names them. The commit is the
 /// one the fixtures were dumped from, `fixtures/kfxgen/README.md`.
 const KFXGEN_VERSION: &str = "5.25.0";
-const KFXGEN_COMMIT: &str = "cbdec7b";
+const KFXGEN_COMMIT: &str = "7f1a1dc";
 
 /// `extract_chapters_from_oeb` and its rerun (`_with_listings_kept`): the files' blocks
 /// assembled into chapters, read again printing the contents listings when dropping them

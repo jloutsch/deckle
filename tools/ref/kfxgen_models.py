@@ -1839,6 +1839,110 @@ def _picture_heights(vertical_text=False):
     return chapters
 
 
+def _title_paragraph():
+    """Chapters for `title_paragraph`: a first paragraph set as the section's title, bold
+    where most of the rest is not or 5% larger than most of it, over which kfxgen 7f1a1dc
+    prints no label of its own (#856); and first paragraphs that keep the label."""
+    bold = frozenset({"bold"})
+    pic = _pic("OEBPS/p.png", "p")
+
+    def case(title, *blocks, **extra):
+        return _chapter(title, list(blocks), **extra)
+
+    return [
+        case("Big Bold", _para("Kobo Aura", px=32.0, bold=True), _para("Body."), _para("More.")),
+        case("Bold", _para("Kobo Aura", bold=True), _para("Body.")),
+        case("Bold Run", _para("Kobo Aura", [(0, 9, bold)]), _para("Body.")),
+        case("Bold Past A Space", _para(" Kobo Aura", [(1, 9, bold)]), _para("Body.")),
+        case("Part Bold", _para("Kobo Aura H2O", [(0, 9, bold)]), _para("Body.")),
+        case("Italic", _para("Kobo Aura", italic=True), _para("Body.")),
+        # 16 * 1.05 is 16.8; 16.64 is 1.04 times; 12 * 1.05 is 12.600000000000001, rounded.
+        case("Five Percent", _para("Kobo Aura", px=16.8), _para("Body.")),
+        case("Four Percent", _para("Kobo Aura", px=16.64), _para("Body.")),
+        case("At Twelve", _para("Kobo Aura", px=12.6), _para("Body.", px=12.0)),
+        # Against the size most of the rest has, not the smallest.
+        case(
+            "Most Of It",
+            _para("Kobo Aura", px=14.0),
+            _para("Body."),
+            _para("Body two."),
+            _para("A note.", px=12.8),
+        ),
+        # Two sizes, or bold and not, of as many characters: the first met is the most.
+        case(
+            "Size Tie Small",
+            _para("Kobo Aura", px=16.8),
+            _para("Ten chars."),
+            _para("Ten chars!", px=20.0),
+        ),
+        case(
+            "Size Tie Large",
+            _para("Kobo Aura", px=16.8),
+            _para("Ten chars.", px=20.0),
+            _para("Ten chars!"),
+        ),
+        case(
+            "Bold Tie Plain",
+            _para("Kobo Aura", bold=True),
+            _para("Ten chars."),
+            _para("Ten chars!", bold=True),
+        ),
+        case(
+            "Bold Tie Bold",
+            _para("Kobo Aura", bold=True),
+            _para("Ten chars.", bold=True),
+            _para("Ten chars!"),
+        ),
+        case("All Bold", _para("Kobo Aura", bold=True), _para("Body.", bold=True)),
+        case(
+            "Some Bold",
+            _para("Kobo Aura", bold=True),
+            _para("Body one."),
+            _para("Body two."),
+            _para("Bold.", bold=True),
+        ),
+        # Nothing else to compare it with; a picture first, however it is set.
+        case("Alone", _para("Kobo Aura", px=32.0, bold=True)),
+        case("Picture After", _para("Kobo Aura", px=32.0, bold=True), _para(pic)),
+        case(
+            "Picture First",
+            _para(pic),
+            _para("Kobo", px=32.0, bold=True),
+            _para("Body."),
+        ),
+        case("Big Picture", _para(pic, px=32.0, bold=True), _para("Body.")),
+        # A box's paragraphs count, a table's text does not; a box first is not one; a rule
+        # first is passed over.
+        case("Boxed Rest", _para("Kobo Aura", bold=True), _box([_para("Body."), _para("More.")])),
+        case(
+            "Table Rest",
+            _para("Kobo Aura", bold=True),
+            _table([_row([_cell("A plain cell of many words.")])]),
+            _para("Bold.", bold=True),
+        ),
+        case("Box First", _box([_para("Kobo Aura", bold=True)]), _para("Body.")),
+        case("After A Rule", _rule(), _para("Kobo Aura", bold=True), _para("Body.")),
+        # No size on the first paragraph, or on the rest.
+        case("No Size", _para("Kobo Aura", px=None), _para("Body.")),
+        case("Rest Unsized", _para("Kobo Aura", px=20.0), _para("Body.", px=None)),
+        # A page kfxgen sizes itself: only bold counts.
+        case(
+            "Small Larger",
+            _para("Kobo Aura", px=17.6),
+            _para("Body."),
+            _para("More."),
+            font_size=0.75,
+        ),
+        case(
+            "Small Bold",
+            _para("Kobo Aura", bold=True),
+            _para("Body."),
+            _para("More."),
+            font_size=0.75,
+        ),
+    ]
+
+
 ARG_BOOKS = {
     # A book heading's italic and not-bold words; a link leaving the book, one to nothing,
     # one in other capitals, one to a whole file; a link over a bold word next to more of
@@ -2384,6 +2488,11 @@ ARG_BOOKS = {
     # 384pt page (kfxgen #848): wide and tall JPEGs, a height over the page, a float left;
     # heights of 0%, 0 and 0em, which keep the pixel rule; a height of 400 digits.
     "picture_heights": _picture_heights(),
+    # A first paragraph set as its section's title, which takes the label's place (kfxgen
+    # #856): bold over plain text, a bold run over its words, 1.05 and 1.04 times the main
+    # size, ties for the main size and for bold, bold over mostly bold text, a picture first or
+    # alone after it, a box or a table in the rest, a page kfxgen sizes itself.
+    "title_paragraph": _title_paragraph(),
     # Paragraph and heading styles no Calibre-made fixture has: the book's heading aligned,
     # indented, italic and spaced below; centred, italic, taller lines, a hanging indent, a
     # scene break with no margin of the book's, monospace text, a language of its own.
@@ -2856,6 +2965,10 @@ ARG_BOOK_EXTRAS = {
     "box_titles": {"footnote_keys": {"s7.xhtml#cellnote"}},
     "frame_edges": {
         "images": {"OEBPS/p.png": _png(600, 400), "OEBPS/q.png": _png(256, 100)},
+        "resolved_image_refs": True,
+    },
+    "title_paragraph": {
+        "images": {"OEBPS/p.png": _png(600, 400)},
         "resolved_image_refs": True,
     },
     "image_refs": {
