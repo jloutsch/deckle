@@ -84,7 +84,7 @@ fn items_of(record: &PyValue) -> Vec<SpineItem> {
 #[test]
 fn assembly_matches_the_dump() {
     let names = sources();
-    assert_eq!(names.len(), 63, "the source fixtures");
+    assert_eq!(names.len(), 71, "the source fixtures");
     let mut failures = Vec::new();
     let mut chapters = 0;
     for name in &names {
@@ -121,7 +121,10 @@ fn the_per_file_loop_feeds_assembly_what_python_fed_it() {
         eprintln!("{f}");
     }
     assert!(failures.is_empty(), "{} differences", failures.len());
-    assert_eq!(second_passes, 2, "listing_rerun and refused_selector");
+    assert_eq!(
+        second_passes, 3,
+        "listing_rerun, refused_selector and wide_inline_blocks"
+    );
 }
 
 /// The per-file loop over `book`, source `name`, on each pass recorded, against the files and
@@ -492,6 +495,227 @@ fn files_are_chapters_when_no_entry_lands() {
     );
 }
 
+/// kfxgen's `_spine_item`: a file of `(text, anchor ids)` blocks, the first a heading when
+/// `heading` says so (by its place), and the ids that are notes.
+fn notes_item(
+    href: &str,
+    blocks: &[(&str, &[&str])],
+    heading: Option<usize>,
+    notes: &[&str],
+) -> SpineItem {
+    let blocks: Vec<PyValue> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, (text, ids))| {
+            PyValue::Dict(vec![
+                (s("text"), s(text)),
+                (s("spans"), PyValue::List(Vec::new())),
+                (s("block_style"), PyValue::None),
+                (
+                    s("anchor_ids"),
+                    PyValue::List(ids.iter().map(|id| s(id)).collect()),
+                ),
+                (s("heading"), PyValue::Bool(heading == Some(i))),
+            ])
+        })
+        .collect();
+    let text: Vec<&str> = blocks
+        .iter()
+        .filter_map(|b| b.get("text").and_then(PyValue::as_str))
+        .collect();
+    SpineItem::from_py(&PyValue::Dict(vec![
+        (s("href"), s(href)),
+        (s("text"), s(&text.join("\n\n"))),
+        (s("blocks"), PyValue::List(blocks)),
+        (s("nav_listing_at"), PyValue::List(Vec::new())),
+        (
+            s("note_ids"),
+            PyValue::Set(notes.iter().map(|n| s(n)).collect()),
+        ),
+        (s("trailing_ids"), PyValue::Set(Vec::new())),
+        (s("breaks_known"), PyValue::Bool(true)),
+    ]))
+    .unwrap()
+}
+
+fn entry(title: &str, href: &str, level: usize) -> TocEntry {
+    TocEntry {
+        title: title.into(),
+        href: href.into(),
+        level,
+    }
+}
+
+/// The last chapter's title and its `_omit_from_toc`, `_omit_title_heading` and `_from_spine`
+/// (None when not set).
+fn last_chapter(chapters: &[Chapter]) -> (String, [Option<bool>; 3]) {
+    let py = chapters.last().unwrap().to_py();
+    let flag = |k| match py.get(k) {
+        Some(PyValue::Bool(b)) => Some(*b),
+        _ => None,
+    };
+    (
+        py.get("title")
+            .and_then(PyValue::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        [
+            flag("_omit_from_toc"),
+            flag("_omit_title_heading"),
+            flag("_from_spine"),
+        ],
+    )
+}
+
+/// kfxgen f76bcee's `TestATailFileListedOnlyByItsNotesIsListed._book`: a chapter, then a notes
+/// file opening with `first` (a heading when it is "Notes"), which an entry names at note n1.
+fn tail_notes_book(first: &str, note_ids: &[&str]) -> Vec<Chapter> {
+    let heading = (first == "Notes").then_some(0);
+    let items = vec![
+        notes_item(
+            "ch.xhtml",
+            &[("Chapter", &["c"]), ("Claim 1.", &[])],
+            None,
+            &[],
+        ),
+        notes_item(
+            "notes.xhtml",
+            &[(first, &[]), ("1. Note 1 text.", &["n1"])],
+            heading,
+            note_ids,
+        ),
+    ];
+    let entries = [
+        entry("Chapter", "ch.xhtml#c", 0),
+        entry("1", "notes.xhtml#n1", 0),
+    ];
+    assemble(items, &entries, None, &mut Vec::new()).unwrap()
+}
+
+/// kfxgen f76bcee's `_own_toc`: the notes file, headed "Notes", past a chapter, under the
+/// book's own contents, `entries` (label, note id, level) after the chapter's.
+fn own_toc(entries: &[(&str, &str, usize)]) -> (String, [Option<bool>; 3]) {
+    let items = vec![
+        notes_item("ch.xhtml", &[("Chapter", &["c"])], None, &[]),
+        notes_item(
+            "notes.xhtml",
+            &[("Notes", &[]), ("1. N.", &["n1"]), ("2. N.", &["n2"])],
+            Some(0),
+            &["n1", "n2"],
+        ),
+    ];
+    let mut toc = vec![entry("Chapter", "ch.xhtml#c", 0)];
+    toc.extend(
+        entries
+            .iter()
+            .map(|(t, n, lv)| entry(t, &format!("notes.xhtml#{n}"), *lv)),
+    );
+    last_chapter(&assemble(items, &toc, None, &mut Vec::new()).unwrap())
+}
+
+/// A notes file past the last entry kept, named by an entry at one of its notes (kfxgen
+/// f76bcee, #860), is listed under its heading, which prints once, from its block.
+#[test]
+fn a_tail_notes_file_is_named_by_its_heading_and_listed() {
+    let got = last_chapter(&tail_notes_book("Notes", &["n1"]));
+    assert_eq!(got, ("Notes".into(), [None, Some(true), Some(true)]));
+}
+
+/// Under the book's own contents, an entry with one nested under it gives the file its label
+/// ("Endnotes" over "Note 2"); the page's own heading prints.
+#[test]
+fn in_the_books_own_contents_a_parent_entry_gives_its_label() {
+    let got = own_toc(&[("Endnotes", "n1", 0), ("Note 2", "n2", 1)]);
+    assert_eq!(got, ("Endnotes".into(), [None, Some(true), None]));
+}
+
+/// Any other entry gives the heading: one entry per note, a lone child entry, a single flat
+/// "Endnotes" entry, a child entry first (the entry after it is shallower).
+#[test]
+fn in_the_books_own_contents_any_other_entry_gives_the_heading() {
+    let cases: [&[(&str, &str, usize)]; 4] = [
+        &[("Note 1", "n1", 0), ("Note 2", "n2", 0)],
+        &[("1", "n1", 1)],
+        &[("Endnotes", "n1", 0)],
+        &[("Note 1", "n1", 1), ("Note 2", "n2", 0)],
+    ];
+    for entries in cases {
+        let got = own_toc(entries);
+        assert_eq!(
+            got,
+            ("Notes".into(), [None, Some(true), Some(true)]),
+            "{entries:?}"
+        );
+    }
+}
+
+/// A notes file that opens with no heading stays out of the contents.
+#[test]
+fn a_tail_notes_file_with_no_heading_stays_unlisted() {
+    let got = last_chapter(&tail_notes_book("A note on the text.", &["n1"]));
+    assert_eq!(got.1[0], Some(true));
+    assert_eq!(got.0, "notes");
+}
+
+/// Only a heading opening the file names it: one after a line of text does not.
+#[test]
+fn a_tail_notes_file_with_its_heading_after_a_line_of_text_stays_unlisted() {
+    let items = vec![
+        notes_item("ch.xhtml", &[("Chapter", &["c"])], None, &[]),
+        notes_item(
+            "notes.xhtml",
+            &[
+                ("A note on the text.", &[]),
+                ("Notes", &[]),
+                ("1. N.", &["n1"]),
+            ],
+            Some(1),
+            &["n1"],
+        ),
+    ];
+    let entries = [
+        entry("Chapter", "ch.xhtml#c", 0),
+        entry("1", "notes.xhtml#n1", 0),
+    ];
+    let got = last_chapter(&assemble(items, &entries, None, &mut Vec::new()).unwrap());
+    assert_eq!(got.1[0], Some(true));
+}
+
+/// A file no entry names stays out of the contents.
+#[test]
+fn a_tail_file_no_entry_names_stays_unlisted() {
+    let items = vec![
+        notes_item("ch.xhtml", &[("Chapter", &["c"])], None, &[]),
+        notes_item(
+            "notes.xhtml",
+            &[("Notes", &[]), ("1. Note.", &[])],
+            Some(0),
+            &[],
+        ),
+    ];
+    let entries = [entry("Chapter", "ch.xhtml#c", 0)];
+    let got = last_chapter(&assemble(items, &entries, None, &mut Vec::new()).unwrap());
+    assert_eq!(got, ("notes".into(), [Some(true), Some(true), None]));
+}
+
+/// An entry at an id that is no note lands in the file, which is then no tail file: the
+/// chapters are the entries'.
+#[test]
+fn an_entry_not_naming_a_note_leaves_the_file_to_its_entry() {
+    let chapters = tail_notes_book("Notes", &[]);
+    let titles: Vec<String> = chapters
+        .iter()
+        .map(|c| {
+            c.to_py()
+                .get("title")
+                .and_then(PyValue::as_str)
+                .unwrap_or("")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(titles, ["Chapter", "1"]);
+}
+
 /// Assembly of crafted books gives the chapters kfxgen's own functions gave them
 /// (`tests/it/data/assembly_probe.json`, which says how they were run): a listing kept as a
 /// page of no blocks, a listing's chapter, entries merged into one section and split again
@@ -826,7 +1050,7 @@ const FINAL_FIRST: [&str; 5] = [
 #[test]
 fn final_chapters_match_every_model() {
     let mut names = sources();
-    assert_eq!(names.len(), 63, "the source fixtures");
+    assert_eq!(names.len(), 71, "the source fixtures");
     names.sort_by_key(|n| !FINAL_FIRST.contains(&n.as_str()));
     let (mut failures, mut chapters, mut reruns) = (Vec::new(), 0, 0);
     for name in &names {
@@ -860,7 +1084,10 @@ fn final_chapters_match_every_model() {
         eprintln!("{f}");
     }
     assert!(failures.is_empty(), "{} differences", failures.len());
-    assert_eq!(reruns, 2, "listing_rerun and refused_selector");
+    assert_eq!(
+        reruns, 3,
+        "listing_rerun, refused_selector and wide_inline_blocks"
+    );
     assert!(chapters > 150, "{chapters} chapters compared");
 }
 

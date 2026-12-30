@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The flattener (phase 2 plan Task 9): each spine file's first-pass styles turned into classes
-//! as Calibre 9.18's `CSSFlattener` turns them, `RemoveFakeMargins` over the book, and the
+//! as Calibre's `CSSFlattener` turns them, `RemoveFakeMargins` over the book, and the
 //! styles kfxgen's own `Stylizer` then reads, against the dumps under
 //! `fixtures/kfxgen/cascade/` (`styles/NNN.json` for the styles, `dom/NNN.xhtml` for the
 //! classes; [`check_specified`], run on `read_book` by `book.rs` and `corpus_cascade.rs`).
@@ -208,7 +208,7 @@ fn value<'a>(flat: &'a Flat, n: NodeId, name: &str) -> Option<&'a str> {
 
 #[test]
 fn invalid_values_are_kept() {
-    // Review Focus 5: css_parser keeps what it can read whatever the property, and so does
+    // Review Focus 5: kgcss keeps what it can read whatever the property (probed in calibre 9.21), and so does
     // the class it goes to.
     let (dom, flat) = flat_page(
         "",
@@ -312,7 +312,7 @@ fn font_tag_size_plus_one_is_13_5pt() {
         sizes,
         [
             ("span", Some("13.5pt")),
-            // Written `22.0pt`, read back by css_parser as `22pt`.
+            // Written `22.0pt`, read back by kgcss as `22pt`.
             ("span", Some("22pt")),
             // Not a size Calibre has: size 3's.
             ("span", Some("12pt")),
@@ -369,6 +369,45 @@ fn attributes_become_css() {
     let spans = dom.children(kids[5]).to_vec();
     assert_eq!(value(&flat, spans[0], "display"), Some("inline"));
     assert_eq!(value(&flat, spans[1], "vertical-align"), Some("super"));
+}
+
+/// A `color` or `bgcolor` attribute as calibre 9.21's `html_attribute_color` reads it (a
+/// colour kgcss reads, `#` put before three or six hex digits, anything else no colour), then
+/// as kgcss reads the class back (probed in calibre 9.21).
+#[test]
+fn attribute_colours_are_read_as_calibre_reads_them() {
+    let cases = [
+        (" red ", Some("red")),
+        ("ff0000", Some("#f00")),
+        ("aabbcc", Some("#abc")),
+        ("abc", Some("#abc")),
+        ("#AABBCC", Some("#ABC")),
+        ("RGB( 1 , 2 , 3 )", Some("rgb(1, 2, 3)")),
+        ("/**/red", Some("red")),
+        ("\\72 ed", Some("\\72 ed")),
+        ("rgb(1 2 3 / 50%)", Some("rgb(1 2 3 / 50%)")),
+        ("hsl(120deg, 50%, 50%)", Some("hsl(120deg, 50%, 50%)")),
+        ("chucknorris", None),
+        ("", None),
+        ("red !important", None),
+        ("#ggg", None),
+        ("inherit", None),
+    ];
+    for (attr, want) in cases {
+        let (dom, flat) = flat_page(
+            "",
+            &format!(
+                "<p color=\"{attr}\">a</p><table><tr><td bgcolor=\"{attr}\">b</td></tr></table>"
+            ),
+            "",
+        );
+        let kids = dom.children(body(&dom)).to_vec();
+        assert_eq!(value(&flat, kids[0], "color"), want, "{attr:?}");
+        let td = dom.children(dom.children(kids[1])[0])[0];
+        assert_eq!(value(&flat, td, "background-color"), want, "{attr:?}");
+        assert_eq!(dom.attr(kids[0], "color"), None);
+        assert_eq!(dom.attr(td, "bgcolor"), None);
+    }
 }
 
 #[test]
@@ -533,8 +572,8 @@ fn fake_margins_keep_every_class_of_the_same_name() {
 
 #[test]
 fn important_in_an_attribute_value_is_read_as_important() {
-    // Calibre writes `text-align: center !important` into stylesheet.css, and css_parser reads
-    // it back as an important `center`.
+    // Calibre writes `text-align: center !important` into stylesheet.css, and kgcss reads
+    // it back as an important `center` (probed in calibre 9.21).
     let (dom, flat) = flat_page(
         "",
         "<p align=\"center !important\">a</p><p><font face=\"A !important\">b</font></p>",
@@ -572,8 +611,8 @@ fn negative_line_heights_are_raised_to_zero() {
     let span = dom.children(kids[1])[0];
     assert_eq!(value(&flat, span, "line-height"), Some("0"));
     assert_eq!(value(&flat, kids[2], "line-height"), Some("0"));
-    // `float('-1e-999')` is -0.0, not below 0.
-    assert_ne!(value(&flat, kids[3], "line-height"), Some("0"));
+    // kgcss writes `-1e-999`, which is -0.0, as `0` (probed in calibre 9.21).
+    assert_eq!(value(&flat, kids[3], "line-height"), Some("0"));
     // A drop cap, and the drop cap DOCX input makes, keep theirs.
     let cap = dom.children(kids[4])[0];
     assert_eq!(value(&flat, cap, "line-height"), Some("-1px"));

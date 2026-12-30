@@ -2,10 +2,14 @@
 
 Output of [kfxgen](https://github.com/jloutsch/kfxgen) (GPL-3), the reference for the native
 converter (`docs/superpowers/specs/2026-11-10-native-kfx-design.md`, Oracles). The port follows
-kfxgen commit `d43b54f` (5.24.0 plus #753 to #799; it followed `ad38ec8`, 5.24.0 plus #753 to
-#778, until 2026-11-18). `models/`, `cascade/` and `convert/` were dumped from `d43b54f` with
-Deckle's own hook (`tools/ref/kfxgen_hook/`); `golden/` is the same at both commits. Nothing in
-the kfxgen repo is changed.
+kfxgen commit `8402740` (v5.26.0; it followed `d43b54f`, 5.24.0 plus #753 to #799, until
+2026-12-29, and `ad38ec8`, 5.24.0 plus #753 to #778, until 2026-11-18). `models/`, `cascade/` and
+`convert/` were dumped from `8402740`, under calibre 9.21.0 (since 2026-12-29; before that 9.18.0),
+with Deckle's own hook (`tools/ref/kfxgen_hook/`). Nothing in the kfxgen repo is changed.
+
+Calibre 9.21.0 reads a book's CSS with kgcss 1.5.0 (`kgcss.parse_stylesheet`, `kgcss.matching.Select`,
+its rule objects from `kgcss.cssom`); calibre 9.18.0 used css_parser and css_selectors. The port
+follows kgcss, so a fixture dumped under 9.21.0 and the port agree on the CSS of every book here.
 
 ## golden/
 
@@ -20,8 +24,9 @@ synthetic EPUBs (`tests/fixtures/golden/inputs.py`) without Calibre, through
 | `body_images.kfx` | `6cd2d5426d20092e` |
 | `table_cells.kfx` | `2b646ac746a8baf9` |
 
-Regenerate: `git -C <kfxgen> show d43b54f:tests/fixtures/golden/expected/<name>.kfx > golden/<name>.kfx`
-(`body_images.kfx` changed at `f605dd6`, #769; the others are as at `4b81651`).
+Regenerate: `git -C <kfxgen> show 8402740:tests/fixtures/golden/expected/<name>.kfx > golden/<name>.kfx`
+(`body_images.kfx` changed at `f605dd6`, #769; the others are as at `4b81651`; none changed from
+`d43b54f` to `8402740`).
 
 **Found (phase 1, task 1):** `read_kfx` then `write_kfx` with `WriteOptions::from_doc`
 reproduces all four byte for byte. kfxgen's container framing is the same as kfxlib's, so the
@@ -35,7 +40,8 @@ script stores gzip-compressed with no name or time in the header) and `expected.
 kfxgen's generator makes from them). `deckle_kfxgen::load` reads either form; corpus models
 stay plain `model.json`. `KFXGEN_COMMIT` names the kfxgen commit they came from, and
 `TOOLS` the Calibre (`ebook-convert --version`) and the kfxgen venv's Python and lxml that made
-them (calibre 9.18.0, Python 3.13.18, lxml 6.0.2). Regenerating expects the same Calibre: its CSS
+them (calibre 9.21.0, Python 3.13.18, lxml 6.2.1; under 9.18.0 it was Python 3.13.18 and lxml
+6.0.2). Regenerating expects the same Calibre: its CSS
 handling shapes a Calibre-path fixture's `model.json`, so another version can change those, and
 possibly their `expected.kfx`. Rebuild all of them with `tools/ref/kfxgen_models.sh`, or one
 committed source with `KFXGEN_ONLY=<name>` (also with `--cascade` and `--convert`: only that
@@ -47,9 +53,9 @@ give the same `expected.kfx`, and the same `model.json` but for the order of the
 argument of a book with several pictures, which calibre lists in another order from run to run
 (`block_picture_769`, `block_picture_770`, `pictures_side_by_side_766` and
 `vertical_pictures_761` on 2026-11-14, and `transparent_pngs` too on 2026-11-18; the committed
-models were kept). The script needs kfxgen `d43b54f` or later (the commit the port follows), and
+models were kept). The script needs kfxgen `8402740` or later (the commit the port follows), and
 stops on a `KFXGEN_REF` that doesn't contain it. It exports commit `KFXGEN_REF` (default
-`d43b54f`) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
+`8402740`) of the kfxgen repo `KFXGEN` (default `../kfxgen-public`, only read) with
 `git archive`, puts the hook into the export
 (`tools/ref/kfxgen_hook/inject.py` adds a call at the top of `generate_full_book`, and the two
 calls `cascade/` needs, and stops if an anchor line has moved), and builds the Calibre plugin from that export. kfxgen's `convert`
@@ -91,6 +97,10 @@ hrefs, unreadable JPEGs). The books are `ARG_BOOKS` in that script, their other 
 | `cover_mode` | the cover's picture opening the first page with a vertical writing mode the rest of the page doesn't carry (#247): the picture left out, the page horizontal |
 | `table_parts` | table, row, row-group and cell borders (equal sides, per side, coloured, black); widths, `<col>` and cell column widths, padding in ems and %; vertical alignment, fills, cells setting their width; head, body and foot groups; header cells, one not bold, one of paragraphs; runs in cells; empty cells, one holding an id; ids of the table, of rows with no cells, of the block alone; tables of no rows written; ids of a picture the book doesn't hold around tables |
 | `table_title` | a chapter's title in its table's first row, spelled over rows in source order, over a paragraph and a row (the rest kept) or the only row (the table gone); a heading in a cell; a title-only chapter with a table's ids on its parts; a table opening with the title off its first source row; a picture, then a table of the title's words |
+| `table_title_spacers` | a chapter's title in its table past spacer rows of a no-break space, a zero-width space or `* * *`, a number as a line of it, a title with no letter or digit, an empty title, a thead last or a tfoot first (each also in a box) |
+| `picture_heights` | block pictures given only a height in em, px, pt or bare, sized by their shape over the 384pt page (kfxgen #848): wide and tall JPEGs, a height past the page, a float left; heights of `0%`, `0` and `0em`, which keep the pixel rule; a height of 400 digits |
+| `picture_heights_vertical` | the same in a vertical book, against the 480pt page, and a chapter of vertical text whose plain pictures keep their own rule (#761) |
+| `title_paragraph` | a first paragraph set as its section's title, over which kfxgen prints no label of its own (kfxgen 7f1a1dc, #856): bold over plain text, a bold run over its words and past a leading space, 1.05 and 1.04 times the main size and exactly 5% at 12px, ties for the main size and for bold, bold over mostly bold text; ones that keep the label: part bold, italic, alone, a picture first or only a picture after it, a box first; a box in the rest counted, a table not, a rule first passed over, no size set, and a page kfxgen sizes itself, where only bold counts |
 | `block_styles` | Calibre-shaped paragraphs: the book's heading aligned, indented, italic, spaced above and below, in its language; centred, italic, taller and closer lines; hanging and first-line indents with and without a scene break's space; a margin of None; a list item's tight line; monospace text with a bold run; a right margin; a language of its own; kfxgen's heading in the page's language from a box; a box's language, its padding in ems and % at another size; the title split over a heading and a table's row |
 | `box_titles` | a chapter's title split over a box's lines (through a box in a box, a paragraph and a row, stopped by a picture), in a box in a box, alone in a box (the box drawn round kfxgen's heading), running on in a box; a book heading in a box near the start or opening the first box; a box's own ids, a box in a box, a table in a box with styled, empty and big cells; a title over rules; a rule first in its storyline; a rule among the first blocks; a noteref to a footnote in a table cell |
 | `main_size_tie` | two text sizes with as many characters each: the smaller is the book's main size |
@@ -181,11 +191,21 @@ the macOS app's).
 | `shifts` | synthetic, the same script | a superscript or subscript inside another: two and three deep, mixed, a styled span in a tag, one keeping its parent's size, one back on the line, one at the top, in a link, with emphasis and in a table cell (kfxgen #536, #638) |
 | `unreadable_values` | synthetic, the same script | one file per value kfxgen `ad38ec8` raised on or read as infinite: `1ın` in a text-indent, margin and width, `width="1.2.3%"` on a table and a cell, 400-digit sizes (a picture's width and height, a float's width, padding, a hidden rule's margin), a 308-digit `rgb()` percentage as text colour, fill, `background` and border colour; and how kfxgen b6d1fa5 reads them where else they reach: a 400-digit and a 1e307-inch `text-indent`, spans' margins (400 digits, `1ın`, 1e307 inches), `rgb()` channels of 50%, `1000` and `0001`, pictures sized 1e9 and more (width, height, a float's width), `<col width="1.2.3%">`, inline `<div>`s with a 400-digit padding, a 308-digit percentage border colour and `padding-left: 1.2.3px` (kfxgen b6d1fa5) |
 | `deep_nesting` | synthetic, the same script | a file of 201 nested `<div>`s (one set centred and italic with an id, one bordered; at 100, beside the chain, wrappers with a margin, a fill, `display: none`, words of their own, and a list) and one of 300, of which calibre keeps 256 levels (kfxgen 3641f3d) |
+| `pictures_ex` | synthetic, the same script | PNGs sized and shifted in ex, which kfxgen writes in em: among words (a width, height and `vertical-align`), a block picture of `10EX`, a `width` attribute, a negative width, a block picture in a vertical-rl page (kfxgen 3b4340d) |
+| `table_spacing` | synthetic, the same script | tables' border-collapse and cell spacing, which kfxgen writes as `$150`, `$456` and `$457`: kfxgen's own 26 cases (`cellspacing`, `border-spacing` in px, pt, em and other units, one and two lengths, collapse on the table and on a wrapper, calibre's own 2px against the book's), `rules="all"`, `1.23456789em`, `cellspacing="10000000"`, 1e307px, Unicode digits and an em space between two lengths (kfxgen 1bf329c) |
+| `block_span_pictures` | synthetic, the same script | pictures in spans drawn as blocks inside a paragraph, which kfxgen splits round them: words on both sides, a raised initial and a drop cap repeated on each piece of words, a paragraph opening with the picture, a linked and a floated span left whole, a blockquote split too (kfxgen 987304d), and a comment before a span (kfxgen cbdec7b) |
+| `wrapper_floats` | synthetic, the same script | a picture floated with a floated wrapper further up (Euclid's wrapper round an empty paragraph, 40% wide on the right; one round a non-breaking space on the left), one with words and one with a second picture left unfloated, and the first in a link, which keeps the wrapper's box (kfxgen 840c590). Not in a list item or table cell: the generator does not write a picture there yet |
+| `inline_borders` | synthetic, the same script | borders and the padding inside them on words in a sentence, which kfxgen writes on one run: a red box round bold words, one blue side, a line under exactly a link's words (not drawn) and a box round a link (drawn), a box with a direction and a language, a 5% padding in a heading, and two boxes in a vertical-rl page, one padded on four sides of their own (kfxgen cbdec7b) |
+| `wide_inline_blocks` | synthetic, the same script | inline-blocks half the line wide or more, which kfxgen writes as blocks of their own: code lines filled as boxes (nowrap, as the port writes no preformatted text yet), a 60% span between words (kept inline) and before a line break, a floated initial moved into the first box (drop repeated only in normal white space), a 96% line between words, a paragraph's own floated first letter, a 96% link (kept inline), an initial alone before a picture span; a listing page that makes kfxgen convert the book again, a vertical-rl page whose 96% lines stay inline, and a page of 300 sibling inline-blocks between two 60% spans (kfxgen cbdec7b) |
+| `notes_toc_nested` | synthetic, the same script | a notes file headed "Notes" past the last contents entry kept, which the NCX names only at its first note, as "Endnotes", with "Note 2" nested under it: the file is listed as "Endnotes" (kfxgen f76bcee, #860) |
+| `notes_toc_flat` | synthetic, the same script | the same with no entry nested under "Endnotes": the file is listed by its heading, "Notes" (kfxgen f76bcee) |
 
-What calibre 9.18.0 does not hand kfxgen as written, so `unreadable_values` cannot hold it (seen
+What calibre 9.18.0 did not hand kfxgen as written, so `unreadable_values` could not hold it (seen
 in the recordings and ebook-convert runs made for the move to kfxgen 3641f3d, each colour shape
 tried as a text colour, a fill, `background` and a border colour); kfxgen's readers for these
-are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`:
+are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`. Calibre 9.21.0 (kgcss 1.5.0)
+answers differently for most of them, probed on 2026-12-29 with `parse_style` and the Stylizer's
+`flatten_style`; the fixtures were not changed to hold them. Under 9.18.0:
 
 - A colour part of two points or none (`rgba(0,0,200,1.2.3)`, `rgba(0,0,200,.)`,
   `hsl(1.2.3,50%,50%)`): calibre's CSS parser drops the declaration, and the first-pass rules
@@ -198,6 +218,14 @@ are unit tests in `crates/deckle-kfxgen/src/convert/inline_style.rs`:
 - An `hsl()` hue of 400 digits: ebook-convert fails with `OverflowError: int too large to
   convert to float` (css_parser `css/value.py`, line 432).
 - `rgb(0001, 0, 200)` reaches kfxgen as `rgb(1, 0, 200)`, and `1İn` as `1i̇n` (lower-cased).
+
+Under 9.21.0, for `color`, `background-color`, `border-color` and `background`: the two-point
+and no-point colour parts are kept (`rgba(0, 0, 200, 1.2.3)`, `hsl(1.2.3, 50%, 50%)`); an
+`rgb()` percentage or `hsl()` hue of 400 digits is kept; an `rgb()` channel of 4,301 digits stops
+ebook-convert in some border shorthands and is kept elsewhere (the names are in
+`crates/deckle-kfxgen/DIVERGENCES.md`, "An rgb() channel over 4,300 digits in a border
+shorthand"); `rgb(0001, 0, 200)` is written `rgb(1, 0, 200)`; `1İn` is kept as written by
+`parse_style` (the lower-casing under 9.18.0 was not looked for again).
 
 The generator refuses three of these models, as it refuses any book needing a feature not ported
 yet (phase 3 plan, Decision 6): `block_edges`, `css_quirks` and `text_edges` (preformatted text).
@@ -257,7 +285,10 @@ byte: `DECKLE_KFXGEN_CORPUS=gutenberg/models cargo test -p deckle-kfxgen --test 
 The same command also runs `corpus_cascade`, which reads each book with `book::read_book` and
 compares it with its `cascade/` dump as `book::read_book_matches_every_dump` compares the
 fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from the corpus
-folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.18.0 in UTC.
+folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
+was made again under calibre 9.21.0 from kfxgen `8402740` on 2026-12-29, and all nine books
+match: `corpus_is_byte_identical`, `corpus_matches_calibre`, `corpus_matches_kfxgen`,
+`corpus_finishes_like_kfxgen` and `the_corpus_converts_through_epub_to_kfx` pass.
 
 ## cascade/
 
@@ -266,7 +297,7 @@ What Calibre hands kfxgen, dumped inside a real conversion by `tools/ref/kfxgen_
 book's CSS: Calibre flattens it to one class per element first, and kfxgen builds its own
 `Stylizer` on the result. Rebuild with `tools/ref/kfxgen_models.sh --cascade` (under 40 s on an
 M-series Mac); two runs give the same bytes. `KFXGEN_COMMIT` and `TOOLS` are as in `models/`
-(calibre 9.18.0); `TOOLS` also says the dump ran with `TZ=UTC` (Calibre turns a date with no
+(calibre 9.21.0); `TOOLS` also says the dump ran with `TZ=UTC` (Calibre turns a date with no
 time into local midnight) and in which month (a year-only `dc:date` takes day 15 of the month
 of the run, so `package_quirks`'s date changes with it). The test harness refuses a dump whose
 `TOOLS` names another Calibre or no `TZ: UTC` (`tests/it/support.rs` `check_tools`).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The flattener: each element's first-pass styles become one class, as Calibre 9.18's
+//! The flattener: each element's first-pass styles become one class, as Calibre's
 //! `CSSFlattener` makes them for kfxgen's conversion, and the styles kfxgen's own `Stylizer` then
 //! reads from those classes (phase 2 plan, Task 9). Ported from `ebooks/oeb/transforms/flatcss.py`
 //! (`CSSFlattener.stylize_spine`, `flatten_node`, `flatten_spine`, `flatten_head`; GPL v3,
@@ -9,7 +9,7 @@
 //!
 //! Calibre writes the classes as a stylesheet, `stylesheet.css`, which kfxgen's `Stylizer` reads
 //! back with `html.css`. The port writes no CSS: it keeps each class's declarations as that
-//! stylesheet is read back (each value as css_parser writes it, the whole normalized), and runs
+//! stylesheet is read back (each value as kgcss writes it, the whole normalized), and runs
 //! the second cascade on them directly ([`super::cascade`]'s machinery, charged on from the
 //! first cascade's use of the limits).
 //!
@@ -29,8 +29,9 @@ use cssparser::{Parser, ParserInput};
 use deckle_limits::{MAX_BOOK_CASCADE_DECLS, MAX_BOOK_SELECTOR_WORK, MAX_STYLE_RULES};
 
 use super::cascade::{Spent, Units, decl_units, run};
+use super::grammar::is_color;
 use super::style::unit_number;
-use super::value::{declarations, write_value};
+use super::value::{AfterRule, declarations};
 use super::{Cascaded, Decls, Error, Origin, Profile, Rule, normalize};
 use crate::dom::{Dom, NodeId, SVG_NS, XHTML_NS, py_space};
 use crate::generate::py::{py_float, py_int};
@@ -464,8 +465,7 @@ pub fn flatten(
         }
         for (attr, prop) in [("color", "color"), ("bgcolor", "background-color")] {
             if let Some(v) = dom.attr(e, attr).map(str::to_owned) {
-                // `Property(prop, value).value`; css_parser raises for what it cannot read.
-                if let Some(v) = write_value(&v, None).filter(|v| !v.is_empty()) {
+                if let Some(v) = html_attribute_color(&v) {
                     mods.push((prop, v));
                 }
                 dom.set_attr(e, attr, None);
@@ -854,16 +854,30 @@ fn element_class(
     id
 }
 
-/// A class's declarations as css_parser reads `stylesheet.css` back and the `Stylizer`
-/// flattens them: `text`, the block Calibre writes for the class, read as a declaration block
-/// (each value as css_parser writes values, `1.0rem` as `1rem` and `22.0pt` as `22pt`; one
-/// it cannot read dropped; a value an attribute gave ending in `!important` read as important),
-/// then normalized. A copy of declarations the first cascade charged for, which it no longer
-/// holds once the file is flattened.
+/// calibre 9.21's `flatcss.html_attribute_color`: a `color` or `bgcolor` attribute's value,
+/// without white space at either end, as a colour kgcss's `is_color` reads, `#` put before
+/// three or six hex digits; `None` for anything else, which sets no colour.
+fn html_attribute_color(raw: &str) -> Option<String> {
+    let mut val = raw.trim_matches(py_space).to_owned();
+    if !is_color(&val) && matches!(val.len(), 3 | 6) && val.bytes().all(|b| b.is_ascii_hexdigit()) {
+        val.insert(0, '#');
+    }
+    is_color(&val).then_some(val)
+}
+
+/// A class's declarations as kgcss reads `stylesheet.css` back and the `Stylizer` flattens
+/// them: `text`, the block Calibre writes for the class, read as a declaration block (each
+/// value as kgcss writes values, `1.0rem` as `1rem` and `22.0pt` as `22pt`; a value an
+/// attribute gave ending in `!important` read as important), then normalized. A copy of
+/// declarations the first cascade charged for, which it no longer holds once the file is
+/// flattened.
 fn read_back(text: &str, profile: &Profile) -> Decls {
     let mut input = ParserInput::new(text);
     let mut p = Parser::new(&mut input);
-    normalize(declarations(&mut p, None, None), profile)
+    normalize(
+        declarations(&mut p, None, None, AfterRule::Dropped),
+        profile,
+    )
 }
 
 /// The class of a pseudo-class's declarations: found by the text Calibre writes for them,

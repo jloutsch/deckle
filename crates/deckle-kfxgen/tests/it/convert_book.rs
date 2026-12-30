@@ -188,7 +188,7 @@ fn converted(name: &str) -> (std::path::PathBuf, Converted) {
 #[test]
 fn convert_matches_every_model() {
     let names = sources();
-    assert_eq!(names.len(), 63, "the source fixtures");
+    assert_eq!(names.len(), 71, "the source fixtures");
     let mut failures = Vec::new();
     for name in &names {
         let (path, got) = converted(name);
@@ -229,7 +229,7 @@ fn convert_then_generate_matches_expected_kfx() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // transparent_pngs: its alpha pictures are pixel-identical, not byte-identical (libpng via Qt).
     assert_eq!(swapped, ["pictures_more", "transparent_pngs"]);
-    assert_eq!(identical, 63 - 2 - NOT_PORTED.len());
+    assert_eq!(identical, 71 - 2 - NOT_PORTED.len());
 }
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
@@ -268,9 +268,10 @@ fn book_kfxgen_warns_about(path: &Path) {
 }
 
 /// What kfxgen logs as a warning and Calibre's spine reader too, in the order they log it:
-/// a spine item that is no document, a picture kfxgen cannot read, a file kfxgen raises on, words in an SVG picture, a
+/// a spine item that is no document, a file kfxgen raises on, words in an SVG picture, a
 /// contents entry naming an id no block has and one naming a file that is left out, a table
-/// written as rows, and the narration and clip left out. The texts are kfxgen's (a Python
+/// written as rows, the narration and clip left out, and a picture kfxgen cannot read, which
+/// it reads after the chapters (3b4340d). The texts are kfxgen's (a Python
 /// `repr` written as Rust's `{:?}`), but for Calibre's, whose words are the port's.
 #[test]
 fn convert_says_what_kfxgen_warns_about() {
@@ -284,8 +285,6 @@ fn convert_says_what_kfxgen_warns_about() {
     let got = convert(&path, &opts).unwrap();
     let want = [
         r#"  Spine item "s.css" is not a document: left out"#,
-        "  Skipping image \"x.png\": unsupported format (magic bytes 74657874); only JPEG and \
-         PNG are emitted as KFX resources",
         "  Spine item 2 parse failed (b.xhtml): AttributeError: compute_block_style: a \
          text-align Calibre reads as a number has no strip()",
         "  Words drawn in SVG pictures in 1 file are written after the picture, not over it \
@@ -298,6 +297,8 @@ fn convert_says_what_kfxgen_warns_about() {
         "  Left out, since kfxgen writes no audio or video: this book's read-aloud narration \
          and 1 audio or video clip in 1 file. The text and pictures are converted, with each \
          clip's fallback text (#248)",
+        "  Skipping image \"x.png\": unsupported format (magic bytes 74657874); only JPEG and \
+         PNG are emitted as KFX resources",
     ];
     assert_eq!(got.warnings, want);
 }
@@ -430,7 +431,7 @@ fn book_of_long_names(path: &Path, pictures: usize) {
 /// Every kind of warning that names the book's files cuts the name at `MAX_WARNING_CHARS`:
 /// a stylesheet in the spine, unreadable pictures, a page kfxgen raises on, an entry naming a
 /// missing id. Past `MAX_WARNINGS` the pictures' own count is carried into the book's: 1,100
-/// pictures and the three others give 998 picture lines kept and 104 counted.
+/// pictures and the three others give 996 picture lines kept and 104 counted.
 #[test]
 fn warnings_of_every_kind_are_cut_and_counted() {
     let picture = |i: usize| {
@@ -448,10 +449,8 @@ fn warnings_of_every_kind_are_cut_and_counted() {
     let path = dir.path().join("few.epub");
     book_of_long_names(&path, 2);
     let got = convert(&path, &ConvertOptions::default()).unwrap();
-    let want = [
-        sheet.clone(),
-        picture(0),
-        picture(1),
+    // The pictures are read after the chapters (3b4340d).
+    let chapters = [
         format!(
             "  Spine item 2 parse failed ({}): AttributeError: compute_block_style: a \
              text-align Calibre reads as a number has no strip()",
@@ -463,6 +462,9 @@ fn warnings_of_every_kind_are_cut_and_counted() {
             cut_name(&long_name('a', "xhtml"))
         ),
     ];
+    let mut want = vec![sheet.clone()];
+    want.extend(chapters.iter().cloned());
+    want.extend([picture(0), picture(1)]);
     assert_eq!(got.warnings, want);
 
     let path = dir.path().join("many.epub");
@@ -470,7 +472,8 @@ fn warnings_of_every_kind_are_cut_and_counted() {
     let got = convert(&path, &ConvertOptions::default()).unwrap();
     assert_eq!(got.warnings.len(), MAX_WARNINGS);
     assert_eq!(got.warnings[0], sheet);
-    for (i, w) in got.warnings[1..MAX_WARNINGS - 1].iter().enumerate() {
+    assert_eq!(got.warnings[1..3], chapters);
+    for (i, w) in got.warnings[3..MAX_WARNINGS - 1].iter().enumerate() {
         assert_eq!(w, &picture(i));
     }
     assert_eq!(got.warnings[MAX_WARNINGS - 1], "  and 104 more warnings");

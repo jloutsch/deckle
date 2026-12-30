@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Calibre's `DetectStructure` with the options an EPUB conversion runs it with (phase 2 plan,
 //! Task 8): the `<div>` before each chapter heading, and the contents Calibre makes for a book
-//! that has none. Ported from `ebooks/oeb/transforms/structure.py` (Calibre 9.18, GPL v3,
+//! that has none. Ported from `ebooks/oeb/transforms/structure.py` (Calibre, GPL v3,
 //! `NOTICE`), with `reader.py` `OEBReader._toc_from_spine` and `base.py`'s `TOC`; each rule
 //! names its function. The options are the defaults of `conversion/plumber.py`: `chapter` (its
 //! XPath, ported for its meaning only), `chapter_mark = 'pagebreak'`, no `level1_toc`,
@@ -11,7 +11,7 @@
 //! Hostile input: every walk is a loop; a heading's text is never copied or searched per
 //! heading, but read once for the whole file ([`Texts`]) and searched once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::parse::{calibre_isspace, py_space};
 use super::{Dom, NodeId, XHTML_NS};
@@ -21,11 +21,11 @@ use crate::epub::package::{abshref, urlnormalize};
 /// The style of the mark before a chapter (`detect_chapters`' `page_break_after`).
 const MARK_STYLE: &str = "display: block; page-break-after: always";
 
-/// The default `chapter` expression's words that must be followed by white space:
-/// `(chapter|book|section|part)\s+`.
-const SPACE_WORDS: [&str; 4] = ["chapter", "book", "section", "part"];
-/// Its words that may also end the text: `(prolog|prologue|epilogue)(\s+|$)`.
-const END_WORDS: [&str; 3] = ["prolog", "prologue", "epilogue"];
+/// The words of the default `chapter` expression,
+/// `\b(chapter|book|section|part|prolog|prologue|epilogue)\b`.
+const WORDS: [&str; 7] = [
+    "chapter", "book", "section", "part", "prolog", "prologue", "epilogue",
+];
 
 /// `toc_threshold`: with fewer entries than this, links are added.
 const TOC_THRESHOLD: usize = 6;
@@ -421,8 +421,9 @@ impl Texts {
         &self.text[s..e]
     }
 
-    /// The default `chapter` expression of `plumber.py`, in document order:
-    /// `//*[((name()='h1' or name()='h2') and re:test(., '\s*((chapter|book|section|part)\s+)|((prolog|prologue|epilogue)(\s+|$))', 'i')) or @class = 'chapter']`.
+    /// The default `chapter` expression of `plumber.py` (calibre 9.21), in document order:
+    /// `//*[((name()='h1' or name()='h2') and re:test(., '\b(chapter|book|section|part|prolog|
+    /// prologue|epilogue)\b', 'i')) or @class = 'chapter']`.
     /// `name()` is the qualified name, so `H1` is not a heading (the tree keeps no prefixes:
     /// any namespace counts, `DIVERGENCES.md`); `re:test` is lxml's, Python's `re.search`
     /// with `re.I`; `@class` is compared whole.
@@ -444,9 +445,11 @@ impl Texts {
     /// The `headings` (in document order) whose string value the expression's pattern finds.
     ///
     /// A heading's string value is a slice of [`Texts::text`], so the words are looked for
-    /// once in the text of the outermost headings, not once per heading: a word followed by
-    /// white space is found in a heading when it starts inside it and its white space ends
-    /// inside it; a word of [`END_WORDS`] also when it ends where the heading's text ends.
+    /// once in the text of the outermost headings, not once per heading. An occurrence of a
+    /// word lies in a heading when it is inside the heading's text and its `\b`s hold there:
+    /// the character before it is not a word character, or the occurrence starts the heading's
+    /// text; likewise after it. Occurrences are kept by which sides are open to a word
+    /// character, since only a heading that starts or ends exactly there can use them.
     fn headings_named(&self, headings: &[NodeId]) -> Vec<NodeId> {
         // The outermost headings' ranges: nested ones lie inside them.
         let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -457,10 +460,14 @@ impl Texts {
                 _ => spans.push((s, e)),
             }
         }
-        // (start, end of the white space after it), by start.
-        let mut spaced: Vec<(usize, usize)> = Vec::new();
-        // End → the latest start of an END_WORDS word ending there.
-        let mut ends: HashMap<usize, usize> = HashMap::new();
+        // Both sides closed: any heading round the occurrence has it. Disjoint, in order.
+        let mut clean: Vec<(usize, usize)> = Vec::new();
+        // Closed on the right only: a heading starting at the key, the least end.
+        let mut from_start: HashMap<usize, usize> = HashMap::new();
+        // Closed on the left only: a heading ending at the key, the greatest start.
+        let mut to_end: HashMap<usize, usize> = HashMap::new();
+        // Open on both sides: a heading with exactly this range.
+        let mut exact: HashSet<(usize, usize)> = HashSet::new();
         for &(s, e) in &spans {
             let text = &self.text[s..e];
             for (i, c) in text.char_indices() {
@@ -471,50 +478,55 @@ impl Texts {
                 ) {
                     continue;
                 }
-                for (word, end_word) in SPACE_WORDS
-                    .iter()
-                    .map(|w| (w, false))
-                    .chain(END_WORDS.iter().map(|w| (w, true)))
-                {
+                let left_closed = !text[..i].chars().next_back().is_some_and(is_word);
+                for word in WORDS {
                     let Some(len) = fold_prefix(&text[i..], word) else {
                         continue;
                     };
                     let after = i + len;
-                    if let Some(c) = text[after..].chars().next().filter(|&c| py_space(c)) {
-                        spaced.push((s + i, s + after + c.len_utf8()));
-                    }
-                    if end_word {
-                        ends.insert(s + after, s + i);
+                    let right_closed = !text[after..].chars().next().is_some_and(is_word);
+                    let (ws, we) = (s + i, s + after);
+                    match (left_closed, right_closed) {
+                        (true, true) => clean.push((ws, we)),
+                        (false, true) => {
+                            let end = from_start.entry(ws).or_insert(we);
+                            *end = (*end).min(we);
+                        }
+                        (true, false) => {
+                            let start = to_end.entry(we).or_insert(ws);
+                            *start = (*start).max(ws);
+                        }
+                        (false, false) => {
+                            exact.insert((ws, we));
+                        }
                     }
                 }
             }
         }
-        // Each heading, latest start first: the soonest a word starting in it is done.
-        let mut found = vec![false; headings.len()];
-        let mut order: Vec<usize> = (0..headings.len()).collect();
-        order.sort_by_key(|&i| std::cmp::Reverse(self.range[headings[i].index()].0));
-        let mut next = spaced.len();
-        let mut soonest = usize::MAX;
-        for i in order {
-            let (s, e) = self.range[headings[i].index()];
-            while next > 0 && spaced[next - 1].0 >= s {
-                next -= 1;
-                soonest = soonest.min(spaced[next].1);
-            }
-            found[i] = soonest <= e || ends.get(&e).is_some_and(|&start| start >= s);
-        }
+        // `clean` was built in order of start, and its entries do not overlap.
         headings
             .iter()
-            .zip(found)
-            .filter(|(_, f)| *f)
-            .map(|(&h, _)| h)
+            .filter(|&&h| {
+                let (hs, he) = self.range[h.index()];
+                let first = clean.partition_point(|&(s, _)| s < hs);
+                clean.get(first).is_some_and(|&(_, e)| e <= he)
+                    || from_start.get(&hs).is_some_and(|&e| e <= he)
+                    || to_end.get(&he).is_some_and(|&s| s >= hs)
+                    || exact.contains(&(hs, he))
+            })
+            .copied()
             .collect()
     }
 }
 
+/// A character `\w` takes in Python's `re` for a `str`: `isalnum()` or `_`.
+fn is_word(c: char) -> bool {
+    c == '_' || crate::generate::py::is_alnum(c)
+}
+
 /// The length in bytes of the start of `text` that matches `word` (ASCII lower case) as
 /// Python's `re.I` matches it: ASCII case aside, `ı` and `İ` for `i`, `ſ` for `s` and the
-/// Kelvin sign for `k` (probed in calibre 9.18's Python).
+/// Kelvin sign for `k` (probed in calibre 9.21's Python).
 fn fold_prefix(text: &str, word: &str) -> Option<usize> {
     let mut chars = text.char_indices();
     for w in word.chars() {
@@ -534,7 +546,8 @@ fn fold_prefix(text: &str, word: &str) -> Option<usize> {
 }
 
 /// The parts of `urllib.parse.urlparse(href)` `create_toc_from_links` reads; `None` where it
-/// raises ValueError (calibre 9.18's Python 3.14, probed).
+/// raises ValueError (calibre 9.21.0's Python 3.14.10, probed; the kfxgen venv's Python 3.13.18
+/// gives the same answers on the same 22 hrefs, but kfxgen runs under calibre's Python).
 struct UrlParts {
     scheme: String,
     path: String,
@@ -588,5 +601,112 @@ impl UrlParts {
             path: path.to_owned(),
             fragment: fragment.to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many elements the default chapter expression picks in `<body>{body}</body>`.
+    fn found(body: &str) -> usize {
+        let page = format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body>{body}</body></html>"
+        );
+        let dom = crate::dom::parse(page.as_bytes()).expect("a test page parses");
+        Texts::new(&dom).chapters(&dom).len()
+    }
+
+    fn heading(tag: &str, text: &str) -> usize {
+        found(&format!("<{tag}>{text}</{tag}>"))
+    }
+
+    /// Every case below was run through calibre 9.21.0's lxml with the expression itself.
+    #[test]
+    fn whole_words_only_in_h1_and_h2() {
+        for (text, want) in [
+            ("Chapter", 1),
+            ("CHAPTER", 1),
+            ("ChApTeR", 1),
+            ("Chapter-1", 1),
+            ("a part", 1),
+            ("a.part.b", 1),
+            ("\u{a0}book", 1),
+            ("Prolog", 1),
+            ("prologue.", 1),
+            ("epilogue", 1),
+            ("chapters", 0),
+            ("subchapter", 0),
+            ("Chapter_1", 0),
+            ("_prologue", 0),
+            ("Kapitel", 0),
+            ("partial", 0),
+            ("apart", 0),
+            ("parts", 0),
+            ("epilog", 0),
+            ("1part", 0),
+            ("part1", 0),
+            ("\u{e9}chapter", 0),
+            ("\u{c9}Chapter", 0),
+            ("chapter\u{e9}", 0),
+            ("\u{3c0}chapter", 0),
+            ("\u{4e2d}chapter", 0),
+            ("chapter\u{661}", 0),
+            ("\u{b2}part", 0),
+            ("part\u{2160}", 0),
+            ("\u{e01}part", 0),
+            // Marks are not word characters to `\w`.
+            ("a\u{307}chapter", 1),
+            ("chapter\u{301}", 1),
+            ("\u{345}part", 1),
+            ("part\u{e31}", 1),
+            ("\u{903}part", 1),
+            ("part\u{2028}", 1),
+            // `re.I` folds these.
+            ("\u{17f}ection", 1),
+            ("sect\u{131}on", 1),
+            ("SECT\u{130}ON", 1),
+            ("boo\u{212a}", 1),
+            ("epilogue\u{17f}", 0),
+            ("\u{17f}part", 0),
+            ("\u{df}part", 0),
+            ("Pro\u{131}og", 0),
+        ] {
+            assert_eq!(heading("h1", text), want, "h1 {text:?}");
+            assert_eq!(heading("h2", text), want, "h2 {text:?}");
+            assert_eq!(heading("h3", text), 0, "h3 {text:?}");
+        }
+    }
+
+    #[test]
+    fn the_string_value_runs_across_child_elements() {
+        for (html, want) in [
+            ("<h1>Chap<b>ter</b></h1>", 1),
+            ("<h1>Chapter<b>1</b></h1>", 0),
+            ("<h1>Sub<b>chapter</b></h1>", 0),
+            ("<h1><i>Part</i>2</h1>", 0),
+            ("<h1>a<br/>part</h1>", 0),
+            ("<h1><!--x-->Part<?pi y?></h1>", 1),
+            ("<h1><span>a</span><span>_part</span></h1>", 0),
+            // The tail of the heading is not its text.
+            ("<h1>x</h1>chapter", 0),
+            ("<h1><b>Part</b></h1>", 1),
+        ] {
+            assert_eq!(found(html), want, "{html}");
+        }
+    }
+
+    #[test]
+    fn a_class_of_chapter_still_counts_and_a_nested_heading_is_its_own() {
+        assert_eq!(
+            found("<div class=\"chapter\">x</div><h3 class=\"chapter\">y</h3>"),
+            2
+        );
+        assert_eq!(found("<h1 class=\"z\">z</h1><p>Chapter</p>"), 0);
+        // The outer heading's text holds the word; the inner one's does not.
+        assert_eq!(found("<h1>Part <h2>two</h2></h1>"), 1);
+        assert_eq!(found("<h1>x <h2>Part</h2></h1>"), 2);
+        assert_eq!(found("<h1>x<h2>part</h2>y</h1>"), 1);
+        assert_eq!(found("<h1>xpart<h2>part</h2></h1>"), 1);
     }
 }

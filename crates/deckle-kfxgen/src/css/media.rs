@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Media queries: which `@media` rules, `@import`s and `media` attributes Calibre keeps
-//! (`stylizer.py` `media_ok`, with `tinycss/media3.py` `CSSMedia3Parser.parse_media`).
+//! Media queries: which `@media` rules, `@import`s and `media` attributes calibre 9.21 keeps
+//! (`stylizer.py` `media_ok`, with kgcss 1.5.0's Media Queries 4 reader, `kgcss.media`
+//! `media_matches`, read from its bytecode in calibre 9.21 and checked against it in
+//! `tests/it/css_sheet.rs`).
 
-use cssparser::{Parser, ParserInput, Token};
+use cssparser::{ParseError, Parser, ParserInput, Token};
+
+use super::value::{MAX_NESTING, url_closed};
 
 /// `stylizer.py` `ALLOWED_MEDIA_TYPES`.
 const ALLOWED_MEDIA_TYPES: [&str; 4] = ["screen", "all", "aural", "amzn-kf8"];
@@ -45,10 +49,12 @@ const IGNORED_MEDIA_FEATURES: [&str; 33] = [
 ];
 
 /// Whether Calibre applies CSS under this media query (`stylizer.py` `media_ok`): an empty
-/// query does, `amzn-mobi` does not, and otherwise any comma-separated query whose media type
-/// is `screen`, `all`, `aural` or `amzn-kf8` (as written: `SCREEN` is not) and that tests none
-/// of the size, colour or resolution features, or a `not` query that fails those. A malformed
-/// query is read as `not all`, as tinycss reads it.
+/// query does, `amzn-mobi` does not, and otherwise kgcss's `media_matches`: a list with no
+/// queries matches, as does one in which any comma-separated query matches. A query matches
+/// when its media type (in any case) is `screen`, `all`, `aural` or `amzn-kf8` and its
+/// condition is true, a feature being true unless it is one of the size, colour or resolution
+/// features; `not` turns a known answer round; a condition kgcss cannot read (`(foo bar)`, a
+/// function) is unknown, and an unknown answer or a malformed query does not match.
 pub fn media_ok(query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -56,233 +62,314 @@ pub fn media_ok(query: &str) -> bool {
     if query == "amzn-mobi" {
         return false;
     }
-    match parse_media(query) {
-        Some(queries) => queries.iter().any(MediaQuery::ok),
-        // Calibre's `media_ok` returns True when tinycss raises.
-        None => true,
+    let items = items(query);
+    let mut parts: Vec<&[Item]> = items.split(|i| matches!(i, Item::Comma)).collect();
+    if let [only] = parts.as_slice()
+        && only.is_empty()
+    {
+        parts.clear();
     }
+    parts.is_empty() || parts.into_iter().any(query_matches)
 }
 
-struct MediaQuery {
-    media_type: String,
-    features: Vec<String>,
-    negated: bool,
-}
-
-impl MediaQuery {
-    /// `media_ok`'s `query_ok`.
-    fn ok(&self) -> bool {
-        let matched = ALLOWED_MEDIA_TYPES.contains(&self.media_type.as_str())
-            && !self
-                .features
-                .iter()
-                .any(|f| IGNORED_MEDIA_FEATURES.contains(&f.as_str()));
-        self.negated ^ matched
-    }
-}
-
-/// A token of a media query as tinycss sees it, white space removed.
-#[derive(Debug, Clone, PartialEq)]
-enum MTok {
+/// A part of a media query as kgcss's `parse_component_value_list` reads it, white space and
+/// comments left out (`significant`).
+enum Item {
+    /// An identifier, lower-cased as kgcss's `keyword` gives it.
     Ident(String),
-    /// `( … )`, with the tokens inside it, one level deep.
-    Paren(Vec<MTok>),
-    /// Another block or a function: a container tinycss rejects here.
-    Container,
+    Number(f32),
+    Dimension,
+    /// A delimiter, and whether white space or a comment comes right before it.
+    Delim(char, bool),
     Colon,
     Comma,
-    Integer,
-    Delim(char),
+    /// `( … )`, with its parts; empty past [`MAX_NESTING`] levels.
+    Paren(Vec<Item>),
+    /// Another block (`[ ]`, `{ }`).
+    Block,
+    /// A function, and whether the text closes it.
+    Function(bool),
     Other,
 }
 
-fn mtok(t: &Token<'_>) -> MTok {
-    match t {
-        Token::Ident(s) => MTok::Ident(s.to_string()),
-        Token::Colon => MTok::Colon,
-        Token::Comma => MTok::Comma,
-        Token::Number {
-            int_value: Some(_), ..
-        } => MTok::Integer,
-        Token::Delim(c) => MTok::Delim(*c),
-        Token::Function(_) | Token::SquareBracketBlock | Token::CurlyBracketBlock => {
-            MTok::Container
-        }
-        _ => MTok::Other,
-    }
+/// The parts of a query or of a block, `depth` levels of brackets down.
+fn items(text: &str) -> Vec<Item> {
+    let mut input = ParserInput::new(text);
+    let mut p = Parser::new(&mut input);
+    read_items(&mut p, 0)
 }
 
-/// The query's tokens, as tinycss reads the head of `@media {raw} {}`: up to the first `{`.
-/// `None` when there is no such rule, so Calibre's `rules[0]` raises: a `;` comes first,
-/// which ends the at-rule without a block, or the query leaves a bracket, string or comment
-/// open, which swallows the `{}` (`(`, `screen and (color`).
-fn tokens(query: &str) -> Option<Vec<MTok>> {
-    let text = format!("{query} {{}}");
-    let mut input = ParserInput::new(&text);
-    let mut p = Parser::new(&mut input);
+fn read_items(p: &mut Parser<'_, '_>, depth: usize) -> Vec<Item> {
     let mut out = Vec::new();
-    loop {
-        let Ok(t) = p.next() else { return None };
-        match t {
-            Token::CurlyBracketBlock => break,
-            Token::Semicolon => return None,
+    let mut spaced = false;
+    while let Ok(tok) = p.next_including_whitespace_and_comments() {
+        let item = match tok {
+            Token::WhiteSpace(_) | Token::Comment(_) => {
+                spaced = true;
+                continue;
+            }
+            Token::Ident(v) => Item::Ident(v.to_lowercase()),
+            Token::Number { value, .. } => Item::Number(*value),
+            Token::Dimension { .. } => Item::Dimension,
+            Token::Delim(c) => Item::Delim(*c, spaced),
+            Token::Colon => Item::Colon,
+            Token::Comma => Item::Comma,
             Token::ParenthesisBlock => {
                 let inner = p
                     .parse_nested_block(|p| {
-                        let mut v = Vec::new();
-                        while let Ok(t) = p.next() {
-                            let t = t.clone();
-                            v.push(match t {
-                                Token::ParenthesisBlock => MTok::Container,
-                                t => mtok(&t),
-                            });
-                        }
-                        Ok::<_, cssparser::ParseError<'_, ()>>(v)
+                        // Deeper brackets are read as unknown (DIVERGENCES.md, "CSS nested
+                        // past 32 levels").
+                        Ok::<_, ParseError<'_, ()>>(if depth < MAX_NESTING {
+                            read_items(p, depth + 1)
+                        } else {
+                            Vec::new()
+                        })
                     })
                     .unwrap_or_default();
-                out.push(MTok::Paren(inner));
+                Item::Paren(inner)
             }
-            t => {
-                let t = t.clone();
-                out.push(mtok(&t));
+            Token::SquareBracketBlock | Token::CurlyBracketBlock => Item::Block,
+            Token::Function(_) => {
+                let start = p.position();
+                let _ = p.parse_nested_block(|p| {
+                    while p.next().is_ok() {}
+                    Ok::<_, ParseError<'_, ()>>(())
+                });
+                let closed = url_closed(p.slice_from(start));
+                Item::Function(closed)
             }
-        }
-    }
-    Some(out)
-}
-
-/// `CSSMedia3Parser.parse_media`.
-fn parse_media(query: &str) -> Option<Vec<MediaQuery>> {
-    let toks = tokens(query)?;
-    if toks.is_empty() {
-        return Some(vec![MediaQuery {
-            media_type: "all".to_owned(),
-            features: Vec::new(),
-            negated: false,
-        }]);
-    }
-    Some(
-        toks.split(|t| *t == MTok::Comma)
-            .map(|part| {
-                parse_query(part).unwrap_or(MediaQuery {
-                    media_type: "all".to_owned(),
-                    features: Vec::new(),
-                    negated: true,
-                })
-            })
-            .collect(),
-    )
-}
-
-/// One query of `parse_media`'s loop; `None` where it raises `MalformedExpression`.
-fn parse_query(part: &[MTok]) -> Option<MediaQuery> {
-    let mut negated = false;
-    let mut media_type: Option<String> = None;
-    let mut features = Vec::new();
-    for (i, tok) in part.iter().enumerate() {
-        if i == 0
-            && let MTok::Ident(v) = tok
-        {
-            let lower = v.to_lowercase();
-            if lower == "only" {
-                continue;
-            }
-            if lower == "not" {
-                negated = true;
-                continue;
-            }
-        }
-        if media_type.is_none() {
-            if let MTok::Ident(v) = tok {
-                media_type = Some(v.clone());
-                continue;
-            }
-            media_type = Some("all".to_owned());
-        }
-        if let MTok::Ident(v) = tok
-            && v.eq_ignore_ascii_case("and")
-        {
-            continue;
-        }
-        let MTok::Paren(content) = tok else {
-            return None;
+            _ => Item::Other,
         };
-        let (MTok::Ident(feature), rest) = content.split_first()? else {
-            return None;
-        };
-        if !rest.is_empty() {
-            if rest.len() < 2 || rest[0] != MTok::Colon {
-                return None;
-            }
-            let expr = &rest[1..];
-            let ratio = matches!(expr, [MTok::Integer, MTok::Delim('/'), MTok::Integer]);
-            if expr.len() != 1 && !ratio {
-                return None;
-            }
+        spaced = false;
+        out.push(item);
+    }
+    out
+}
+
+/// kgcss's `keyword`: an identifier's lower-cased text.
+fn keyword(item: Option<&Item>) -> Option<&str> {
+    match item {
+        Some(Item::Ident(v)) => Some(v),
+        _ => None,
+    }
+}
+
+/// The value of a condition: true, false, or unknown (`None`), kgcss's `Truth`.
+type Truth = Option<bool>;
+
+/// The query is malformed (kgcss's `Malformed`).
+struct Malformed;
+
+/// `parse_query` and `MediaQuery.matches`: whether one query of the list matches.
+fn query_matches(items: &[Item]) -> bool {
+    parse_query(items).unwrap_or(false)
+}
+
+fn parse_query(items: &[Item]) -> Result<bool, Malformed> {
+    let mut p = Reader { items, pos: 0 };
+    if items.is_empty() {
+        return Err(Malformed);
+    }
+    let first = keyword(p.peek());
+    let second = keyword(items.get(1));
+    if first.is_none() || (first == Some("not") && second.is_none()) {
+        let whole = p.condition(true)?;
+        if !p.at_end() {
+            return Err(Malformed);
         }
-        features.push(feature.clone());
+        return Ok(whole == Some(true));
     }
-    Some(MediaQuery {
-        media_type: media_type.unwrap_or_else(|| "all".to_owned()),
-        features,
-        negated,
-    })
-}
-
-/// Whether css_parser reads a media list, the text of an `@media` or `@import` rule. Where it
-/// does not, it keeps the `@media` rule with no rules inside (and the `@import` media as
-/// `all`): each comma-separated query must be `[only|not] type [and (feature)]…` or
-/// `(feature) [and (feature)]…`, a feature an identifier with at most one value or a ratio.
-/// css_parser keeps a few malformed queries cut short (`screen and color` as `screen and`);
-/// the port drops them (DIVERGENCES.md, "Malformed media queries").
-pub(crate) fn media_list_valid(query: &str) -> bool {
-    let Some(toks) = tokens(query) else {
-        return false;
-    };
-    if toks.is_empty() {
-        return false;
+    let negated = first == Some("not");
+    if matches!(first, Some("not" | "only")) {
+        p.pos += 1;
+        if second.is_none() {
+            return Err(Malformed);
+        }
     }
-    toks.split(|t| *t == MTok::Comma).all(query_valid)
-}
-
-fn query_valid(part: &[MTok]) -> bool {
-    let mut rest = part;
-    let mut need_type = false;
-    if let Some(MTok::Ident(v)) = rest.first()
-        && (v.eq_ignore_ascii_case("only") || v.eq_ignore_ascii_case("not"))
+    let media_type = keyword(Some(p.next()?)).unwrap_or_default();
+    if matches!(media_type, "only" | "not" | "and" | "or" | "layer") {
+        return Err(Malformed);
+    }
+    let mut condition = None;
+    if !p.at_end() {
+        if keyword(Some(p.next()?)) != Some("and") {
+            return Err(Malformed);
+        }
+        condition = Some(p.condition(false)?);
+        if !p.at_end() {
+            return Err(Malformed);
+        }
+    }
+    let mut ans = Some(ALLOWED_MEDIA_TYPES.contains(&media_type));
+    if ans == Some(true)
+        && let Some(c) = condition
     {
-        rest = &rest[1..];
-        need_type = true;
+        ans = c;
     }
-    match rest.first() {
-        Some(MTok::Ident(v)) if !v.eq_ignore_ascii_case("and") => rest = &rest[1..],
-        Some(MTok::Paren(c)) if !need_type && feature_valid(c) => rest = &rest[1..],
-        _ => return false,
+    if negated {
+        ans = ans.map(|a| !a);
     }
-    while !rest.is_empty() {
-        match rest {
-            [MTok::Ident(a), MTok::Paren(c), ..]
-                if a.eq_ignore_ascii_case("and") && feature_valid(c) =>
-            {
-                rest = &rest[2..];
-            }
-            _ => return false,
-        }
-    }
-    true
+    Ok(ans == Some(true))
 }
 
-fn feature_valid(content: &[MTok]) -> bool {
-    match content {
-        [MTok::Ident(_)] => true,
-        [MTok::Ident(_), MTok::Colon, v] => !matches!(v, MTok::Paren(_) | MTok::Container),
-        [
-            MTok::Ident(_),
-            MTok::Colon,
-            MTok::Integer,
-            MTok::Delim('/'),
-            MTok::Integer,
-        ] => true,
+/// kgcss's media query `Parser`, evaluating each condition as it is read (`evaluate`, with
+/// Calibre's `media_feature_ok`).
+struct Reader<'a> {
+    items: &'a [Item],
+    pos: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn peek(&self) -> Option<&'a Item> {
+        self.items.get(self.pos)
+    }
+
+    fn next(&mut self) -> Result<&'a Item, Malformed> {
+        let item = self.items.get(self.pos).ok_or(Malformed)?;
+        self.pos += 1;
+        Ok(item)
+    }
+
+    fn at_end(&self) -> bool {
+        self.pos >= self.items.len()
+    }
+
+    /// `condition`: `not` and one condition in brackets, or conditions in brackets joined by
+    /// `and` or by `or` (not both; `or` only where `allow_or`).
+    fn condition(&mut self, allow_or: bool) -> Result<Truth, Malformed> {
+        if keyword(self.peek()) == Some("not") {
+            self.pos += 1;
+            return Ok(self.in_parens()?.map(|v| !v));
+        }
+        let first = self.in_parens()?;
+        let op = match keyword(self.peek()) {
+            Some(op @ ("and" | "or")) => op.to_owned(),
+            _ => return Ok(first),
+        };
+        if op == "or" && !allow_or {
+            return Err(Malformed);
+        }
+        let mut values = vec![first];
+        while let Some(k @ ("and" | "or")) = keyword(self.peek()) {
+            if k != op {
+                return Err(Malformed);
+            }
+            self.pos += 1;
+            values.push(self.in_parens()?);
+        }
+        Ok(if op == "and" {
+            // `MediaAnd`: false if any is false, else unknown if any is unknown.
+            if values.contains(&Some(false)) {
+                Some(false)
+            } else if values.contains(&None) {
+                None
+            } else {
+                Some(true)
+            }
+        } else if values.contains(&Some(true)) {
+            Some(true)
+        } else if values.contains(&None) {
+            None
+        } else {
+            Some(false)
+        })
+    }
+
+    /// `in_parens`: a condition or a feature in brackets; a function, or brackets holding
+    /// neither, is unknown (`GeneralEnclosed`).
+    fn in_parens(&mut self) -> Result<Truth, Malformed> {
+        let content = match self.next()? {
+            Item::Function(_) => return Ok(None),
+            Item::Paren(content) => content,
+            _ => return Err(Malformed),
+        };
+        let mut inner = Reader {
+            items: content,
+            pos: 0,
+        };
+        if let Ok(ans) = inner.condition(true)
+            && inner.at_end()
+        {
+            return Ok(ans);
+        }
+        Ok(media_feature(content).map(|name| !IGNORED_MEDIA_FEATURES.contains(&name)))
+    }
+}
+
+/// kgcss's `media_feature`: the name of the feature the brackets' contents test, `(name)`,
+/// `(name: value)` or a range (`(name < 10px)`, `(10px < name <= 20px)`); `None` where they
+/// are not one.
+fn media_feature(items: &[Item]) -> Option<&str> {
+    match items {
+        [] => return None,
+        [one] => return keyword(Some(one)),
+        [name, Item::Colon, value @ ..] => {
+            let name = keyword(Some(name))?;
+            return media_value(value).then_some(name);
+        }
+        _ => {}
+    }
+    let mut segments: Vec<&[Item]> = Vec::new();
+    let mut ops = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < items.len() {
+        match comparison(items, i) {
+            None => i += 1,
+            Some((op, next)) => {
+                segments.push(&items[start..i]);
+                ops.push(op);
+                start = next;
+                i = next;
+            }
+        }
+    }
+    segments.push(&items[start..]);
+    if segments.iter().any(|s| s.is_empty()) {
+        return None;
+    }
+    fn name(s: &[Item]) -> Option<&str> {
+        match s {
+            [one] => keyword(Some(one)),
+            _ => None,
+        }
+    }
+    match (segments.as_slice(), ops.as_slice()) {
+        ([a, b], [_]) => match name(a) {
+            Some(n) if media_value(b) => Some(n),
+            _ => name(b).filter(|_| media_value(a)),
+        },
+        ([low, mid, high], [x, y]) => {
+            let lt = [x, y].iter().all(|o| o.starts_with('<'));
+            let gt = [x, y].iter().all(|o| o.starts_with('>'));
+            name(mid).filter(|_| (lt || gt) && media_value(low) && media_value(high))
+        }
+        _ => None,
+    }
+}
+
+/// kgcss's `comparison`: the operator at `items[i]` (`=`, `<`, `>`, `<=`, `>=`, the `=` right
+/// after its `<` or `>`) and where what follows it starts.
+fn comparison(items: &[Item], i: usize) -> Option<(&'static str, usize)> {
+    let Item::Delim(c, _) = items.get(i)? else {
+        return None;
+    };
+    let glued_eq = matches!(items.get(i + 1), Some(Item::Delim('=', false)));
+    match (c, glued_eq) {
+        ('=', _) => Some(("=", i + 1)),
+        ('<', true) => Some(("<=", i + 2)),
+        ('>', true) => Some((">=", i + 2)),
+        ('<', false) => Some(("<", i + 1)),
+        ('>', false) => Some((">", i + 1)),
+        _ => None,
+    }
+}
+
+/// kgcss's `media_value`: a number, a dimension, an identifier, a function the text closes,
+/// or a ratio of two numbers not below zero (`16/9`).
+fn media_value(items: &[Item]) -> bool {
+    match items {
+        [Item::Number(_) | Item::Dimension | Item::Ident(_) | Item::Function(true)] => true,
+        [Item::Number(a), Item::Delim('/', _), Item::Number(b)] => *a >= 0.0 && *b >= 0.0,
         _ => false,
     }
 }

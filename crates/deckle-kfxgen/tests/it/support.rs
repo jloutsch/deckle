@@ -255,17 +255,17 @@ pub fn find(dom: &Dom, path: &[u32]) -> Option<NodeId> {
 }
 
 /// Refuses dumps made with another Calibre, or outside UTC: `dir/TOOLS` must name Calibre
-/// 9.18.0 and `TZ: UTC` (`tools/ref/kfxgen_models.sh`, `record_tools` and
+/// 9.21.0 and `TZ: UTC` (`tools/ref/kfxgen_models.sh`, `record_tools` and
 /// `record_cascade_run`).
 pub fn check_tools(dir: &Path) -> Result<(), String> {
     let file = dir.join("TOOLS");
     let tools = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     if !tools
         .lines()
-        .any(|l| l == "calibre: ebook-convert (calibre 9.18.0)")
+        .any(|l| l == "calibre: ebook-convert (calibre 9.21.0)")
     {
         return Err(format!(
-            "{}: not made with calibre 9.18.0:\n{tools}",
+            "{}: not made with calibre 9.21.0:\n{tools}",
             file.display()
         ));
     }

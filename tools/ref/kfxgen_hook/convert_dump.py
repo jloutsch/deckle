@@ -487,6 +487,13 @@ LENGTHS = [
     "2 em", "1.25EM", " 3pt ", "12px", "1in", "2.54cm", "1ex", "50%", "3rem", "10mm", "1e3px",
     "0.33333em", "-0.5em", "1.0000em", "100.", "7q",
 ]
+#: ex_as_em (kfxgen 3b4340d): kfxgen's own cases, a Unicode digit, 400 digits (inf, so unchanged),
+#: a large finite one, one rounding to -0, and white space around.
+EX_LENGTHS = [
+    "2.471ex", "-0.025ex", ".5ex", "10EX", "1.5em", "3px", "auto", "1.2.3ex", "", "\u0661ex",
+    "9" * 400 + "ex", "1" + "0" * 307 + "ex", "-0.0001ex", "-1.552ex", "\u20032ex\u2003",
+    "2ex\x1c", "1.ex",
+]
 VERTICAL_ALIGNS = [
     None, "", "super", "SUPER", " sub ", "top", "text-top", "text-bottom", "baseline",
     "middle", "bottom", "0.25em", "-0.25em", "+2px", "0", "0em", "33%", "-3px", "1.5ex",
@@ -558,6 +565,8 @@ def unit_table(inline_style, font_table):
         "parse_css_length": [[[v, neg], s.parse_css_length(v, neg)] for v in LENGTHS
                              for neg in (False, True)],
         "parse_vertical_align": [[[v], s.parse_vertical_align(v)] for v in VERTICAL_ALIGNS],
+        # kfxgen 3b4340d and later: an older tree gives no rows.
+        "ex_as_em": [[[v], s.ex_as_em(v)] for v in EX_LENGTHS if hasattr(s, "ex_as_em")],
         "css_rgb": [[[v], s.css_rgb(v)] for v in COLOURS],
         "css_text_colour": [[[v, bg], s.css_text_colour(v, bg)] for v in COLOURS
                             for bg in BACKGROUNDS],

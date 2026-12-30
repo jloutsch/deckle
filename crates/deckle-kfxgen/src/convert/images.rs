@@ -78,10 +78,24 @@ pub struct Images {
     pub warnings: Vec<String>,
 }
 
-/// The cover and pictures of `book`, read from the EPUB at `path` (`convert_oeb_to_kfx`
-/// :10067–10082). The cover's copy among the pictures is the cover's own result, so their
-/// bytes are equal, as the generator needs to show it from the cover's resource.
+/// The cover and pictures of `book`, read from the EPUB at `path`: [`find_cover`], then
+/// [`Cover::pictures`], with nothing between them.
 pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images, Error> {
+    find_cover(book, path, opts)?.pictures(book)
+}
+
+/// The first half of the pictures step, which kfxgen (3b4340d) runs before the chapters: the
+/// cover found, its bytes read, its warnings said (`extract_cover_image`). The rest, run after
+/// the chapters, is [`Cover::pictures`].
+pub(crate) struct Cover {
+    p: Pictures,
+    /// The cover's bytes as the book holds them, and where they were found.
+    found: Option<(Vec<u8>, String)>,
+}
+
+/// The cover of `book`, read from the EPUB at `path`, a book holding an SVG picture refused
+/// first ([`refuse_svg`]; kfxgen draws it with the pictures, after the chapters).
+pub(crate) fn find_cover(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Cover, Error> {
     refuse_svg(book)?;
     let zip = EpubReader::open(path).map_err(read_error)?;
     let mut p = Pictures {
@@ -91,72 +105,96 @@ pub fn images(book: &Book, path: &Path, opts: &ConvertOptions) -> Result<Images,
         kept: 0,
         warnings: Vec::new(),
     };
-    let cover = p.cover_image(&book.oeb)?;
-    let cover_result = match &cover {
-        Some((data, href)) => {
-            let out = p.finish(data.clone(), href)?;
-            p.keep(&out, href)?;
-            if out.is_none() {
-                p.warn(format!(
-                    "  Skipping the cover {:?}: it can't be decoded",
-                    cut(href)
-                ));
-            }
-            out
-        }
-        None => None,
-    };
+    let found = p.cover_image(&book.oeb)?;
+    Ok(Cover { p, found })
+}
 
-    let mut images = BTreeMap::new();
-    for item in &book.oeb.manifest {
-        crate::cancel::check_now()?;
-        if !item.media_type.to_lowercase().contains("image") {
-            continue;
-        }
-        let Some(data) = p.bytes_of(item)? else {
-            continue;
+impl Cover {
+    /// Where the cover was found, even when its picture is left out later.
+    pub(crate) fn href(&self) -> Option<&str> {
+        self.found.as_ref().map(|(_, href)| href.as_str())
+    }
+
+    /// The warnings said finding the cover, taken out.
+    pub(crate) fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.p.warnings)
+    }
+
+    /// The book's pictures and the cover's own picture (`convert_oeb_to_kfx` :10568–10584,
+    /// `extract_images_from_oeb` to `_check_and_optimize`). The cover's copy among the pictures
+    /// is the cover's own result, so their bytes are equal, as the generator needs to show it
+    /// from the cover's resource.
+    pub(crate) fn pictures(self, book: &Book) -> Result<Images, Error> {
+        let Cover {
+            mut p,
+            found: cover,
+        } = self;
+        let cover_result = match &cover {
+            Some((data, href)) => {
+                let out = p.finish(data.clone(), href)?;
+                p.keep(&out, href)?;
+                if out.is_none() {
+                    p.warn(format!(
+                        "  Skipping the cover {:?}: it can't be decoded",
+                        cut(href)
+                    ));
+                }
+                out
+            }
+            None => None,
         };
-        let href = &item.href;
-        let data = if is_jpeg_or_png(&data) {
-            data
-        } else {
-            let converted = if GIF_SIGNATURES.contains(&data.get(..6).unwrap_or(&[])) {
-                p.gif_to_png(&data, href)?
-            } else {
-                None
-            };
-            let Some(png) = converted else {
-                p.warn(format!(
-                    "  Skipping image {:?}: unsupported format (magic bytes {}); only JPEG \
-                     and PNG are emitted as KFX resources",
-                    cut(href),
-                    hex4(&data)
-                ));
+
+        let mut images = BTreeMap::new();
+        for item in &book.oeb.manifest {
+            crate::cancel::check_now()?;
+            if !item.media_type.to_lowercase().contains("image") {
+                continue;
+            }
+            let Some(data) = p.bytes_of(item)? else {
                 continue;
             };
-            png
-        };
-        let out = match &cover {
-            Some((raw, _)) if *raw == data => cover_result.clone(),
-            _ => p.finish(data, href)?,
-        };
-        p.keep(&out, href)?;
-        match out {
-            Some(out) => {
-                images.insert(href.clone(), out);
+            let href = &item.href;
+            let data = if is_jpeg_or_png(&data) {
+                data
+            } else {
+                let converted = if GIF_SIGNATURES.contains(&data.get(..6).unwrap_or(&[])) {
+                    p.gif_to_png(&data, href)?
+                } else {
+                    None
+                };
+                let Some(png) = converted else {
+                    p.warn(format!(
+                        "  Skipping image {:?}: unsupported format (magic bytes {}); only JPEG \
+                     and PNG are emitted as KFX resources",
+                        cut(href),
+                        hex4(&data)
+                    ));
+                    continue;
+                };
+                png
+            };
+            let out = match &cover {
+                Some((raw, _)) if *raw == data => cover_result.clone(),
+                _ => p.finish(data, href)?,
+            };
+            p.keep(&out, href)?;
+            match out {
+                Some(out) => {
+                    images.insert(href.clone(), out);
+                }
+                None => p.warn(format!(
+                    "  Skipping image {:?}: it can't be decoded",
+                    cut(href)
+                )),
             }
-            None => p.warn(format!(
-                "  Skipping image {:?}: it can't be decoded",
-                cut(href)
-            )),
         }
+        Ok(Images {
+            cover: cover_result,
+            cover_href: cover.map(|(_, href)| href),
+            images,
+            warnings: p.warnings,
+        })
     }
-    Ok(Images {
-        cover: cover_result,
-        cover_href: cover.map(|(_, href)| href),
-        images,
-        warnings: p.warnings,
-    })
 }
 
 /// An SVG kfxgen would draw as a picture, refused: a manifest SVG file

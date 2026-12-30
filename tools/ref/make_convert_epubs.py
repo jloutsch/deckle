@@ -60,6 +60,44 @@ One for each kfxgen commit from ad38ec8 to 3641f3d that changes what it makes:
   with a margin, a fill, display: none, words of their own, and a list) and one of 300
   (calibre keeps about 256 levels).
 
+And for kfxgen 3b4340d:
+
+- pictures_ex.epub (3b4340d): PNGs sized and shifted in ex among words, as a block (`10EX`),
+  by a width attribute, with a negative width, and as a block in a vertical-rl page.
+
+And for kfxgen 1bf329c:
+
+- table_spacing.epub (1bf329c): kfxgen's 26 table cases of border-collapse, border-spacing
+  and cellspacing (its integration test's page and stylesheet), with `rules="all"`, a spacing
+  of 1.23456789em, 1e307px and Unicode digits, `cellspacing="10000000"` and U+0661, and an
+  em space between two lengths.
+
+And for kfxgen 987304d:
+
+- block_span_pictures.epub (987304d): pictures in spans drawn as blocks inside a paragraph,
+  which kfxgen splits round them: words on both sides, a raised initial, a drop cap, a
+  paragraph opening with the picture, a linked and a floated span left whole, a blockquote.
+
+And for kfxgen 840c590:
+
+- wrapper_floats.epub (840c590): a picture floated with a floated wrapper further up: Euclid's
+  wrapper round an empty paragraph, one round a non-breaking space, one holding words, one
+  holding two pictures, and the first again in a link.
+
+And for kfxgen cbdec7b:
+
+- inline_borders.epub (cbdec7b): borders and the padding inside them on words in a sentence.
+- wide_inline_blocks.epub (cbdec7b): inline-blocks half the line wide or more, each a block
+  of its own: code lines, a floated initial moved into the first line, words beside a line,
+  a vertical-rl page that keeps them inline, 300 sibling inline-blocks in one paragraph;
+  its first page lists the others, so kfxgen converts it again with the listing kept.
+
+And for kfxgen f76bcee:
+
+- notes_toc_nested.epub, notes_toc_flat.epub (f76bcee): a notes file headed "Notes" past the
+  last contents entry kept, which the NCX names only at its first note, as "Endnotes": with
+  "Note 2" nested under that entry, "Endnotes" names the file; alone, the heading does.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -853,10 +891,12 @@ def cell_trailing_id(out):
 
 #: kfxgen b6d1fa5's unreadable values: a number of 400 digits (infinite as a float), and an
 #: rgb() percentage of 308 digits, finite but infinite once kfxgen takes 256 of it. calibre
-#: 9.18.0 lets through neither a colour part of two points or none (its CSS parser drops the
-#: declaration, in a rule, a <font color> or a bgcolor: fixtures/kfxgen/README.md), nor an rgb() channel over 4,300
-#: digits or a percentage of 400 (its parser raises and ebook-convert fails), nor a length in
-#: inches spelled with U+0130 (it is lower-cased to "i" and U+0307 first).
+#: 9.18.0 let through neither a colour part of two points or none (its CSS parser dropped the
+#: declaration, in a rule, a <font color> or a bgcolor), nor an rgb() channel over 4,300
+#: digits or a percentage of 400 (its parser raised and ebook-convert failed), nor a length in
+#: inches spelled with U+0130 (it was lower-cased to "i" and U+0307 first). calibre 9.21.0 keeps
+#: most of the CSS ones as written (probed 2026-12-29, fixtures/kfxgen/README.md); the fixtures
+#: were not made again to hold them.
 def clears(out):
     """CSS `clear` on each kind of block the generator writes it for (kfxgen #381)."""
     words = page(
@@ -1084,6 +1124,347 @@ def deep_nesting(out):
     )
 
 
+def pictures_ex(out):
+    """Pictures sized and shifted in ex, which kfxgen 3b4340d writes in em (kfxgen #844): among
+    words, as a block, by an attribute, a negative width, and a block picture in vertical-rl."""
+    words = page(
+        "Ex",
+        "<h1>Pictures in ex</h1>\n"
+        '<p>Let <img src="a.png" alt="d" '
+        'style="vertical-align:-0.5ex; width:1.176ex; height:1.595ex"/> be small.</p>\n'
+        '<p>A <img src="b.png" alt="f" style="height:4.588ex; vertical-align:-1.552ex"/> '
+        "fraction.</p>\n"
+        '<div><img src="c.png" alt="block" style="height:10EX"/></div>\n'
+        '<p><img src="d.png" alt="attr" width="3ex"/></p>\n'
+        '<p><img src="e.png" alt="neg" style="width:-2ex; vertical-align:.5ex"/></p>',
+    )
+    vertical = page(
+        "縦書き",
+        "<h1>縦書き</h1>\n<p>縦書きの文章です。</p>\n"
+        '<div><img src="f.png" alt="縦" style="height:2ex"/></div>',
+        lang="ja",
+        body_attrs=' class="vrl"',
+    )
+    css = CSS + ".vrl { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl }\n"
+    book(
+        out,
+        "pictures_ex",
+        "Pictures in Ex",
+        [("words", "Ex", words), ("vertical", "縦書き", vertical)],
+        files=[
+            ("a.png", png(20, 26, rgb=(200, 40, 40))),
+            ("b.png", png(40, 60, rgb=(40, 160, 40))),
+            ("c.png", png(300, 200, grey=0x50)),
+            ("d.png", png(30, 20, rgb=(40, 40, 200))),
+            ("e.png", png(16, 16, grey=0xA0)),
+            ("f.png", png(200, 300, rgb=(160, 120, 40))),
+        ],
+        css=css,
+    )
+
+
+#: kfxgen 1bf329c's cases (tests/integration/test_calibre_table_spacing.py, probe P850 and QA on
+#: kfxgen #852), as written: id: (table attributes, table style, wrapper style).
+TABLE_SPACING = {
+    "T01": ("", "", None),
+    "T02": ("", "border-collapse:collapse", None),
+    "T03": ("", "border-collapse:separate", None),
+    "T04": ('cellspacing="0"', "", None),
+    "T05": ('cellspacing="5"', "", None),
+    "T06": ('cellspacing="10"', "", None),
+    "T07": ("", "border-spacing:0", None),
+    "T08": ("", "border-spacing:4px", None),
+    "T09": ("", "border-spacing:1em", None),
+    "T10": ("", "border-spacing:3pt", None),
+    "T11": ("", "border-spacing:4px 12px", None),
+    "T12": ('cellspacing="10"', "border-collapse:collapse", None),
+    "T13": ("", "", "border-collapse:collapse"),
+    "T14": ("", "border-spacing:0.5em", None),
+    "T15": ('cellspacing="0"', "border-spacing:6px", None),
+    "T16": ("", "border-collapse:collapse;border-spacing:6px", None),
+    "T17": ("", "border-spacing:1rem", None),
+    "T18": ('cellspacing="2"', "", None),
+    "T19": ("", "", "border-spacing:6px"),
+    "T20": ("", "border-spacing:0.3em", None),
+    "Q01": ('class="c2" cellspacing="0"', "", None),
+    "Q11": ('class="c2" cellspacing="0"', "border-collapse:collapse", None),
+    "Q13": ('cellspacing="7"', "border-spacing:2px", None),
+    "S12": ('cellspacing="5"', "BORDER-SPACING:2px", None),
+    "N01": ("", "border-spacing:4PX", None),
+    "N02": ('cellspacing=" 5 "', "", None),
+    # Deckle's: calibre's UA collapse for `rules`, rounding to 4 places, Python's `:g` past six
+    # digits (4.5e+06 and 4.5e+306), Unicode digits in the attribute and the CSS, and an em
+    # space between two lengths (Python's split()).
+    "D01": ('rules="all"', "", None),
+    "D02": ("", "border-spacing:1.23456789em", None),
+    "D03": ('cellspacing="10000000"', "", None),
+    "D04": ('cellspacing="\u0661"', "", None),
+    "D05": ("", "border-spacing:1" + "0" * 307 + "px", None),
+    "D06": ("", "border-spacing:\u0661px \u0662em", None),
+    "D07": ("", "border-spacing:1px\u20032px", None),
+}
+
+
+def table_spacing(out):
+    """Tables' border-collapse and cell spacing, which kfxgen 1bf329c writes (kfxgen #850):
+    kfxgen's own cases with its stylesheet, then Deckle's. A 400-digit `border-spacing` is not
+    here: kfxgen fails the book on it (tests/it/convert_blocks.rs)."""
+    body = []
+    for cid, (attrs, style, wrap) in TABLE_SPACING.items():
+        st = f' style="{style}"' if style else ""
+        table = (
+            f"<table {attrs}{st}><tr><td>{cid}</td><td>b</td></tr>"
+            "<tr><td>c</td><td>d</td></tr></table>"
+        )
+        body.append(
+            f'<p>{cid}</p><div style="{wrap}">{table}</div>' if wrap else f"<p>{cid}</p>{table}"
+        )
+    tables = page("Tables", "<h1>Table borders</h1>" + "".join(body))
+    book(
+        out,
+        "table_spacing",
+        "Table Spacing",
+        [("tables", "Tables", tables)],
+        css="td { border: 2px solid black; padding: 0.25em }\n.c2 { border-spacing: 2px }\n",
+    )
+
+
+def block_span_pictures(out):
+    """Pictures in spans drawn as blocks inside a paragraph, round which kfxgen 987304d splits
+    it (kfxgen #851): words on both sides, a raised initial and a drop cap repeated on each
+    piece of words, a paragraph opening with the picture, two left whole (a link and a floated
+    span), a blockquote, split as a paragraph is, and a comment before the span, which adds
+    only its tail to the words before it (kfxgen 987304d raised on it and left the file out;
+    cbdec7b reads it)."""
+    img = '<img src="a.png" alt="A"/>'
+    pics = page(
+        "Pictures",
+        "<h1>Block span pictures</h1>\n"
+        f'<p>Before <span class="c">{img}</span> after</p>\n'
+        f'<p class="d">Once <span class="c">{img}</span> again</p>\n'
+        f'<p class="dd">Twice <span class="c">{img}</span> more</p>\n'
+        f'<p><span class="c">{img}</span> words</p>\n'
+        f'<p>x <a href="#y" class="c">{img}</a> y</p>\n'
+        f'<p>x <span class="fl">{img}</span> y</p>\n'
+        f'<blockquote>q <span class="c">{img}</span> r</blockquote>\n'
+        f'<p>a <!-- c --><span class="c">{img}</span> b</p>\n'
+        '<p id="y">The end.</p>',
+    )
+    css = CSS + (
+        ".c { display: block; text-align: center }\n"
+        ".d::first-letter { font-size: 3em }\n"
+        ".dd::first-letter { float: left; font-size: 3em }\n"
+        ".fl { display: block; float: left }\n"
+    )
+    book(
+        out,
+        "block_span_pictures",
+        "Block Span Pictures",
+        [("pictures", "Pictures", pics)],
+        files=[("a.png", png(40, 30, rgb=(200, 40, 40)))],
+        css=css,
+    )
+
+
+def wrapper_floats(out):
+    """A picture that floats with a floated wrapper further up, which kfxgen 840c590 writes
+    (kfxgen #845): Euclid's wrapper holding an empty paragraph and the picture's, one holding
+    only a non-breaking space, one holding words and one a second picture (left unfloated), and
+    the first again in a link (kept as written, the wrapper's box). A list item and a table cell
+    are not here: the generator does not write a picture in either yet."""
+    img = '<img src="a.png" alt="A"/>'
+    wrapped = f'<div class="wr"><div><p></p><p>{img}</p></div></div>'
+    pics = page(
+        "Pictures",
+        "<h1>Wrapper floats</h1>\n"
+        f"{wrapped}\n"
+        f'<div class="wl"><p>&#160;</p><p>{img}</p></div>\n'
+        f'<div class="wl"><p>text</p><p>{img}</p></div>\n'
+        f'<div class="wl"><p>{img}<img src="b.png" alt="B"/></p></div>\n'
+        f'<a href="#x">{wrapped}</a>\n'
+        '<p id="x">The end.</p>',
+    )
+    book(
+        out,
+        "wrapper_floats",
+        "Wrapper Floats",
+        [("pictures", "Pictures", pics)],
+        files=[
+            ("a.png", png(40, 30, rgb=(200, 40, 40))),
+            ("b.png", png(30, 40, rgb=(40, 40, 200))),
+        ],
+        css=CSS + ".wr { float: right; width: 40% }\n.wl { float: left }\n",
+    )
+
+
+def inline_borders(out):
+    """Borders and the padding inside them on words in a sentence, which kfxgen cbdec7b writes
+    on one run (kfxgen #859): a box round bold words, one side in a colour, a line under exactly
+    a link's words (not drawn) and a box round a link (drawn), a box with a direction and a
+    language, a % padding in a heading, and boxes in a vertical-rl page, whose padding is in a
+    block's slots there: one even, one of four sides of their own."""
+    words = page(
+        "Borders",
+        "<h1>Inline borders</h1>\n"
+        '<p>a <span class="b">boxed <b>word</b></span> b</p>\n'
+        '<p><span class="s">side</span></p>\n'
+        '<p><a class="u" href="#t">link</a> and '
+        '<span class="b"><a href="#t">in box</a></span></p>\n'
+        '<p><span class="b" dir="rtl" lang="he">\u05e9\u05dc\u05d5\u05dd</span></p>\n'
+        '<h2>H <span class="p">pct</span></h2>\n'
+        '<p id="t">The end.</p>',
+    )
+    vertical = page(
+        "縦書き",
+        '<h1>縦書き</h1>\n<p>縦書きの<span class="b">囲み</span>文章です。</p>\n'
+        '<p>四辺<span class="v4">別々</span>です。</p>',
+        lang="ja",
+        body_attrs=' class="vrl"',
+    )
+    css = CSS + (
+        ".b { border: 1px solid red; padding: 0.2em }\n"
+        ".s { border-left: 2px solid blue }\n"
+        "a.u { border-bottom: 1px solid }\n"
+        ".p { border: 1px solid; padding: 5% }\n"
+        ".v4 { border: 1px solid; padding: 0.1em 0.2em 0.3em 0.4em }\n"
+        ".vrl { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl }\n"
+    )
+    book(
+        out,
+        "inline_borders",
+        "Inline Borders",
+        [("words", "Borders", words), ("vertical", "縦書き", vertical)],
+        css=css,
+    )
+
+
+def wide_inline_blocks(out):
+    """Inline-blocks half the line wide or more, which kfxgen cbdec7b writes as blocks of their
+    own (kfxgen #855): Linux Voice's code lines, a 60% span between words (kept inline) and
+    before a line break (its own block), a floated initial before the lines (moved into the
+    first, with and without normal white space in the lines: only normal repeats the drop on
+    the next; the lines are nowrap, as the port's generator writes no preformatted text yet),
+    a comment before a line, a 96% line between words, a paragraph's own floated first letter
+    before a line, a link of 96% (kept inline), and an initial alone before a picture span
+    (written dropped). The first page lists the others, so the book is converted
+    again with its listing kept; a vertical-rl page keeps its 96% lines inline; a last page
+    holds a paragraph of 300 sibling inline-blocks between two 60% spans (each looks
+    through all of them for words beside it; the port's tests take the count higher) and
+    100 60% spans side by side."""
+    img = '<img src="a.png" alt="A"/>'
+    opening = page(
+        "Opening",
+        "<h1>Wide Inline Blocks</h1>\n<p>By Fixture Author</p>\n"
+        '<div class="toc"><p><a href="lines.xhtml">Lines</a></p>'
+        '<p><a href="vertical.xhtml">Vertical</a></p>'
+        '<p><a href="many.xhtml">Many</a></p></div>',
+    )
+    normal = ' style="white-space: normal"'
+    lines = page(
+        "Lines",
+        "<h1>Lines</h1>\n"
+        '<p><code class="code">line 1</code><code class="code">line 2</code></p>\n'
+        '<p>a <span class="h">half</span> b</p>\n'
+        '<p><span class="h">half</span><br/>after</p>\n'
+        '<p><span class="cap">O</span><code class="code">nce</code>'
+        '<code class="code">more</code></p>\n'
+        f'<p><span class="cap">O</span> <code class="code"{normal}>nce</code>'
+        f'<code class="code"{normal}>more</code></p>\n'
+        '<p><!-- c --><code class="code">x</code></p>\n'
+        '<p>type <code class="code">x = 1</code> then press Enter.</p>\n'
+        '<p class="dc">Once a <code class="code">x = 1</code> b</p>\n'
+        '<p><a class="w96" href="#e">link</a> words</p>\n'
+        f'<p><span class="cap">O</span><span class="pic">{img}</span>nce a</p>\n'
+        '<p id="e">The end.</p>',
+    )
+    vertical = page(
+        "縦書き",
+        '<h1>縦書き</h1>\n<p><code class="code">一行目</code><code class="code">二行目</code></p>',
+        lang="ja",
+        body_attrs=' class="vrl"',
+    )
+    siblings = "".join('<span class="ib">w</span> ' for _ in range(300))
+    side_by_side = "".join(f'<span class="h">{i}</span>' for i in range(100))
+    many = page(
+        "Many",
+        "<h1>Many</h1>\n"
+        f'<p><span class="h">first</span> {siblings}<span class="h">last</span></p>\n'
+        f"<p>{side_by_side}</p>",
+    )
+    css = CSS + (
+        # nowrap, not Linux Voice's pre: the port's generator writes no preformatted text yet.
+        "code.code { display: inline-block; width: 96%; background: #eee; white-space: nowrap;"
+        " font-size: 0.8em }\n"
+        ".h { display: inline-block; width: 60% }\n"
+        ".w96 { display: inline-block; width: 96% }\n"
+        ".cap { float: left; font-size: 3em }\n"
+        ".dc::first-letter { float: left; font-size: 3em }\n"
+        ".pic { display: block }\n"
+        ".ib { display: inline-block }\n"
+        ".vrl { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl }\n"
+    )
+    book(
+        out,
+        "wide_inline_blocks",
+        "Wide Inline Blocks",
+        [
+            ("opening", "Opening", opening),
+            ("lines", "Lines", lines),
+            ("vertical", "Vertical", vertical),
+            ("many", "Many", many),
+        ],
+        files=[("a.png", png(40, 30, rgb=(200, 40, 40)))],
+        css=css,
+    )
+
+
+def notes_toc(out, nested):
+    """A notes file past the last contents entry kept, which the book's NCX names only at its
+    first note, as kfxgen's `test_a_notes_file_the_books_toc_names_at_a_note` builds it
+    (kfxgen f76bcee, #860): a chapter of note references, then `notes.xhtml`, headed "Notes",
+    of endnotes linking back. The NCX's last entry is "Endnotes" at the first note; `nested`
+    puts "Note 2", at the second, under it, so "Endnotes" names the file; else its heading
+    does. Every entry at a note is passed over as one, so the file is a tail file."""
+    claims = " ".join(
+        f'Claim {n}<a id="r{n}" epub:type="noteref" href="notes.xhtml#n{n}"><sup>{n}</sup></a>.'
+        for n in range(1, 4)
+    )
+    chapter = page("Chapter", f"<h1>Chapter</h1>\n<p>{claims}</p>")
+    notes = page(
+        "Notes",
+        "<h1>Notes</h1>\n"
+        + "".join(
+            f'<aside epub:type="endnote" role="doc-endnote" id="n{n}"><p>'
+            f'<a href="ch.xhtml#r{n}">{n}</a>. Note {n} text.</p></aside>'
+            for n in range(1, 4)
+        ),
+    )
+
+    def point(n, label, src, kids=""):
+        return (
+            f'<navPoint id="n{n}" playOrder="{n}"><navLabel><text>{label}</text></navLabel>'
+            f'<content src="{src}"/>{kids}</navPoint>'
+        )
+
+    child = point(3, "Note 2", "notes.xhtml#n2") if nested else ""
+    name = "notes_toc_nested" if nested else "notes_toc_flat"
+    book(
+        out,
+        name,
+        "Notes Toc Nested" if nested else "Notes Toc Flat",
+        [("ch", None, chapter), ("notes", None, notes)],
+        navmap=point(1, "Chapter", "ch.xhtml") + point(2, "Endnotes", "notes.xhtml#n1", child),
+    )
+
+
+def notes_toc_nested(out):
+    notes_toc(out, nested=True)
+
+
+def notes_toc_flat(out):
+    notes_toc(out, nested=False)
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1104,6 +1485,14 @@ def main(out):
         shifts,
         unreadable_values,
         deep_nesting,
+        pictures_ex,
+        table_spacing,
+        block_span_pictures,
+        wrapper_floats,
+        inline_borders,
+        wide_inline_blocks,
+        notes_toc_nested,
+        notes_toc_flat,
     ):
         build(out)
 

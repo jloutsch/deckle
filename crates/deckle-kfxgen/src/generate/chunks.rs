@@ -56,7 +56,8 @@ pub(crate) enum Marker {
 }
 
 pub(crate) enum Node {
-    Table(TableOpen),
+    /// Boxed: a table's `open` is the largest node, and every chunk holds a marker.
+    Table(Box<TableOpen>),
     /// A row group, "head", "body" or "foot", its border and its direction (#605).
     Group(&'static str, Option<Border>, Option<Bidi>),
     Row(Option<Border>, Option<Bidi>),

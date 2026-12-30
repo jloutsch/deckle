@@ -274,7 +274,7 @@ const FILL_TAGS: [&str; 9] = [
 /// `_BORDER_SIDES` (and `_SIDES`, the same four).
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
 /// `_VERTICAL_SLOTS`: the physical side each of kfxgen's slots takes in vertical-rl text.
-fn vertical_side(slot: &str) -> &'static str {
+pub(crate) fn vertical_side(slot: &str) -> &'static str {
     match slot {
         "top" => "right",
         "bottom" => "left",
@@ -369,6 +369,8 @@ pub struct Resolver<'a> {
     replay: RefCell<Option<Vec<usize>>>,
     /// How many walks up the ancestors are under way: their charges are not made again.
     walking: Cell<u32>,
+    /// How many times `resolve` has worked an element's values out ([`Self::worked_out`]).
+    worked_out: Cell<usize>,
 }
 
 impl<'a> Resolver<'a> {
@@ -394,7 +396,14 @@ impl<'a> Resolver<'a> {
             kept: RefCell::new((0..KEPT).map(|_| None).collect()),
             replay: RefCell::new(None),
             walking: Cell::new(0),
+            worked_out: Cell::new(0),
         }
+    }
+
+    /// How many times [`Self::resolve`] has worked an element's values out rather than found
+    /// them kept: a count of the work, for tests that bound how many elements a step resolves.
+    pub fn worked_out(&self) -> usize {
+        self.worked_out.get()
     }
 
     /// [`TextBudget::charge`]: called before every copy, parse or case-fold of a value.
@@ -419,6 +428,33 @@ impl<'a> Resolver<'a> {
         out
     }
 
+    /// Forgets what the walks up the ancestors kept for `n`, and the values `resolve` kept for
+    /// it, so they are worked out again through the parents it has then: kfxgen's helpers read
+    /// the ancestors on each call, and a node moved for one extraction (`Dom::move_first`,
+    /// kfxgen's `_initial_into_box`) takes its new parent's style. Its font size and the fill
+    /// behind it stay, as kfxgen's `sizes` and `fills` keep them.
+    pub(crate) fn forget(&self, n: NodeId) {
+        let i = n.index();
+        for memo in
+            self.inherited
+                .iter()
+                .chain([&self.line_height, &self.colour, &self.lang, &self.quotes])
+        {
+            if let Some(m) = memo.get(i) {
+                m.set(Memo::Unknown);
+            }
+        }
+        if let Some(d) = self.decoration.get(i) {
+            d.set(0);
+        }
+        if let Some(kept) = self.kept.borrow_mut().get_mut(i % KEPT)
+            && kept.as_ref().is_some_and(|(m, _)| *m == n)
+        {
+            *kept = None;
+        }
+        self.styles.forget(n);
+    }
+
     /// `{}`: a style with no values, as kfxgen hands `compute_block_style({})`.
     pub(crate) fn no_style(&self) -> Resolved<'a> {
         Resolved::new(self.budget)
@@ -432,14 +468,15 @@ impl<'a> Resolver<'a> {
     /// Kept once worked out, as long as no element of the same slot is asked after it
     /// ([`KEPT`]): the walks ask most elements again soon after. What it gives depends on the
     /// element, its styles and what the memos keep for it, none of which changes once asked,
-    /// and on its tag, which [`Dom::walk_as_span`](crate::dom::Dom::walk_as_span) changes for
-    /// one extraction: an element named `span` for now is worked out on each call and not
-    /// kept. A call that finds the values kept charges what working them out again would
-    /// ([`Values::replay`]), and each value read out of them is charged as it is read, so the
-    /// budget runs out where it did when every call worked them out. A call that fails keeps
-    /// nothing.
+    /// and on its tag, which [`Dom::walk_as_span`](crate::dom::Dom::walk_as_span) and
+    /// [`Dom::walk_as_div`](crate::dom::Dom::walk_as_div) change for one extraction: an element
+    /// named `span` or `div` for now is worked out on each call and not kept. A call that finds
+    /// the values kept charges what working them out again would ([`Values::replay`]), and each
+    /// value read out of them is charged as it is read, so the budget runs out where it did when
+    /// every call worked them out. A call that fails keeps nothing.
     pub fn resolve(&self, n: NodeId) -> Result<Option<Resolved<'a>>, css::Error> {
-        let slot = (!self.dom.walked_as_span(n)).then_some(n.index() % KEPT);
+        let renamed = self.dom.walked_as_span(n) || self.dom.walked_as_div(n);
+        let slot = (!renamed).then_some(n.index() % KEPT);
         let found = slot.and_then(|s| match self.kept.borrow().get(s) {
             Some(Some((m, values))) if *m == n => Some(values.clone()),
             _ => None,
@@ -457,6 +494,7 @@ impl<'a> Resolver<'a> {
             }));
         }
         self.replay.replace(Some(Vec::new()));
+        self.worked_out.set(self.worked_out.get().saturating_add(1));
         let worked = self.work_out(n);
         let replay = self.replay.take().unwrap_or_default();
         let values = worked?.map(|mut values| {
@@ -597,6 +635,10 @@ impl<'a> Resolver<'a> {
         }
         put("padding-sides", PyValue::Tuple(padding));
         put("border-collapse", computed("border-collapse")?);
+        // A table's own, not inherited: Previewer reads only those for its `$150` and cell
+        // spacing (#850).
+        put("own-border-collapse", own("border-collapse")?);
+        put("border-spacing", own("border-spacing")?);
         put("border-widths", PyValue::Tuple(widths));
         put("border-sides", PyValue::Tuple(borders));
         self.vertical_box(&mut css, n)?;

@@ -9,8 +9,8 @@ use deckle_kfx::fixtures;
 use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{
     ConvertOptions, Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, convert,
-    css_background_image, flatten_deep_nesting, initial, inline_blocks_as_spans,
-    normalize_runs_with_anchors,
+    css_background_image, flatten_deep_nesting, initial, normalize_runs_with_anchors,
+    rename_by_display,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::dom::NodeId;
@@ -96,7 +96,7 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 #[test]
 fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
-    assert_eq!(names.len(), 63, "the source fixtures");
+    assert_eq!(names.len(), 71, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = InlineCounts::default();
     for name in &names {
@@ -123,8 +123,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files, 226);
-    assert_eq!(calls + skipped, 2099);
+    assert_eq!(files, 245);
+    assert_eq!(calls + skipped, 2564);
 }
 
 /// What [`compare_inline`] compared, and the serial counters it moved.
@@ -166,8 +166,9 @@ pub(crate) fn compare_inline(
             let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
             let mut walk = Walk::new(file, &resolver, &mut serials);
             // kfxgen walked these inside its extraction, its blocks drawn inline named
-            // `span` (62ea586).
-            let _spans = inline_blocks_as_spans(&walk).unwrap();
+            // `span` (62ea586), its picture spans and line-wide boxes named `div` and a
+            // floated initial moved into its box (987304d, cbdec7b).
+            let _renamed = rename_by_display(&walk).unwrap();
             for record in records {
                 let [path, segs, normalized] = record.as_list().unwrap() else {
                     panic!("{name} {nnn}: a record of other than three items");
@@ -635,7 +636,9 @@ fn quote_marks_are_kfxgens() {
     assert_eq!(got, want);
 }
 
-/// kfxgen raises in `_q_marks` on an `attr()` lxml refuses and a CSS escape past U+10FFFF.
+/// kfxgen raises in `_q_marks` on an `attr()` lxml refuses. A CSS escape past U+10FFFF in a
+/// string no longer reaches it: calibre 9.21's kgcss reads it as U+FFFD (probed: `quotes:
+/// "\110000" "b"` is stored as `"\u{FFFD}" "b"`), so the quote marks are U+FFFD and `b`.
 #[test]
 fn quote_marks_kfxgen_raises_on_are_raised() {
     let empty = walk_page(
@@ -647,7 +650,14 @@ fn quote_marks_kfxgen_raises_on_are_raised() {
         "<p><q class=\"a\">x</q></p>",
         "q.a { quotes: \"\\110000\" \"b\" }",
     );
-    assert_eq!(past, [Err("ValueError".to_owned())]);
+    assert_eq!(
+        past,
+        [Ok(vec![
+            "\u{FFFD}|".to_owned(),
+            "x|".to_owned(),
+            "b|".to_owned()
+        ])]
+    );
 }
 
 /// Hidden content, `epub:switch`, white space and `<br>`. Expected values as in
@@ -869,8 +879,9 @@ fn walk_page_readable(body: &str, css: &str) -> Vec<Result<Vec<String>, String>>
 /// `<svg>`'s pictures and text. Expected values from the pinned `_walk_inline`, run under
 /// Python 3.14 with lxml 6.0.2 over these pages, each element given the style the port's
 /// resolver gives it. (In the wrapper with a comment, lxml's `len(parent)` counts the comment,
-/// so the picture is not alone and does not float: checked on lxml separately, as the harness
-/// wrote the page without comments.)
+/// so the picture is not alone in its parent: `_float_wrapper` (kfxgen 840c590) then finds the
+/// parent itself floated and holding nothing else, and floats the picture. Checked on lxml
+/// separately, as the harness wrote the page without comments.)
 #[test]
 fn pictures_in_text_are_kfxgens() {
     let pages: &[(&str, &str, &[&[&str]])] = &[
@@ -897,7 +908,7 @@ fn pictures_in_text_are_kfxgens() {
             ".w{float:right;width:auto} .w2{float:left;width:40%} .w3{float:left;width:12ex}",
             &[
                 &["<IMG^OEBPS/a.png^^^right<|"],
-                &["<IMG^OEBPS/a.png^<|"],
+                &["<IMG^OEBPS/a.png^^^right<|"],
                 &["<IMG^OEBPS/a.png^^^right<|", " |"],
                 &["<IMG^OEBPS/a.png^^w=40%^left<|"],
                 &["<IMG^OEBPS/a.png^^w=10px^left<|"],
@@ -950,7 +961,9 @@ fn pictures_in_text_are_kfxgens() {
                     "<IMG^OEBPS/a.png^^w=120px^^h=80px<|",
                     "<IMG^OEBPS/a.png^^h=3em^^h=3em<|",
                     "<IMG^OEBPS/a.png^^h=7pt^^h=7pt<|",
-                    "<IMG^OEBPS/a.png^<|",
+                    // calibre 9.21 writes `1e3` as `1000` (kgcss), which kfxgen reads: checked
+                    // on calibre 9.21 with kfxgen 82e5e7c, as `w=1000px` below.
+                    "<IMG^OEBPS/a.png^^w=1000<|",
                     "<IMG^/etc/passwd^ab<|",
                     "<IMG^OEBPS/ data:x^<|",
                     "<IMG^%64ata:x^<|",
@@ -961,7 +974,7 @@ fn pictures_in_text_are_kfxgens() {
                     "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^^h=\u{661}\u{660}^^h=\u{661}\u{660}<|",
-                    "<IMG^OEBPS/a.png^^h=50%^^h=50%<|",
+                    "<IMG^OEBPS/a.png^^w=1000px^^h=50%<|",
                     "<IMG^OEBPS/a.png^^^^va=-99999999999999999999em;\
                      ml=99999999999999999999999999999em<|",
                     "<IMG^OEBPS/a.png^^^^va=+0.5%;ml=1in<|",
@@ -1559,5 +1572,200 @@ fn span_margins_are_left_in_vertical_text() {
     assert_eq!(
         walk("horizontal-tb"),
         ["words|run-margin-left=(2,$308) run-margin-right=(1,$308)"]
+    );
+}
+
+/// kfxgen 840c590's drawn tags beyond what the block walk takes: an `<svg>` or `<math>` beside
+/// the picture in its floated wrapper leaves the picture unfloated, and one outside the wrapper
+/// does not.
+#[test]
+fn a_wrapper_holding_an_svg_or_math_leaves_the_picture_unfloated() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\
+               <rect width=\"10\" height=\"10\"/></svg>";
+    let math = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>";
+    let img = "<img src=\"a.png\"/>";
+    let css = ".fr { float: right }";
+    for drawn in [svg, math] {
+        let body = format!("<div class=\"fr\"><div><p>{img}</p>{drawn}</div></div>");
+        assert_eq!(
+            walk_page_readable(&body, css),
+            [Ok(vec!["<IMG^OEBPS/a.png^<|".to_owned()])],
+            "{drawn}"
+        );
+        let outside = format!("<div class=\"fr\"><div><p>{img}</p></div></div>{drawn}");
+        assert_eq!(
+            walk_page_readable(&outside, css),
+            [Ok(vec!["<IMG^OEBPS/a.png^^^right<|".to_owned()])],
+            "{drawn}"
+        );
+    }
+}
+
+/// A floated `<div>`, `levels` empty `<div>`s in each other under it, and a `<p>` holding a
+/// picture at the bottom.
+fn nested_wrappers(levels: usize) -> (deckle_kfxgen::book::File, NodeId) {
+    let (mut dom, body) = empty_page();
+    let mut n = dom.append_child(body, "div");
+    dom.set_attr(n, "class", Some("fr"));
+    for _ in 0..levels {
+        n = dom.append_child(n, "div");
+    }
+    let p = dom.append_child(n, "p");
+    let img = dom.append_child(p, "img");
+    dom.set_attr(img, "src", Some("a.png"));
+    (file_of(dom, ".fr { float: right }"), p)
+}
+
+/// The fewest empty wrappers under a floated `<div>` that a walk up from a picture is refused
+/// at, in the file's 500,000 units.
+const REFUSED_AT: usize = 996;
+
+/// The units a walk of the `<p>` in `nested_wrappers(levels)` charges and what it gives, within
+/// `COST_LIMIT`; not a time, so the bound does not depend on the machine.
+fn wrapper_walk(levels: usize) -> (Result<Vec<Segment>, ItemError>, usize) {
+    let (file, p) = nested_wrappers(levels);
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials);
+    let start = Instant::now();
+    let got = walk.inline(p);
+    assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
+    (got, budget.charged())
+}
+
+/// The walk up from a picture looks through each ancestor's subtree, as kfxgen does, so empty
+/// wrappers nested `n` deep cost the square of `n`: each ancestor and each element looked at
+/// is charged. A chain of 10,000 stops at the file's budget with the book error (about 0.2 s
+/// in a debug build), never overflowing the stack; a chain of 200 reaches the wrapper.
+#[test]
+fn the_walk_up_from_a_picture_is_charged_for_what_it_looks_through() {
+    let (got, charged) = wrapper_walk(200);
+    let tokens: Vec<_> = got.unwrap().iter().map(|s| s.text.clone()).collect();
+    assert_eq!(tokens, ["\0IMG\u{1}OEBPS/a.png\u{1}\u{1}\u{1}right\0"]);
+    // The charge is in the nesting, not the document: 100 more levels cost a share of the
+    // square more than 200 do.
+    let (_, fewer) = wrapper_walk(100);
+    let (_, more) = wrapper_walk(300);
+    assert!(more - charged > charged - fewer, "{fewer} {charged} {more}");
+    // The charge is about half the square of the levels, so 995 pass and 996 do not
+    // (DIVERGENCES.md).
+    let (got, _) = wrapper_walk(REFUSED_AT - 1);
+    assert!(got.is_ok(), "{got:?}");
+    let (got, _) = wrapper_walk(REFUSED_AT);
+    assert!(
+        matches!(got, Err(ItemError::Error(Error::Book(_)))),
+        "{got:?}"
+    );
+    let (got, charged) = wrapper_walk(10_000);
+    assert!(
+        matches!(got, Err(ItemError::Error(Error::Book(_)))),
+        "{got:?}"
+    );
+    assert!(
+        charged <= deckle_limits::MAX_CASCADE_DECLS + 10,
+        "{charged}"
+    );
+}
+
+/// One `<div>` of `words` paragraphs of text and then `pictures` paragraphs each holding a
+/// picture: each picture's walk up stops at the first paragraph of words in the `<div>`, so
+/// the units charged do not grow with the words before it. kfxgen and the port before 840c590
+/// convert such a chapter; looking through every paragraph for each picture would refuse it
+/// at about the 50th picture.
+fn figures_after_words(
+    words: usize,
+    pictures: usize,
+) -> (Vec<Result<Vec<Segment>, ItemError>>, usize) {
+    let (mut dom, body) = empty_page();
+    let div = dom.append_child(body, "div");
+    for _ in 0..words {
+        let p = dom.append_child(div, "p");
+        dom.set_text(p, "Words.");
+    }
+    let mut figures = Vec::new();
+    for _ in 0..pictures {
+        let p = dom.append_child(div, "p");
+        let img = dom.append_child(p, "img");
+        dom.set_attr(img, "src", Some("a.png"));
+        figures.push(p);
+    }
+    let file = file_of(dom, "");
+    let budget = TextBudget::new();
+    let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);
+    let mut serials = Serials::default();
+    let mut walk = Walk::new(&file, &resolver, &mut serials);
+    let start = Instant::now();
+    let got = figures.into_iter().map(|p| walk.inline(p)).collect();
+    assert!(start.elapsed() < COST_LIMIT, "{:?}", start.elapsed());
+    (got, budget.charged())
+}
+
+#[test]
+fn pictures_after_many_paragraphs_of_words_cost_the_same_as_after_few() {
+    let (got, small) = figures_after_words(5_000, 200);
+    assert!(got.iter().all(Result::is_ok));
+    let (got, large) = figures_after_words(20_000, 100);
+    assert!(got.iter().all(Result::is_ok));
+    let (_, few) = figures_after_words(1, 100);
+    // The same for each picture whatever comes before: a few dozen units, not the words.
+    assert_eq!(large, few, "{large} {few}");
+    assert!(small <= 200 * 20 && large <= 100 * 20, "{small} {large}");
+}
+
+/// Every direction flag in the model the port makes of a book of "a <span class=b>one</span>
+/// z" under `css`, as `(key, ...)` names.
+fn layer_flags(css: &str) -> Vec<Vec<String>> {
+    fn walk(v: &PyValue, out: &mut Vec<Vec<String>>) {
+        match v {
+            PyValue::Tuple(items) | PyValue::List(items) | PyValue::Set(items) => {
+                if let [PyValue::Str(kind), PyValue::Tuple(value)] = &items[..]
+                    && kind == "bidi"
+                    && let Some(PyValue::Tuple(keys)) = value.get(2)
+                {
+                    let names = (keys.iter())
+                        .filter_map(|k| Some(k.as_list()?.first()?.as_str()?.to_owned()))
+                        .collect();
+                    out.push(names);
+                }
+                items.iter().for_each(|x| walk(x, out));
+            }
+            PyValue::Dict(pairs) => pairs.iter().for_each(|(_, x)| walk(x, out)),
+            _ => {}
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.epub");
+    let page = format!(
+        "<head><title>T</title><style>{css}</style></head>\
+         <body><p>a <span class=\"b\">one</span> z</p></body>"
+    );
+    crate::convert_book::book_of_pages(&path, &[("a.xhtml", &page)], &[]);
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    let mut out = Vec::new();
+    walk(&got.model.args, &mut out);
+    out
+}
+
+/// kfxgen cbdec7b's `test_no_border_to_draw_on_the_run` (#859): no side drawn (B19, B20, B21,
+/// B30), a floated element, which Previewer writes as a container of its own or a drop cap
+/// with no border (G15, E07), and a block, which is its own box (G03), make no run of their
+/// own. A border drawn does, its keys sorted.
+#[test]
+fn a_border_with_nothing_to_draw_on_the_run_makes_no_run() {
+    for css in [
+        ".b { border: 1px none black }",
+        ".b { border: 1px hidden black }",
+        ".b { border: 0 solid black }",
+        ".b { border: 1px solid transparent }",
+        ".b { border: 1px solid black; float: left }",
+        ".b { border: 1px solid black; float: right }",
+        ".b { display: block; border: 1px solid black }",
+    ] {
+        assert_eq!(layer_flags(css), Vec::<Vec<String>>::new(), "{css}");
+    }
+    assert_eq!(
+        layer_flags(".b { border: 1px solid black; display: inline-block }"),
+        [["border", "padding"]]
     );
 }

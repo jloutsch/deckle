@@ -14,6 +14,7 @@ mod convert_inline_style;
 mod convert_resolver;
 mod convert_support;
 mod convert_toc;
+mod convert_wide_inline_blocks;
 mod corpus;
 mod corpus_cascade;
 mod corpus_convert;

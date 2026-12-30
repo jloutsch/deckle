@@ -1,6 +1,6 @@
 # Where the port differs from kfxgen
 
-Deliberate differences between `deckle-kfxgen` and kfxgen `d43b54f`, each with why. Line
+Deliberate differences between `deckle-kfxgen` and kfxgen `8402740`, each with why. Line
 citations are at `4b81651`, an earlier pin, unless a section names another commit.
 
 ## Unicode version of Python's character classes
@@ -121,15 +121,28 @@ that Ion type, and for an entry whose kind or label isn't a string but whose key
 ## Directions and languages of another shape
 
 The converter writes a `bidi` dict of `lang`, `unicode_bidi` and `direction` strings and a
-`set_here` tuple of those names (`_bidi`, `converter.py:690`), and an inline element's
-direction flag as `("bidi", (serial, depth, ((key, value), ...)))` of the same keys
-(`make_bidi_flag`, `inline_style.py:429`). The port reads exactly those; anything else is a
+`set_here` tuple of those names (`_bidi`, `converter.py:690`). It writes an inline element's
+direction flag as `("bidi", (serial, depth, ((key, value), ...)))`, its keys sorted, of five
+keys at most (`make_bidi_flag`, `inline_style.py:489`; `_inline_layer`, `converter.py:2264`,
+kfxgen cbdec7b): `lang`, `unicode_bidi` and `direction` strings, and since cbdec7b (#859)
+`border` as `((side, (style, pt, colour or None)), ...)` and `padding` as `((side, ems or ("%",
+n)), ...)`, the sides sorted. The port reads exactly those; anything else is a
 `GenerateError::Model` naming the dict or the runs. So is a direction or unicode-bidi that
 `_BIDI_SYMBOLS` (`native_generator.py:72`) doesn't have, even where kfxgen would not write it:
 kfxgen raises `KeyError` only on one it writes, and writes a book for one `_bidi_diff` leaves
-out. kfxgen also writes a book for a key it doesn't read, which it ignores, and for a value of
-another type that `_bidi_diff` leaves out. A run carrying two languages alone is
-`GenerateError::Unsupported`: kfxgen would write the first in set order.
+out. kfxgen also writes a book for a key it doesn't read, which it ignores (a block's `bidi`
+holding a `border`, say), and for a value of another type that `_bidi_diff` leaves out. Of a
+border or padding, kfxgen raises on a pair it can't unpack, a width or padding that isn't a
+number, and a side `_BORDER_SIDE_KEYS` or `_RUN_PADDING_KEYS` doesn't have, but only for a side
+it writes: it writes a book for an unknown side whose style it doesn't draw or whose padding is
+0, which the port refuses. A key the flag holds empty (`("lang", "")`) is unset in the port, so
+a layer whose border and padding a link's underline takes (`_is_link_underline`) and that holds
+only such a key is no layer, where kfxgen keeps it. An infinite border width, or a NaN or
+infinite padding, on a side kfxgen writes is a `GenerateError::Model` naming the runs, where
+kfxgen raises too (`abs()` of a str when it serializes it); a 400-digit `border-width` gives
+the first, and a 309-digit em padding at font-size 2em (1e308 times 2) the second. A run
+carrying two languages alone is `GenerateError::Unsupported`: kfxgen would write the first in
+set order.
 
 ## Rubies of another shape
 
@@ -167,6 +180,17 @@ unpack or write. A run carrying two margins on one side, which no converter make
 `GenerateError::Unsupported`: kfxgen would take the first in set order. Smallest input: a
 model whose run's flags are `{("run-margin-left", ("1", "$308")), ("run-margin-left", ("2",
 "$308"))}`.
+
+## Table cell spacing of another shape
+
+The converter writes a table's `spacing` as None or two `(number, unit)` pairs, the number a
+float and the unit `$318` or `$308` (`_table_spacing`, `converter.py:4018` at kfxgen 1bf329c),
+and its `collapse` as a bool. The port reads `collapse` by its truth and a truthy `spacing` as
+pairs, the first two of them, as `_table_entry_keys`' `zip` does, each number an int or a
+finite float and each unit `$` and a number (above). Anything else is a `GenerateError::Model`
+naming the spacing, where kfxgen raises on most of it (a pair of another length, an infinite
+number when it serializes it) but writes a book for a bool number, which `round()` reads as 0
+or 1. A 400-digit `border-spacing` gives an infinite number: both fail the book.
 
 ## Contents entries of another shape
 
@@ -244,12 +268,12 @@ them, and the port keeps its own behaviour:
 
 ## The month of a year-only date
 
-The `epub` module reads the book as Calibre 9.18 hands it to kfxgen (`oeb_view`). A `dc:date`
+The `epub` module reads the book as Calibre hands it to kfxgen (`oeb_view`). A `dc:date`
 that gives only a year takes the 15th of the current month in Calibre: `utils/date.py`
 `parse_date` fills what is missing from today's date, with the day set to 15. The port fills
 January 15, so the same book gives the same date whenever it is converted. A year and month
 take the 15th in both. The `cascade/` test compares such a date without its month
-(`package_quirks` was dumped in November 2026).
+(`package_quirks` was dumped in December 2026, under calibre 9.21.0).
 
 ## Dates in other forms
 
@@ -460,150 +484,98 @@ deadline throughout.
 
 ## Import cycles
 
-When a book's stylesheets import each other in a loop, Calibre's parse of the first one it
-reads recurses until Python's recursion limit, and that sheet is removed from the book
-(`reader.py` `_manifest_prune_invalid`). The others then read without it. Which sheet goes first
-follows the order of a Python set of manifest items, which depends on memory addresses.
+calibre 9.21 reads an imported sheet through the book's manifest each time it is imported
+(`base.py` `_fetch_css`, which asks for the item's parsed sheet), so when sheets import each other
+in a loop each import starts a new parse of the next sheet, until Python's recursion limit makes
+the deepest import fail and kgcss drops it (`import-failed`). How many sheets that is depends on
+how deep Python's stack already was and on which of the book's sheets calibre parsed first, which
+follows a Python set of manifest items. On `css_quirks`, `cycle_a.css` linked gave 138 sheets (69
+of each, `rules/001.json`); the same book run four times gave 138 three times and 139 once, and
+other probes gave 139 or 140 (a cycle of three, one reached through another sheet, one imported
+from a `<style>` element).
 
-The port drops each `@import` whose chain comes back to a sheet already on it, with everything
-that import would have brought; the importing sheet keeps its own rules (`css/sheet.rs`). On
-`css_quirks`, where `cycle_a.css` imports `cycle_b.css` and back, both give `cycle_a.css`'s
-rules and lose `cycle_b.css`'s. Calibre can instead lose a sheet that links to the loop, or keep
-a different half of it.
+Calibre's count also grows with the length of the cycle, as each sheet of a longer cycle takes
+less of Python's stack before the limit: run in `calibre-debug`, a cycle of 2 sheets gave 139, of
+10 gave 146, of 50 gave 225, of 138 gave 409 and of 200 gave 524.
 
-## Imports more than 8 deep
+The port gives 138 for a cycle of any length: it follows a cycle until 138 sheets of it are on the
+chain, counted from the first sheet the chain comes back to, and drops the import that would make
+the 139th (`css/sheet.rs` `CYCLE_SHEETS`). Every import also stops 256 levels down (next entry),
+so a cycle reached through a long chain can give fewer. A sheet that imports itself is dropped at once, as kgcss drops it
+(`import-loop`). Each import followed is charged to the sheet's work budget, so a cycle whose
+sheets import more than one sheet of it, whose rules double at each level in Calibre too, is
+refused once the budget runs out.
 
-Calibre follows `@import` chains as deep as Python's recursion allows. The port follows eight
-levels below the sheet it is reading and drops an import further down (`MAX_IMPORT_DEPTH`), so a
-crafted chain cannot make it read the same sheets without end. Each imported sheet is read once
+## Imports more than 256 deep
+
+calibre 9.21 follows a chain of different sheets as deep as it goes (a chain of 1,000 was read
+whole). The port follows 256 levels below the sheet it is reading and drops an import further
+down (`MAX_IMPORT_DEPTH`), so its own recursion is bounded. Each imported sheet is read once
 however often, and under however many spellings of its address (`p.css`, `./p.css`,
 `a/../p.css`), it is imported; every import read or followed counts toward `MAX_STYLE_RULES`,
 and each sheet's text toward `MAX_STYLE_DECLS`.
 
 ## CSS nested past 32 levels
 
-A function inside a value (`f(g(h(…)))`) or a selector inside `:not()`, `:is()`, `:has()` and the
-like nests as deep as Python's recursion allows in css_parser. The port reads 32 levels and
-drops a declaration or selector list that goes deeper (`css/value.rs` `MAX_NESTING`). Only the
-first level of `@media` is read, as Calibre's `StylizerRules` reads it; a deeper `@media` is
-skipped without being parsed.
+kgcss writes a value nested as deep as it goes (`f(g(h(…)))`: 2,000 levels were kept), reads
+brackets in a media query at any depth, and calibre 9.21's `applicable_rules` applies `@media`
+rules inside each other as deep as Python's recursion allows (300 levels applied; at 500 it
+raises `RecursionError` and the conversion stops). The port reads 32 levels of each
+(`css/value.rs` `MAX_NESTING`): it drops a declaration whose value goes deeper, skips the
+rules of an `@media` more than 32 levels down without parsing them, and reads brackets more than
+32 levels down in a media query as a condition it does not know, which does not match
+(`css/media.rs`; `((((…(orientation)…))))` 40 deep applies in Calibre, not in the port).
+Selectors are the same in both: kgcss refuses one nested past 32 levels itself (probed: `:not()`
+33 deep raises "The selector is nested too deeply").
 
-## Malformed media queries
+## Selectors of more than 256 parts
 
-Where css_parser cannot read an `@media` rule's query, it keeps the rule with no rules inside.
-A few malformed queries it cuts short instead and keeps the rules: `screen and color` is read
-as `screen and`, `screen and (orientation:)` as `screen and (orientation:`, and `media_ok`
-accepts those. The port drops the rules of any query that is not `[only|not] type [and
-(feature)]…` or `(feature) [and (feature)]…` (`css/media.rs` `media_list_valid`). A `media`
-attribute is not read by css_parser, and `media_ok` treats it the same in both.
+The port drops a selector of more than 256 parts in all (type, id, class, attribute and
+pseudo-class selectors and pseudo-elements, those inside `:is()`, `:not()`, `:has()` and `of`
+included; `css/select/mod.rs` `MAX_PARTS`), which bounds the tests matching makes per element.
+Calibre 9.21's kgcss applies it (probed: `p` and 5,000 classes). kgcss raises only
+`SelectorError`, which the Stylizer catches (probed: `p:root()`, `[a!=b]`, `[*|=b]`, `:not()`
+nested 10,000 deep, an An+B of 5,000 digits), so no selector stops Calibre's conversion.
 
-## CSS spellings css_parser reads its own way
+## An rgb() channel over 4,300 digits in a border shorthand
 
-The port follows css_parser's reading of a book's CSS (`tests/it/css_sheet.rs` lists the cases
-checked against calibre). It differs on spellings books rarely use:
-
-- A comment between selectors with spaces around it (`a /**/ b`) is kept in the selector text by
-  css_parser; the port reads it as a space.
-- `url( a b )`, an address with a space and no quotes, is kept by css_parser; `cssparser`
-  reads it as a bad URL and the declaration is dropped.
-- A number with a signed exponent (`1e+3`) is two items to css_parser (`1e +3`) and one to the
-  port (`1e+3`). `1e3%` is dropped by css_parser and kept by the port.
-- A colour function holding a number of two points (`color: hsl(1.2.3, 50%, 50%)`,
-  `rgba(0, 0, 200, 1.2.3)`) is read by the port as `hsl(1.2 0.3, 50%, 50%)`, which it takes as
-  no colour. Take `.r { color: red } .h { color: hsl(1.2.3, 50%, 50%) }` with
-  `<div class="r"><p class="h">a</p></div>`:
-  - Calibre 9.20.0 (checked 2026-12-09): css_parser keeps `hsl(1.2.3, 50%, 50%)`, Calibre's
-    `Style.color` rejects it (`validate_color`) and gives `black`, and kfxgen writes a black
-    paragraph. The port gives the same model and KFX bytes.
-  - Calibre 9.18.0, the fixtures' version, was recorded on 2026-11-18 as dropping the
-    declaration and keeping an empty rule (`fixtures/kfxgen/README.md:189-191`). That was not
-    re-run, and no committed fixture holds the colour case.
-    If 9.18.0 does drop it, the paragraph inherits red from kfxgen and is black from the port; a
-    span holding it in a red paragraph gives the same runs in both.
-- An `rgb()` percentage or an `hsl()` hue of 400 digits fails the whole Calibre conversion
-  (`OverflowError` in css_parser); the port writes the book, reading the channel as 255 and the
-  hue as no colour.
-- An escape of a surrogate code point (`\D800`) is kept by Python; the port writes U+FFFD.
-- In `calc()`, css_parser's spacing rules for `*` and `/` are its own: it drops `calc(1px* 2)`,
-  `calc(1px/ 2)`, `calc(1px/2/3)` and `calc(1px*2/3)` but keeps `calc(1px *2)`,
-  `calc(1px/2*3)` and `calc(1px*2/3*4)`. The port keeps all of them, written with a space
-  around each operator. It follows css_parser on `+` and `-` (white space needed on both
-  sides), on what may stand between the operators (numbers and `var()`), and drops brackets
-  and nested functions as css_parser does.
-- An `@import` with a media query other than `all`, of a sheet holding `@font-face`, `@media`
-  or `@page` rules, is left unresolved by css_parser's `resolveImports` when the importing sheet
-  is linked, so Calibre loses the imported rules; the port imports them when the query applies.
-
-## An escaped parenthesis in url()
-
-css_parser misreads an unquoted address with an escaped closing parenthesis (`url(a\)b.png)`):
-the declaration and the rest of the stylesheet are lost, so Calibre keeps the rules before it
-and the rule holding it, empty. The port reads
-the address as `a)b.png`, written `url("a\)b.png")`, and keeps the rules after it
-(`an_escaped_parenthesis_in_a_url_keeps_the_sheet`).
-
-## Selectors that stop Calibre's conversion
-
-Calibre's selector engine (`css_selectors`) raises an exception the Stylizer does not catch for a
-few selectors, and the conversion stops: a function named after one of its own dispatch
-functions that takes other arguments (`p:root()`, `p:empty()`, `:class(a)`), an attribute
-selector with `!=` (`[a!=b]`) or no name (`[*|=b]`), more than about 400 parts in one compound
-or 300 compounds (Python's recursion limit), a `:nth-*()` number past 10^308. The port drops
-the rule (`Parsed::Dropped`) and goes on. It also drops a selector of more than 256 parts in all
-(type, id, class, attribute and pseudo-class selectors and pseudo-elements, those inside
-`:is()`, `:not()`, `:has()` and `of` included; `css/select/mod.rs` `MAX_PARTS`), which bounds
-the tests matching makes per element; Calibre applies one of 257 to about 300 parts.
+Calibre 9.21's `normalize_css` raises `ValueError: Exceeds the limit (4300 digits) for integer
+string conversion` (Python's int-string limit) when it expands a `border`, `border-top`,
+`border-right`, `border-bottom`, `border-left`, `border-color`, `border-width` or `border-style`
+whose value holds an `rgb()` or `rgba()` channel of 4,301 digits or more, and ebook-convert
+stops (probed in a rule and in a style attribute, each as the value alone and after `1px solid`).
+The port keeps converting and leaves the declaration as it was written (`border-left: rgb(999…,
+0, 0)` stays one declaration, none of its longhands is made). Calibre keeps the same value without error in
+`color`, `background-color`, `background`, `outline`, `outline-color`, `column-rule`,
+`text-decoration-color` and the four `border-<side>-color` longhands, and so does the port. A
+channel of 4,300 digits, a percentage of 400 digits and an `hsl()` hue of 400 digits raise
+nowhere in 9.21 (they stopped calibre 9.18).
 
 ## Selectors longer than 64 KiB
 
 The port drops a selector whose text is longer than 64 KiB (`css/select/mod.rs`
 `MAX_SELECTOR_BYTES`) without reading it, so a long one never holds its tokens in memory; Calibre
-reads and applies it. css_parser's own limits (`MAX_STYLE_DECLS` counts a unit for each 64 bytes
-of a selector) already bound how many such selectors a book file holds.
+reads and applies it. The port's limit on a book file's CSS (`MAX_STYLE_DECLS`, which counts a
+unit for each 64 bytes of a selector) already bounds how many such selectors a file holds.
 
 ## Work on one book file's selectors
 
 The port counts the steps of matching every selector of a book file against it (an element a
 compound is tested on, times its tests; an element a combinator moves through; 64 bytes of an
 attribute value compared); past `deckle_limits::MAX_SELECTOR_WORK` `css::select` gives
-`css::TooLarge` for that file. Calibre has no such limit and takes as long as the selectors need
-(310 s for 50,000 simple selectors on a file of 100,000 elements, measured in the Task 7
-review). The limit is about 2 seconds of the port's slowest matching in a release build (a
-class test, `:has()`, `:nth-child(of)`: about 20 ns a step); 2,000 rules of the kinds books use
-on a file of 20,000 elements take 12% of it (`real_books_stay_far_below_the_work_limit`).
-
-## Unknown pseudo-classes Calibre never reaches
-
-Calibre evaluates a selector lazily: a class, id, `:is()` or `:has()` that no element passes
-ends the evaluation of the parts written before it in its compound, and a `:nth-*()` argument is
-read only when an element reaches it. An unknown pseudo-class or an unreadable argument raises
-only when evaluation reaches it, so whether the rule is skipped depends on the document:
-`:foo.zz` raises nothing where no element has class `zz`, and `:not(:foo.zz)` then matches
-every element. The port checks every
-part of a selector before matching and drops the rule whenever one would raise
-(`probed_selectors_agree_with_calibre` lists the probed cases). Parts before a `:root` or
-`:scope` in their compound are never evaluated by Calibre, and the port does not check them
-either.
-
-## The pseudo-class a rule is stored under
-
-`stylizer.py` finds the pseudo-class a rule's declarations are stored under with a regular
-expression whose alternatives come from a Python frozenset, in an order that changes from one
-run to the next (string hashing is randomised). For `:focus-within`, `:focus-visible` and
-`:target-within`, Calibre stores the rule under the full name or under `focus` or `target`,
-depending on the run; the port always reports the full name. The port also reports the name in
-lower case and folds case in ASCII only, where Calibre keeps the text's spelling and folds
-case as Python's `re.I` does (`ſ` for `s`); css_parser writes pseudo-class names in lower case,
-so only an attribute value or an escaped name in the selector can differ.
-
-## Numbers in :nth-child() and the like
-
-Calibre reads the `an+b` of `:nth-*()` with Python's `int()` and tests a position with true
-division. The port holds a number as an i64 that stops at ±(2^63 − 1) (`py::py_int`), and
-divides as f64, which is Python's result when both numbers are below 2^53 and can round
-differently past it. Calibre's `int()` refuses more than 4300
-digits, as the port does. A unicode escape naming a surrogate code point is read as U+FFFD,
-where Python keeps the surrogate.
+`css::TooLarge` for that file. The limit is about 2 seconds of the port's slowest matching in a
+release build (a class test, `:has()`, `:nth-child(of)`: about 20 ns a step); 2,000 rules of
+the kinds books use on a file of 20,000 elements take 12% of it
+(`real_books_stay_far_below_the_work_limit`). Calibre 9.21's kgcss has no such limit, and is
+native code: measured in Task 1e-1, it matched 50,000 class selectors on a file of 100,005
+elements in 0.23 s, and takes 0.06 s for `p` and 255 classes on 100,000 elements and 0.15 s for
+200 `*` compounds over 200 nested divs holding 100,000 elements, where the port stops after a
+few such selectors (`worst_case_selectors_are_refused`). A file with many of them converts in
+Calibre and is refused by the port. kfxgen's marks before the flattener (`convert/marks.rs`)
+match their rules' selectors again, and those steps count too: a file of 10,000 tables under
+1,300 `border-spacing` rules no index narrows (`body > table:not(.xN)`) takes 52 million steps
+in the first cascade and passes the limit in `mark_table_spacing`, where kfxgen 1bf329c
+converts it in 23 s (`spacing_rules_past_the_selector_work_are_refused_in_the_mark`).
 
 ## Chapter headings in other namespaces
 
@@ -621,12 +593,20 @@ address or `v<hex>.<text>`, or that has text before the bracket or anything but 
 it. `dom::generated_toc` refuses only unmatched brackets, so it lists such a link where Calibre
 skips it. The link points outside the book either way.
 
-## The order of rules Calibre's engine refuses
+## Comments in selectors
 
-Calibre sorts every rule by css_parser's specificity, then skips at matching the ones its
-selector engine refuses. A refused rule changes no style, only its place in `Cascaded::rules`.
-The port takes the specificity from its own reading of the selector where it gets that far
-(`li::marker`), and sorts a selector it cannot read at all as (0, 0, 0).
+kgcss keeps a comment inside a selector in the rule's text (`p/**/.a`, `[title="X" /**/ i]`);
+the port's sheet drops it from a selector it writes (`css/selector.rs`), but for the argument of
+`:nth-child()` and the like, where it keeps it as kgcss does (`:nth-child(2n/**/+1)`), and a
+selector it does not write, which it keeps as the source has it. Matching is the same either
+way; only the text in `Cascaded::rules` differs.
+
+kgcss also writes the line break in stray text before a rule's `{` as a space: a stylesheet
+`b; color: red}\n.a { color: blue }` gives one rule whose selector text is `b; color: red} .a`
+in kgcss, and the port keeps the line break (`b; color: red}\n.a`). Smallest input: that
+stylesheet. The rule matches the same elements (none, the selector can't be read); only the text
+in `Cascaded::rules` differs (kgcss's text from the Task 1e-2 report, item 3, there with
+`.calibre2`; kfxgen not run).
 
 ## Declarations one book file's cascade stores
 
@@ -638,10 +618,12 @@ changes an element's styles, count against the same limit, carried on from the f
 its selector matching counts against `deckle_limits::MAX_SELECTOR_WORK`; past either
 `css::flatten` refuses the file. At the limit the first cascade alone takes about 85 MB, and
 both together up to about 120 MB (118 MB measured for 45,000 paragraphs each styled its own way,
-refused in the second cascade; 25,000 pass both, in 70 MB; release build). The 49 files of the cascade fixtures use at most 394 units in the first cascade and 1,049 in both,
-the files of nine Gutenberg books at most 1,495 in the first; a file of 40,000 elements each
-styled its own way with 12 declarations exceeds it, and one of 9,000 paragraphs each with a
-1,200-byte declaration of its own passes the first cascade but not the second. The port also counts the CSS rules of all a file's stylesheets
+refused in the second cascade; 25,000 pass both, in 70 MB; release build). The 100 files of the
+cascade fixtures use at most 475 units in the first cascade and 1,049 in both, the files of nine
+Gutenberg books at most 1,701 in the first and 3,218 in both (measured at calibre 9.21's
+reading); a file of 40,000 elements each styled its own way with 12 declarations exceeds it, and
+one of 9,000 paragraphs each with a 1,200-byte declaration of its own passes the first cascade
+but not the second. The port also counts the CSS rules of all a file's stylesheets
 together against `deckle_limits::MAX_STYLE_RULES`, where `css::parse_sheet` counts each sheet's
 own, and refuses a file the flattener gives more classes than that limit
 (`stylesheet.css`'s rules for the file).
@@ -650,7 +632,7 @@ Calibre also holds every file's styles until the book is done, without limit. Th
 the units of all a book's files together against `deckle_limits::MAX_BOOK_CASCADE_DECLS` (3
 million, about 400 MB of styles) and refuses the book past it (`css::Error::BookCascade`): a book
 of 200 files of 6,000 elements with 2,000 styles of their own each is refused at its 78th file,
-in about 2 seconds. The fixture books use at most 4,196 units, 200 chapters of an ordinary novel
+in about 2 seconds. The fixture books use at most 14,680 units, 200 chapters of an ordinary novel
 135,800.
 
 ## Class names from letters outside ASCII
@@ -683,7 +665,7 @@ as positive and finite: where an element's font size is 0, infinite or NaN (`fon
 
 ## Values the flattener writes back
 
-Calibre writes each class as text (`.name {key: value; …}`) and css_parser reads `stylesheet.css`
+Calibre writes each class as text (`.name {key: value; …}`) and kgcss reads `stylesheet.css`
 back. The port reads each class's block back with its own declaration reader, so `;` and
 `!important` inside an attribute's value come back as Calibre's do. A `}` inside one (`<font
 face="a}b">`) ends the rule in Calibre's sheet and changes the rules after it; the port reads it
@@ -698,9 +680,10 @@ flattener made and edited, keeps the margin in the port.
 
 ## Property names in style values
 
-`css::Styles` answers a property by its CSS name only. Calibre's `Style[name]` first turns the
-name into a Python attribute name (`_toDOMname`), so `fontSize` or `font-Size` also reach the
-font size; kfxgen asks by CSS names.
+`css::Styles` answers a property by its CSS name only. calibre 9.21's `Style[name]` first turns
+the name into a Python attribute name (`dom_name`: `font-size` is `fontSize`) and answers by
+that attribute where `Style` has one, so `fontSize` also reaches the font size; kfxgen asks by
+CSS names.
 
 ## The nav and NCX kfxgen reads beside Calibre's OPF
 
@@ -847,6 +830,64 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   `extract_blocks_from_html`, run by name outside calibre on the same `<div>`s without their
   "y"s, made its one paragraph. Without the "y"s, the `<div>`s past 100 levels are unwrapped
   first, as kfxgen unwraps them, and the search then costs too little to refuse.
+- An inline element drawn as a block looks through everything below it for a picture, once
+  for each such element round them (`_picture_spans_as_blocks`, kfxgen 987304d), as kfxgen
+  does; then each paragraph it splits looks through its children for a block, and through
+  what comes before its first picture for words (`_rename_by_display`). Each element looked
+  at is charged a unit of the file's style text budget each time, and the white space the
+  words look reads, so such elements nested deep round many elements are refused where
+  kfxgen makes the book. Input: 100 `<span class="c">` (`.c { display: block }`) below a
+  `<p>`, each but the first in a `<div>` in the one before, round 1,558 empty `<span>`s and a
+  picture, through the extraction (1,557 convert, charged 499,857 of the 500,000 units).
+  kfxgen's `extract_blocks_from_html` at 987304d and at 8402740, run by name outside calibre
+  on the same markup under Python 3.13.18 (a resolver giving each element its class's CSS),
+  made its one centred picture in 10.5 s. kfxgen resolves every element below the body there
+  and looks below each such element; the port resolves and looks below only one that can be
+  renamed: an `<img>`, an element whose tag `_draws_as_block` refuses whatever its display,
+  one that is not a child of a `<p>`, `<div>` or `<blockquote>`, an `<a href>`, and an `<a>`
+  that holds no element, are passed over before they are resolved. None of these is renamed, and every element renamed
+  or moved (an initial moved into a box) is resolved before it is, so the fill behind each
+  and its font size, worked out up the ancestors to the nearest one already answered, are
+  the same when the walk asks. Spans drawn as blocks nested straight in each
+  other cost little so (190 such round 2,533 empty spans convert).
+- An inline element set `inline-block` at half the line's width or more looks through its
+  siblings for words beside it, up to a line break or a block on each side, and through what
+  each sibling holds (`_has_words_beside`, kfxgen cbdec7b), as kfxgen does. The port stops at
+  the first word or picture (kfxgen joins all the words, then strips them, so the result is
+  the same), and charges a unit of the file's style text budget for each sibling and each
+  element below one looked at, and the white space it reads. Siblings are read by the wide
+  element nearest on each side, so a paragraph of many costs units in proportion to them
+  (the fixture `wide_inline_blocks` holds 300); wide elements nested in each other with
+  no words read each level below once for each above it, so many such levels round many
+  empty elements are refused where kfxgen makes the book. Only a wide element that is a child
+  of a `<p>`, `<div>` or `<blockquote>` looks (kfxgen looks for each, and renames only
+  those). Smallest input at the deepest nesting the reader allows: 252 nested
+  `<div class="i">`s (`.i { display: inline; border-left: 1px solid }`, so none is walked as a
+  span or ends the words beside) in a `<p>`, the `<p>` and each `<div>` but the last holding
+  an empty `<span class="w">` (`.w { display: inline-block; width: 60% }`), and each `<div>`
+  but the last 14 empty `<span>`s, through the renaming (13 charge 485,439 of the 500,000
+  units). The same levels nested in `<span>`s cost little.
+  A shallower nesting needs more empty elements at each level. An ordinary book does not
+  reach it: it takes about 250 levels with no words, each holding a box 50 to 92% wide.
+  That kfxgen makes this book is worked out (it has no such budget), not run.
+- A picture not alone in a floated parent looks up through its ancestors for a floated element
+  holding nothing else a reader sees (`_float_wrapper`, kfxgen 840c590), and at each looks
+  through what is below it for words or a drawn element, as kfxgen does. The port stops each
+  look at the first of either (kfxgen reads all the words, then looks for a drawn element, and
+  ends with None on either, so the result is the same), and charges each element looked at a
+  unit of the file's style text budget and each string read by its length. Only elements with
+  no words or drawn element, which kfxgen also looks through again for every picture, cost
+  much: empty wrappers nested `n` deep cost about `n²/2` units, so a picture under many of
+  them is refused where kfxgen makes the book. Smallest input: a floated `<div>`, 996 empty
+  `<div>`s in each other and a `<p>` holding a picture, walked from the `<p>` (995 levels
+  charge 499,499 of the 500,000 units, 996 charge 500,499). That kfxgen makes this book is
+  worked out (it has no such budget), not run. The same for flat empty siblings: in one `<div>`,
+  N empty `<p/>` and then M paragraphs each holding a picture cost each picture N + 9 units
+  (N + 11 for the first), about N × M in all. Smallest input: 4,991 empty `<p/>` then 100
+  pictures (4,900 charge 490,902 of the 500,000 units; 5,000 charge past them and the file
+  is refused). kfxgen converts it, worked out, not run. A book that `read_book` takes has plain
+  wrappers past 100 levels unwrapped and at most `deckle_limits::MAX_DEPTH` levels, so each
+  picture there costs at most about 33,000 units.
 - The budgets of all a book's files also count together in each pass, and in the footnote
   scan: past 2,000,000 units (`deckle_limits::MAX_BOOK_TEXT_BUDGET`, 128,000,000 bytes) the
   book is refused at the charge that passes it (`Error::TooLarge`, "converting this book copies
@@ -985,6 +1026,15 @@ kfxgen's boxes (`src/convert/blocks/boxes.rs`, at d43b54f):
   entry naming a block past the first) leaves them for each such container round it to look at
   again, so a file is refused where kfxgen makes the book only past 500,000 such looks (with the
   file's other charges).
+- A block box, a table or a cell writes an infinite top or bottom padding, or an infinite
+  border width, as 0 (`g6` in `table_styles.rs`, `apply_border`). kfxgen raises when it
+  serializes the number (`abs()` of a str, `serialize_vlsint`) and fails the book. Smallest
+  input: `<div style="border: 1px solid; font-size: 2em; padding-top: 1[308 zeros]em">` (an
+  infinite top padding), or `border: 1[400 zeros]px solid black` on the `<div>`; kfxgen refuses
+  the book (worked out from the code, not run), the port writes it with no such padding or
+  border. A left or right padding is refused in the port, as in kfxgen (`quantize_milli`). A run
+  of words refuses both since Task 7 (`a_bordered_run_of_an_infinite_width_is_a_model_error`),
+  as kfxgen does (run on those books), so the two paths differ.
 
 ## Tables
 
@@ -1128,7 +1178,13 @@ crate.
   26 MB (pg86).
 - An SVG file of the manifest, and an `<svg>` drawn only with shapes in a spine page (not in
   another `<svg>`, in a page that is not itself an SVG), refuse the book (`Error::Unsupported`,
-  "SVG pictures"), even where no text shows it. kfxgen draws them with Qt.
+  "SVG pictures"), even where no text shows it. kfxgen draws them with Qt. Since 3b4340d it
+  draws a manifest SVG after the chapters, each side no larger than the largest em size the
+  chapters' picture tokens show it at (`_drawn_picture_px`, 53.3 px to the em, rounded up),
+  unless a token shows it unsized or in another unit; that bound is not ported, as the port
+  draws no SVG. The port refuses SVGs before the chapters, where kfxgen draws them after, so
+  a book with an SVG whose chapters the port also refuses (math, which kfxgen draws, say) is
+  refused here for the SVG, where kfxgen's order would refuse it for the chapters.
 - When several manifest pictures have "cover" in their id or href and the book names no other
   cover, the port takes the first by href. calibre's manifest is a set, so which one kfxgen
   takes varies from run to run.
@@ -1164,7 +1220,8 @@ crate.
   family holding one gets another `css_family` and name hash than in kfxgen. Smallest input:
   `font-family: "\16EA0 x"`.
 - `KFXGEN_MAX_FONT_BYTES` is not read; the cap is its default, 50 MiB. kfxgen's warnings for a
-  skipped face are not reported.
+  skipped face are not reported, "Skipping @font-face rule with no font-family" (182f4df)
+  among them.
 
 ## Added files of one name
 
@@ -1186,10 +1243,10 @@ key holding the file's path for each id or link they keep, and read the path aga
 link they resolve. The port charges each key made, and each path read, to the file's style
 text budget, as the anchor keys are; the budget counts whole 64-byte units per charge, so keys
 under 64 bytes cost nothing and the book's node limit bounds the rest. Measured: 5 files of
-95,000 noteref links each held about 720 bytes a link (peak 761 MB, 6.3 s in a debug build). For example, a file at a path of 2,000 characters with
-40,000 note markers linking to notes that link back stops the conversion (`Error::TooLarge`, "more
-than 32000000 bytes") where kfxgen makes the book; at a path of 100 characters it
-converts.
+95,000 noteref links each held about 720 bytes a link (peak 761 MB, 6.3 s in a debug build). For
+example, a file at a path of 2,000 characters with 40,000 note markers linking to notes that
+link back stops the conversion (`Error::TooLarge`, "more than 32000000 bytes") where kfxgen
+makes the book; at a path of 100 characters it converts.
 
 ## Headings a contents page repeats
 
@@ -1258,10 +1315,16 @@ differ from it here:
   naming no manifest item is dropped without a warning.
 - A CMYK JPEG or a transparent PNG kept as it is because it can't be decoded says "it can't be
   decoded", where kfxgen prints calibre's message.
+- The warning "Skipping the cover …: it can't be decoded" comes before the warnings "Skipping
+  image …: it can't be decoded" of the body pictures. `optimize_images` (`image_optimize.py`)
+  checks the body pictures first and the cover after them, so kfxgen warns about the cover
+  last. Smallest input: a cover that is a truncated JPEG and one body picture that is a
+  truncated JPEG; the port lists the cover's warning first (worked out from the code, not
+  run). The same warnings are returned; only their order differs.
 - The read-aloud narration is looked for in the OPF Calibre reads (the container's first);
   kfxgen reads every OPF the container names.
-- kfxgen's `log.info` lines and the font table's messages about skipped faces are not
-  returned.
+- kfxgen's `log.info` lines and the font table's messages about skipped faces (one with no
+  font-family too, 182f4df) are not returned.
 - The warnings are bounded where kfxgen logs every one in full: a title, file name or link
   from the book is cut at 200 characters (`MAX_WARNING_CHARS`), ending "…", and past 999
   warnings the 1,000th line (`MAX_WARNINGS`) only counts the rest ("and N more warnings").

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Pictures in a paragraph's text: kfxgen's `_make_img_token`, `_strip_token_controls`,
-//! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`, `_img_float`,
-//! `_css_background_image`, `_svg_image_refs`, `_svg_text_paragraphs`, `_svg_own_style`,
-//! `_svg_draws_shapes_only` and `_resolve_img_src` (`converter.py`, at kfxgen `d43b54f`).
+//! `_img_size_hint`, `_img_inline_extras`, `_displays_as_block`, `_float_side`,
+//! `_img_float`, `_float_wrapper`, `_css_background_image`, `_svg_image_refs`,
+//! `_svg_text_paragraphs`, `_svg_own_style`, `_svg_draws_shapes_only` and `_resolve_img_src`
+//! (`converter.py`, at kfxgen `840c590`).
 //!
 //! A picture goes into the text as a token (`_img_tokens.py`) naming it by href, with the size,
 //! float and extras its markup and CSS ask for. Nothing here opens a file or reads a picture's
@@ -21,10 +22,10 @@ use regex::Regex;
 
 use super::href::{is_unsafe, resolve_doc_path};
 use super::inline::{keyword, text_of, words};
-use super::inline_style::{number, parse_css_length};
+use super::inline_style::{ex_as_em, number, parse_css_length};
 use super::resolver::{Resolved, Resolver};
 use super::{Error, ItemError};
-use crate::css;
+use crate::css::{self, TEXT_UNIT};
 use crate::dom::{Dom, NodeId};
 use crate::generate::py;
 use crate::pyvalue::PyValue;
@@ -184,8 +185,8 @@ fn get<'r>(css: Option<&'r Resolved>, key: &str) -> Result<Option<&'r PyValue>, 
 }
 
 /// `_img_size_hint(elem, style_resolver)`, given the element's resolved style: `w=<width>`,
-/// else `h=<height>`, from the CSS or else the attribute, when it is a length the hint
-/// accepts; None for the natural size.
+/// else `h=<height>`, from the CSS or else the attribute, an ex length written in em
+/// ([`ex_as_em`], 3b4340d), when it is a length the hint accepts; None for the natural size.
 pub(crate) fn img_size_hint(
     dom: &Dom,
     elem: NodeId,
@@ -199,8 +200,8 @@ pub(crate) fn img_size_hint(
             }
             v => text_of(v),
         };
-        let raw = py::strip(&raw);
-        if !raw.is_empty() && raw != "auto" && is_img_size(raw) {
+        let raw = ex_as_em(py::strip(&raw));
+        if !raw.is_empty() && raw != "auto" && is_img_size(&raw) {
             return Ok(Some(format!("{}={raw}", &axis[..1])));
         }
     }
@@ -220,8 +221,9 @@ const INLINE_VALIGNS: [&str; 8] = [
 ];
 
 /// `_img_inline_extras(elem, style_resolver)`, given the element's resolved style:
-/// `h=…;va=…;ml=…;mr=…;c=…` (each when it applies), or None. kfxgen raises where
-/// `parse_css_length` does on a side margin.
+/// `h=…;va=…;ml=…;mr=…;c=…` (each when it applies), or None, the height and vertical-align
+/// in ex written in em ([`ex_as_em`], 3b4340d). kfxgen raises where `parse_css_length` does
+/// on a side margin.
 pub(crate) fn img_inline_extras(
     dom: &Dom,
     elem: NodeId,
@@ -234,12 +236,13 @@ pub(crate) fn img_inline_extras(
     } else {
         height
     };
-    let raw = py::strip(&raw);
-    if is_img_size(raw) {
+    let raw = ex_as_em(py::strip(&raw));
+    if is_img_size(&raw) {
         out.push(format!("h={raw}"));
     }
     let valign = keyword(css, "vertical-align")?;
-    if INLINE_VALIGNS.contains(&valign.as_str()) || is_valign_length(&valign) {
+    let valign = ex_as_em(&valign);
+    if INLINE_VALIGNS.contains(&&*valign) || is_valign_length(&valign) {
         out.push(format!("va={valign}"));
     }
     for (side, key) in [("margin-left", "ml"), ("margin-right", "mr")] {
@@ -273,7 +276,9 @@ pub(crate) fn float_side(css: Option<&Resolved>) -> Result<Option<&'static str>,
 
 /// `_img_float(img, parent, size, style_resolver)`, given the picture's resolved style: (its
 /// float side, its size hint). Its own float wins; alone in a floated `parent`, it floats with
-/// it, at the parent's width when its own size is none or `w=100%`.
+/// it, and when it is not, with the floated element further up that holds it and nothing else
+/// a reader sees ([`float_wrapper`], kfxgen 840c590). Either way it takes that element's width
+/// when its own size is none or `w=100%`.
 pub(crate) fn img_float(
     resolver: &Resolver,
     dom: &Dom,
@@ -286,17 +291,22 @@ pub(crate) fn img_float(
     let Some(parent) = parent.filter(|_| side.is_none()) else {
         return Ok((side, size));
     };
-    let pcss = resolver.resolve(parent)?;
-    let side = float_side(pcss.as_ref())?;
+    let mut pcss = resolver.resolve(parent)?;
+    let mut side = float_side(pcss.as_ref())?;
     // lxml's `len(parent)` and `parent[0]` count comments too.
     let only_image = dom.children(parent) == [img];
-    if side.is_none() || !only_image {
-        return Ok((None, size));
+    let mut alone = side.is_some() && only_image;
+    if alone {
+        let shown = dom.itertext(parent);
+        resolver.charge(shown.len())?;
+        alone = py::strip(&shown).is_empty();
     }
-    let shown = dom.itertext(parent);
-    resolver.charge(shown.len())?;
-    if !py::strip(&shown).is_empty() {
-        return Ok((None, size));
+    if !alone {
+        let Some(wrapper) = float_wrapper(resolver, dom, img, parent)? else {
+            return Ok((None, size));
+        };
+        pcss = resolver.resolve(wrapper)?;
+        side = float_side(pcss.as_ref())?;
     }
     let value = text_of(get(pcss.as_ref(), "width")?);
     let width = py::strip(&value);
@@ -308,6 +318,96 @@ pub(crate) fn img_float(
         size = Some(format!("w={width}"));
     }
     Ok((side, size))
+}
+
+/// `_DRAWN_TAGS`: what else a floated wrapper may hold for [`float_wrapper`] to float its
+/// picture: nothing else that draws.
+const DRAWN_TAGS: [&str; 8] = [
+    "img", "svg", "video", "object", "embed", "table", "hr", "math",
+];
+
+/// Whether `n` holds more than `img` that a reader sees: an element other than `img` that is
+/// one of [`DRAWN_TAGS`], or words (not only white space) in `n`'s text or in the text or tail
+/// of anything under it, `n`'s own tail left out. Python checks the words first and the drawn
+/// tags second (`"".join(n.itertext()).strip()`, `any(... for d in n.iter())`), and either
+/// one ends [`float_wrapper`] with None, so the order changes no result.
+///
+/// The walk is lazy, a slice of children for each level, and stops at the first of either, so
+/// it does the work of the elements it reaches and no more. Each is charged a unit, and the
+/// strings it reads by their length.
+fn holds_more(resolver: &Resolver, dom: &Dom, n: NodeId, img: NodeId) -> Result<bool, ItemError> {
+    let more = |d: NodeId| -> Result<bool, ItemError> {
+        resolver.charge(TEXT_UNIT)?;
+        let tail = if d == n { "" } else { dom.tail(d) };
+        if dom.is_comment(d) {
+            resolver.charge(tail.len())?;
+            return Ok(!py::strip(tail).is_empty());
+        }
+        let text = dom.text(d);
+        resolver.charge(text.len().saturating_add(tail.len()))?;
+        Ok((d != img && DRAWN_TAGS.contains(&dom.tag(d)))
+            || !py::strip(text).is_empty()
+            || !py::strip(tail).is_empty())
+    };
+    if more(n)? {
+        return Ok(true);
+    }
+    let mut levels = vec![dom.children(n).iter()];
+    while let Some(level) = levels.last_mut() {
+        let Some(&d) = level.next() else {
+            levels.pop();
+            continue;
+        };
+        if more(d)? {
+            return Ok(true);
+        }
+        levels.push(dom.children(d).iter());
+    }
+    Ok(false)
+}
+
+/// `_float_wrapper(img, parent, style_resolver)`: the floated element at or above `parent`
+/// that holds `img` and nothing else a reader sees, or None. None when `img` is in a `td`,
+/// `th`, `li` or `<a href>` (the generator writes those unfloated, so the wrapper keeps its
+/// box). Going up from `parent`, the walk stops with None at the `body` or `html`, at an
+/// element with words (a lone no-break space is none) and at one holding another [`DRAWN_TAGS`]
+/// element; it returns the first element floated left or right.
+///
+/// Hostile input: the walk is a loop, not a recursion, however deep the tree. Each ancestor
+/// is charged a unit, and each element looked at in an ancestor's subtree one, and the
+/// strings read by their length ([`holds_more`]). The look at a subtree stops at the first
+/// word or drawn element, so an ordinary picture after many paragraphs of words costs the
+/// elements before the first word, not all of them; only empty elements, which Python also
+/// looks through again for every picture, cost the square of their number.
+fn float_wrapper(
+    resolver: &Resolver,
+    dom: &Dom,
+    img: NodeId,
+    parent: NodeId,
+) -> Result<Option<NodeId>, ItemError> {
+    for up in dom.ancestors(img) {
+        resolver.charge(TEXT_UNIT)?;
+        let tag = dom.tag(up);
+        if matches!(tag, "td" | "th" | "li") || (tag == "a" && dom.attr(up, "href").is_some()) {
+            return Ok(None);
+        }
+    }
+    let mut node = Some(parent);
+    while let Some(n) = node.filter(|&n| !dom.is_comment(n)) {
+        if matches!(dom.tag(n), "body" | "html") {
+            return Ok(None);
+        }
+        // A non-breaking space is no more than the empty paragraph.
+        if holds_more(resolver, dom, n, img)? {
+            return Ok(None);
+        }
+        let css = resolver.resolve(n)?;
+        if float_side(css.as_ref())?.is_some() {
+            return Ok(Some(n));
+        }
+        node = dom.parent(n);
+    }
+    Ok(None)
 }
 
 /// `_CSS_URL_RE`: `url\(\s*['"]?([^'")]+)`, `\s` being Python's white space.

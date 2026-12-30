@@ -5,7 +5,7 @@
 //! (`_direction_layers`, `native_generator.py:402`); ruby (#236); vertical text, and
 //! characters set across its lines, 縦中横 (#247).
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use deckle_kfx::fragment::Fragment;
 use deckle_kfx::ion::{Struct, Value};
@@ -14,6 +14,9 @@ use super::chapters::{Block, Chapter};
 use super::chunks::Chunk;
 use super::fragments::{MAX_CONTENT_FRAGMENT_SIZE, build_fragment_145};
 use super::inline::{Flag, Flags, Run, Span, Turned, read_spans, title_spans};
+use super::styles::g6;
+use super::table_styles::{apply_border, border_style_symbol};
+use super::tables::{Border, Pad, Padding, read_border, read_padding};
 use super::{GenerateError, Generator, ion_struct, measure, model_err, py, st, sym};
 use crate::pyvalue::PyValue;
 
@@ -39,8 +42,20 @@ fn bidi_symbol(value: &str) -> Option<&'static str> {
     })
 }
 
-/// A `bidi` dict: a block's, a container's or an inline element's direction and language.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+/// `_RUN_PADDING_KEYS` (cbdec7b :127): a run's padding side's `$157` key. Any other side is
+/// `$55`: `read_padding` has refused a side not in `SIDES` already.
+fn run_padding_key(side: &str) -> &'static str {
+    match side {
+        "top" => "$52",
+        "left" => "$53",
+        "bottom" => "$54",
+        _ => "$55",
+    }
+}
+
+/// A `bidi` dict: a block's, a container's or an inline element's direction and language;
+/// and, an inline element's only, its border and the padding inside it (kfxgen #859).
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Bidi {
     /// The value of each of [`BIDI_KEYS`], None where it is unset or empty.
     values: [Option<String>; 3],
@@ -49,11 +64,131 @@ pub(crate) struct Bidi {
     set_here: Vec<String>,
     /// Not `{}`: `page_bidi` and kfxgen's `or` read the dict for its truth.
     pub set: bool,
+    /// A direction flag's border and padding (#859), boxed: most `bidi` dicts have none.
+    run_box: Option<Box<RunBox>>,
+}
+
+/// An inline element's border and the padding inside it, as its direction flag holds them.
+#[derive(Clone, Debug, Default)]
+struct RunBox {
+    /// `border`, its sides sorted; None where it is unset or empty.
+    border: Option<Border>,
+    /// `padding`, its sides sorted; None where it is unset or empty.
+    padding: Option<Padding>,
+    /// The model error for a side kfxgen writes and cannot serialize (`abs()` of a str in
+    /// `serialize_vlsint`), a `border` side's infinite width or a `padding` side that is NaN
+    /// or infinite: raised where the run is written, not where it is read, as a link's
+    /// underline leaves both unwritten.
+    unwritable: Option<String>,
+}
+
+/// `x`'s place in `f64::total_cmp`'s order, so a dict holding floats has one order, as
+/// `Px`'s does.
+fn total(x: f64) -> i64 {
+    let bits = x.to_bits() as i64;
+    bits ^ ((((bits >> 63) as u64) >> 1) as i64)
+}
+
+impl Bidi {
+    fn border(&self) -> Option<&Border> {
+        self.run_box.as_ref()?.border.as_ref()
+    }
+
+    fn padding(&self) -> Option<&Padding> {
+        self.run_box.as_ref()?.padding.as_ref()
+    }
+
+    fn run_box(&mut self) -> &mut RunBox {
+        self.run_box.get_or_insert_with(Box::default)
+    }
+
+    /// What it is compared and ordered by: its fields, the floats by [`total`].
+    #[allow(clippy::type_complexity)]
+    fn order_key(
+        &self,
+    ) -> (
+        &[Option<String>; 3],
+        &[String],
+        bool,
+        Option<Vec<(&str, &str, i64, Option<i64>)>>,
+        Option<Vec<(&str, bool, i64)>>,
+    ) {
+        let border = self.border().map(|b| {
+            b.iter()
+                .map(|(side, (kind, w, c))| (side.as_str(), kind.as_str(), total(*w), *c))
+                .collect()
+        });
+        let padding = self.padding().map(|p| {
+            p.iter()
+                .map(|(side, n)| match n {
+                    Pad::Em(n) => (side.as_str(), false, total(*n)),
+                    Pad::Pct(n) => (side.as_str(), true, total(*n)),
+                })
+                .collect()
+        });
+        (&self.values, &self.set_here, self.set, border, padding)
+    }
+}
+
+impl PartialEq for Bidi {
+    fn eq(&self, other: &Self) -> bool {
+        self.order_key() == other.order_key()
+    }
+}
+
+impl Eq for Bidi {}
+
+impl PartialOrd for Bidi {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Bidi {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.order_key().cmp(&other.order_key())
+    }
+}
+
+/// A value of `_LAYER_KEYS` (cbdec7b :105): a language as written or a direction's name; an
+/// inline element's border, or the padding inside it (#859).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LayerValue {
+    Text(String),
+    Border(Border),
+    Padding(Padding),
 }
 
 /// `$157` keys and values, `_bidi_diff`'s (:6927) and an inline element's: (key, value) in
-/// [`BIDI_KEYS`] order.
-pub(crate) type BidiKeys = Vec<(&'static str, String)>;
+/// `_LAYER_KEYS` order (cbdec7b :105), [`BIDI_KEYS`]' then `border` and `padding`, which
+/// have no one symbol.
+pub(crate) type BidiKeys = Vec<(&'static str, LayerValue)>;
+
+/// `_apply_layer(value, keys)` (cbdec7b :108): an inline element's keys written into its
+/// run's `$157`, in their order. A border as a table's or cell's is (`_apply_border`, not a
+/// table's); each padding side that is not 0 in the run's own ems, or a %, as Kindle Previewer
+/// 4.0.6 writes it.
+pub(crate) fn apply_layer(value: &mut Struct, keys: &[(&'static str, LayerValue)]) {
+    for (key, v) in keys {
+        match v {
+            LayerValue::Text(text) => value.insert(*key, bidi_value(key, text)),
+            LayerValue::Border(border) => apply_border(value, Some(border), false),
+            LayerValue::Padding(padding) => {
+                for (side, n) in padding {
+                    let (n, unit) = match *n {
+                        Pad::Em(n) => (n, "$308"),
+                        Pad::Pct(n) => (n, "$314"),
+                    };
+                    // `if n`: 0 and -0 are not written. A NaN or infinite side (a 1e308em
+                    // padding at font-size 2em) is refused before this, in `read_keys`.
+                    if n != 0.0 {
+                        value.insert(run_padding_key(side), g6(n, unit));
+                    }
+                }
+            }
+        }
+    }
+}
 
 impl Bidi {
     /// A `bidi` dict at `at`; None when absent or None. A value kfxgen would write and can't (a
@@ -102,30 +237,108 @@ impl Bidi {
         Ok(())
     }
 
-    /// `make_bidi_flag`'s keys, `((key, value), ...)`.
+    /// `make_bidi_flag`'s keys, `((key, value), ...)`: [`BIDI_KEYS`]' and, since kfxgen
+    /// cbdec7b, `border` as `((side, (style, pt, colour)), ...)` and `padding` as `((side, ems
+    /// or ("%", n)), ...)` (#859).
     fn read_keys(v: &PyValue, at: &str) -> Result<Bidi, GenerateError> {
         let shape = || model_err(format!("{at}: direction keys, (key, value) pairs"));
+        // `dict(v)` of a border's or padding's pairs, as `_apply_layer` reads them.
+        let sides = |v: &PyValue| -> Result<PyValue, GenerateError> {
+            let pairs = match v {
+                PyValue::None => return Ok(PyValue::None),
+                v => v.as_list().ok_or_else(shape)?,
+            };
+            (pairs.iter())
+                .map(|pair| match pair.as_list() {
+                    Some([side, value]) => Ok((side.clone(), value.clone())),
+                    _ => Err(shape()),
+                })
+                .collect::<Result<_, _>>()
+                .map(PyValue::Dict)
+        };
         let mut bidi = Bidi::default();
         for pair in v.as_list().ok_or_else(shape)? {
             let [k, v] = pair.as_list().ok_or_else(shape)? else {
                 return Err(shape());
             };
-            bidi.set_value(k.as_str().ok_or_else(shape)?, v, at)?;
+            match k.as_str().ok_or_else(shape)? {
+                "border" => {
+                    let border = read_border(Some(&sides(v)?), at)?;
+                    // `_apply_border` writes a side of a style it knows and a width `> 0`.
+                    let infinite = (border.iter().flatten()).any(|(_, (kind, w, _))| {
+                        *w == f64::INFINITY && border_style_symbol(kind).is_some()
+                    });
+                    let run_box = bidi.run_box();
+                    run_box.border = border;
+                    if infinite {
+                        run_box.unwritable = Some(format!(
+                            "{at}: a run's border, (style, a finite width, colour)"
+                        ));
+                    }
+                }
+                "padding" => {
+                    let padding = read_padding(Some(&sides(v)?), at)?;
+                    // `if n` writes every side that is not 0, NaN and infinities too.
+                    let infinite = (padding.iter().flatten()).any(|(_, n)| match *n {
+                        Pad::Em(n) | Pad::Pct(n) => !n.is_finite(),
+                    });
+                    let run_box = bidi.run_box();
+                    run_box.padding = padding;
+                    if run_box.unwritable.is_none() && infinite {
+                        run_box.unwritable =
+                            Some(format!("{at}: a run's padding, (side, a finite number)"));
+                    }
+                }
+                key => bidi.set_value(key, v, at)?,
+            }
         }
         Ok(bidi)
     }
 
-    /// Its keys as written on an inline element's run (:7915): all it sets, `lang` (an
-    /// inner element's language alone) under its own.
+    /// Its keys as written on an inline element's run (:7915, cbdec7b :8906): all it sets in
+    /// `_LAYER_KEYS` order, `lang` (an inner element's language alone) under its own.
     fn keys(&self, lang: Option<&str>) -> BidiKeys {
-        BIDI_KEYS
+        let mut keys: BidiKeys = BIDI_KEYS
             .iter()
             .zip(&self.values)
             .filter_map(|((name, sym), v)| {
                 let v = v.as_deref().or(lang.filter(|_| *name == "lang"))?;
-                Some((*sym, v.to_owned()))
+                Some((*sym, LayerValue::Text(v.to_owned())))
             })
-            .collect()
+            .collect();
+        if let Some(border) = self.border() {
+            keys.push(("border", LayerValue::Border(border.clone())));
+        }
+        if let Some(padding) = self.padding() {
+            keys.push(("padding", LayerValue::Padding(padding.clone())));
+        }
+        keys
+    }
+
+    /// `_is_link_underline` (cbdec7b :448): whether its border is only a line under exactly a
+    /// link's words, `[start, end]` one of `links`, with no padding below them. Kindle
+    /// Previewer 4.0.6 writes it in a colour that shows nothing, as the Kindle underlines
+    /// links itself (#859).
+    fn is_link_underline(&self, (start, end): (i64, i64), links: &HashSet<(i64, i64)>) -> bool {
+        let only_bottom = self
+            .border()
+            .is_some_and(|b| b.len() == 1 && b[0].0 == "bottom");
+        // `dict(padding).get("bottom")`'s truth: a % is a tuple, never false.
+        let padded_below = (self.padding().into_iter().flatten()).any(|(side, n)| {
+            side == "bottom"
+                && match n {
+                    Pad::Em(n) => *n != 0.0,
+                    Pad::Pct(_) => true,
+                }
+        });
+        only_bottom && !padded_below && links.contains(&(start, end))
+    }
+
+    /// No key: a direction flag's dict is empty.
+    fn is_empty(&self) -> bool {
+        self.values.iter().all(Option::is_none)
+            && self.border().is_none()
+            && self.padding().is_none()
     }
 }
 
@@ -142,7 +355,7 @@ pub(crate) fn bidi_diff(own: Option<&Bidi>, around: Option<&Bidi>) -> BidiKeys {
             let v = own.values[i].as_ref()?;
             let here = own.set_here.iter().any(|n| n == name);
             let theirs = around.and_then(|a| a.values[i].as_ref());
-            (here || Some(v) != theirs).then(|| (*sym, v.clone()))
+            (here || Some(v) != theirs).then(|| (*sym, LayerValue::Text(v.clone())))
         })
         .collect()
 }
@@ -199,16 +412,22 @@ pub(crate) struct Layer {
 impl Layer {
     /// Its `$157` direction keys (:7912): its own, over a language alone among its flags,
     /// which leaves them.
-    pub(crate) fn bidi_keys(&mut self) -> BidiKeys {
+    /// A border kfxgen raises on writing is a model error naming the runs.
+    pub(crate) fn bidi_keys(&mut self) -> Result<BidiKeys, GenerateError> {
         let lang = self.flags.iter().find_map(|f| match f {
             Flag::Lang(l) if !l.is_empty() => Some(l.clone()),
             _ => None,
         });
         self.flags.retain(|f| !matches!(f, Flag::Lang(_)));
-        match &self.keys {
-            Some(keys) => keys.keys(lang.as_deref()),
-            None => lang.map(|l| vec![("$10", l)]).unwrap_or_default(),
-        }
+        Ok(match &self.keys {
+            Some(keys) => {
+                if let Some(unwritable) = keys.run_box.as_ref().and_then(|b| b.unwritable.clone()) {
+                    return Err(model_err(unwritable));
+                }
+                keys.keys(lang.as_deref())
+            }
+            None => (lang.map(|l| vec![("$10", LayerValue::Text(l))])).unwrap_or_default(),
+        })
     }
 }
 
@@ -320,6 +539,19 @@ pub(crate) fn direction_layers(spans: &[Span]) -> Vec<Layer> {
             }
         }
     }
+    // A line under exactly a link's words loses its border and padding; with no key left, it
+    // is no layer (#859).
+    let link_ends: HashSet<(i64, i64)> = links.iter().map(|r| (r.start, r.end)).collect();
+    dirs.retain_mut(|(_, r)| {
+        let Some(keys) = r.keys.as_mut() else {
+            return true;
+        };
+        if !keys.is_link_underline((r.start, r.end), &link_ends) {
+            return true;
+        }
+        keys.run_box = None;
+        !keys.is_empty()
+    });
     if dirs.is_empty() && links.is_empty() {
         return spans
             .iter()
@@ -1045,7 +1277,37 @@ pub(crate) fn build_tcy_fragments(
 
 #[cfg(test)]
 mod tests {
-    use super::{Run, place_event, place_events_sorted};
+    use super::{Bidi, Run, place_event, place_events_sorted};
+    use crate::pyvalue::PyValue;
+
+    /// A flag listing `padding` before `border` keeps the padding's error when the border is
+    /// finite: the border arm sets an error only for an infinite width, never clears one.
+    #[test]
+    fn a_finite_border_after_an_infinite_padding_keeps_the_padding_error() {
+        let list = |v: Vec<PyValue>| PyValue::List(v);
+        let pair = |k: &str, v: PyValue| list(vec![PyValue::Str(k.into()), v]);
+        let padding = pair(
+            "padding",
+            list(vec![pair("left", PyValue::Float(f64::INFINITY))]),
+        );
+        let border = pair(
+            "border",
+            list(vec![pair(
+                "left",
+                list(vec![
+                    PyValue::Str("solid".into()),
+                    PyValue::Float(1.0),
+                    PyValue::None,
+                ]),
+            )]),
+        );
+        let bidi = Bidi::read_keys(&list(vec![padding, border]), "at").unwrap();
+        let unwritable = bidi.run_box.as_ref().and_then(|b| b.unwritable.as_deref());
+        assert_eq!(
+            unwritable,
+            Some("at: a run's padding, (side, a finite number)")
+        );
+    }
 
     /// Readings run into a text in one pass are those spliced in one at a time.
     #[test]

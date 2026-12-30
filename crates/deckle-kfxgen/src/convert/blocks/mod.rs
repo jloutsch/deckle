@@ -33,13 +33,15 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
+pub(in crate::convert) use boxes::border_and_padding;
 pub(in crate::convert) use nesting::NEST_LIMIT;
 pub use nesting::flatten_deep_nesting;
 #[cfg(test)]
 pub(crate) use tables::table_is_native_alone;
 #[cfg(test)]
 pub(crate) use walk::BLOCKS_MADE;
-pub use walk::{InlineSpans, inline_blocks_as_spans};
+pub(in crate::convert) use walk::shows_words;
+pub use walk::{InlineSpans, Renamed, inline_blocks_as_spans, rename_by_display};
 
 use super::inline::Walk;
 use super::{Error, ItemError};
@@ -411,15 +413,17 @@ pub struct FileBlocks {
 ///
 /// It changes nothing in the book: the walk's own per-element answers live in `w`, so a
 /// second pass over the file with another `w` is a fresh run, and the blocks drawn inline it
-/// walks as spans ([`inline_blocks_as_spans`]) have their own tags back when it returns.
+/// walks as spans ([`inline_blocks_as_spans`]) and the pictures in spans drawn as blocks it
+/// walks as `<div>`s ([`picture_spans_as_blocks`](walk::picture_spans_as_blocks)) have their own
+/// tags back when it returns.
 ///
 /// Errors: [`ItemError::Raised`] where kfxgen raises (it leaves the spine item out with a
 /// warning); [`ItemError::Error`] stops the conversion: a branch not ported yet or refused
 /// ([`Error::Unsupported`]), a tree nested past `MAX_DEPTH` or a file past its text budget
 /// ([`Error::TooLarge`], [`Error::Book`]).
 pub fn extract_blocks(w: &mut Walk, opts: &ExtractOptions) -> Result<FileBlocks, ItemError> {
-    let spans = inline_blocks_as_spans(w)?;
-    let walked = walk::walk(w, opts, &spans)?;
+    let (spans, renamed) = rename_by_display(w)?;
+    let walked = walk::walk(w, opts, &spans, &renamed)?;
     anchors::finish(w, walked)
 }
 
@@ -441,8 +445,8 @@ pub fn blocks_before_spacing(
     w: &mut Walk,
     opts: &ExtractOptions,
 ) -> Result<BeforeSpacing, ItemError> {
-    let spans = inline_blocks_as_spans(w)?;
-    let walked = walk::walk(w, opts, &spans)?;
+    let (spans, renamed) = rename_by_display(w)?;
+    let walked = walk::walk(w, opts, &spans, &renamed)?;
     Ok(BeforeSpacing {
         blocks: walked.blocks,
         margins: walked.margins,

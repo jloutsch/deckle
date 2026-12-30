@@ -121,9 +121,18 @@ pub(crate) fn build_fragment_259(
                 Node::Table(t) => {
                     g.local(style);
                     entry.insert("$157", sym(style));
-                    entry.insert("$150", Value::Bool(false));
-                    for key in ["$456", "$457"] {
-                        entry.insert(key, measure(py::decimal("0.9"), "$318"));
+                    // `_table_entry_keys` (#850): `$456` the vertical spacing, `$457` the
+                    // horizontal, each Previewer's 0.9pt where the table gives none.
+                    entry.insert("$150", Value::Bool(t.collapse));
+                    let [horizontal, vertical] = &t.spacing;
+                    for (key, spacing) in [("$456", vertical), ("$457", horizontal)] {
+                        entry.insert(
+                            key,
+                            match spacing {
+                                Some((value, unit)) => measure(*value, unit),
+                                None => measure(py::decimal("0.9"), "$318"),
+                            },
+                        );
                     }
                     if let Some(widths) = column_widths_152(t.column_widths.as_ref()) {
                         entry.insert("$152", widths);

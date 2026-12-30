@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use super::block_styles::{BlockStyle, number, read_block_style};
+use deckle_kfx::ion::Decimal;
+
+use super::block_styles::{BlockStyle, number, read_block_style, unit_symbol};
 use super::chapters::{Block, ems, known_keys};
 use super::images;
 use super::inline::{Anchors, Span, read_spans};
@@ -34,11 +36,20 @@ pub(crate) type Padding = Vec<(String, Pad)>;
 /// `("col" or "cell", [percent or None per column])` (converter `_column_widths`).
 pub(crate) type ColumnWidths = (String, Vec<Option<f64>>);
 
+/// A cell spacing as `_table_entry_keys` writes it (#850): `IonDecimal(f"{round(n, 4):g}")`
+/// and its unit's symbol.
+pub(crate) type Spacing = (Decimal, String);
+
 #[derive(Clone)]
 pub(crate) struct Table {
     pub rows: Vec<Row>,
     pub anchor_keys: Vec<String>,
     pub border: Option<Border>,
+    /// Its own `border-collapse` is `collapse` (#850).
+    pub collapse: bool,
+    /// Its cell spacing, horizontal then vertical, each where the model gives one; Previewer's
+    /// default 0.9pt where not (#850).
+    pub spacing: [Option<Spacing>; 2],
     pub column_widths: Option<ColumnWidths>,
     pub width: Option<f64>,
     /// `bidi`: `{}` sets none inside it, where None takes the container's (#246).
@@ -156,15 +167,42 @@ pub(crate) fn read_padding(
     })
 }
 
+/// A table's `spacing` as `_table_entry_keys` reads it: none when falsy, else pairs of (number,
+/// unit symbol), of which `zip` takes two, horizontal then vertical. kfxgen raises when it
+/// serializes an infinite number (`abs()` of a str); a 400-digit `border-spacing` gives one.
+fn read_spacing(v: Option<&PyValue>, at: &str) -> Result<[Option<Spacing>; 2], GenerateError> {
+    let mut out = [None, None];
+    if !truthy(v) {
+        return Ok(out);
+    }
+    let err = || {
+        model_err(format!(
+            "{at}: [(finite number, unit), (finite number, unit)]"
+        ))
+    };
+    let pairs = v.and_then(PyValue::as_list).ok_or_else(err)?;
+    for (slot, pair) in out.iter_mut().zip(pairs) {
+        let Some([n, unit]) = pair.as_list() else {
+            return Err(err());
+        };
+        let n = number(n).ok_or_else(err)?;
+        let value = py::checked_decimal(&py::format_g(py::round(n, 4), 6)).ok_or_else(err)?;
+        *slot = Some((value, unit_symbol(unit).ok_or_else(err)?.to_owned()));
+    }
+    Ok(out)
+}
+
 fn read_keys(d: &PyValue, at: &str) -> Result<Vec<String>, GenerateError> {
     Ok(Anchors::read(d, at)?.keys)
 }
 
 /// Every key of a table, a row and a cell that their readers read.
-const TABLE_KEYS: [&str; 8] = [
+const TABLE_KEYS: [&str; 10] = [
     "rows",
     "column_widths",
     "border",
+    "collapse",
+    "spacing",
     "width",
     "bidi",
     "horizontal",
@@ -276,6 +314,8 @@ pub(crate) fn read_table_block(b: &PyValue, at: &str) -> Result<Block, GenerateE
         rows,
         anchor_keys: read_keys(t, &at_t)?,
         border: read_border(t.get("border"), &format!("{at_t}.border"))?,
+        collapse: truthy(t.get("collapse")),
+        spacing: read_spacing(t.get("spacing"), &format!("{at_t}.spacing"))?,
         column_widths,
         width: opt(t.get("width"), number, || {
             model_err(format!("{at_t}.width: a number"))
@@ -483,6 +523,12 @@ pub(crate) fn row_text(row: &Row) -> String {
         .join(" ")
 }
 
+/// `_row_has_text` (:922): the row has a letter or digit. A spacer row of `&#160;`, a zero-width
+/// space or `* * *` has text but no words, and is no line of a chapter title (kfxgen #827).
+pub(crate) fn row_has_text(row: &Row) -> bool {
+    row_text(row).chars().any(py::is_alnum)
+}
+
 /// `_source_order` (:872): row indices in the order the rows build wrote them.
 pub(crate) fn source_order(rows: &[Row]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..rows.len()).collect();
@@ -490,13 +536,20 @@ pub(crate) fn source_order(rows: &[Row]) -> Vec<usize> {
     order
 }
 
-/// `_table_opens_with_title` (:1469): the first row with text opens with `title`.
+/// `_table_opens_with_title` (:1581): a row opens with `title`, or is the first row with words
+/// and does not. A row before it with text but no letter or digit is passed over, unless it is
+/// the title itself, as `* * *` can be (kfxgen #827, #830).
 pub(crate) fn table_opens_with_title(t: &Table, title: &str) -> bool {
-    source_order(&t.rows)
-        .into_iter()
-        .map(|j| row_text(&t.rows[j]))
-        .find(|text| !text.is_empty())
-        .is_some_and(|text| super::title::opens_with_title(py::lstrip(&text), title))
+    for j in source_order(&t.rows) {
+        let row = &t.rows[j];
+        if super::title::opens_with_title(py::lstrip(&row_text(row)), title) {
+            return true;
+        }
+        if row_has_text(row) {
+            return false;
+        }
+    }
+    false
 }
 
 /// `_drop_table_rows` (:879): the table without the rows at `dropped`, their ids joining

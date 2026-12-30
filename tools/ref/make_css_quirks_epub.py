@@ -111,8 +111,8 @@ p.imp { orphans: 10 }
 DEEP_CSS = """p.deep { orphans: 11 }
 """
 
-# A cycle, linked on its own: in calibre 9.18 a cycle loses the whole chain, so it would
-# hide the imports above.
+# A cycle, linked on its own, so that it stays apart from the imports above (calibre 9.18 lost
+# the whole chain to a cycle; 9.21's kgcss follows it, 69 times each way).
 CYCLE_A_CSS = """@import "cycle_b.css";
 p.ca { orphans: 13 }
 """

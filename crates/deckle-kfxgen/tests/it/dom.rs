@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The element tree (phase 2 plan Task 4): each spine file of the `cascade/` books parsed and
-//! cleaned as Calibre 9.18 does, against the `<body>` of the tree Calibre's kfxgen run recorded
+//! cleaned as Calibre does, against the `<body>` of the tree Calibre's kfxgen run recorded
 //! (`cascade/<book>/dom/NNN.xhtml`).
 
 use std::collections::{BTreeMap, BTreeSet};

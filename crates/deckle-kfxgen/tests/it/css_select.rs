@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Selector matching (phase 2 plan Task 7) against Calibre 9.18's own engine, `css_selectors`:
-//! the matches recorded inside a kfxgen run (`cascade/css_quirks`'s `selectors.xhtml`, where
-//! selector n sets `orphans: n`), the specificity css_parser gave every recorded rule, and
-//! `data/css_select_probe.json`, Calibre's answers for a page and 266 selectors (how it was
-//! made is in the file).
+//! Selector matching (phase 2 plan Task 7) against Calibre's own engine: the matches recorded
+//! inside a kfxgen run under calibre 9.21 (`cascade/css_quirks`'s `selectors.xhtml`, where
+//! selector n sets `orphans: n`), the specificity calibre 9.21 gave every recorded rule,
+//! `data/css_select_probe.json`, calibre 9.21's kgcss answers for a page and 266 selectors (the
+//! file began as calibre 9.18's `css_selectors` answers; every case is 9.21's now), and
+//! `data/css_select_kgcss_probe.json`, calibre 9.21's kgcss answers for attribute flags, `of`
+//! and siblings (how each was made is in the file).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use deckle_kfx::epub_zip::EpubReader;
 use deckle_kfx::fixtures;
-use deckle_kfxgen::css::{DocIndex, Parsed, Selector, TooLarge, parse_selector, select};
+use deckle_kfxgen::css::{
+    DocIndex, Origin, Parsed, Selector, TooLarge, parse_selector, parse_sheet, select,
+};
 use deckle_kfxgen::dom::{self, Dom, NodeId};
 use deckle_limits::MAX_SELECTOR_WORK;
 use serde_json::Value;
@@ -86,23 +90,72 @@ fn page(body: &str) -> Dom {
         .unwrap()
 }
 
-/// `parse_series` reads `an+b` with Python's `int()`, which takes decimal digits of any
-/// script: `٣` (an identifier to Calibre's tokenizer) is 3. From reading Calibre's
-/// `css_selectors/parser.py`, not run.
+/// An+B as kgcss 1.5.0 reads it, probed in calibre 9.21 (the Task 1e-1 report): CSS Syntax 3's
+/// grammar without the forms that start with `+`, integers only, held to 32 bits.
 #[test]
-fn nth_child_reads_digits_of_any_script() {
+fn nth_child_reads_an_plus_b_as_kgcss_does() {
     let dom = page(&"<p>x</p>".repeat(6));
     let body = dom.children(dom.root())[1];
     let ps = dom.children(body);
-    let at = |sel: &str| -> Vec<usize> {
-        let (s, _, _) = ok(sel);
-        run(&s, &dom)
-            .into_iter()
-            .map(|n| ps.iter().position(|&p| p == n).unwrap() + 1)
-            .collect()
+    let at = |sel: &str| -> Option<Vec<usize>> {
+        let Parsed::Ok { selector, .. } = parse_selector(sel) else {
+            return None;
+        };
+        Some(
+            run(&selector, &dom)
+                .into_iter()
+                .map(|n| ps.iter().position(|&p| p == n).unwrap() + 1)
+                .collect(),
+        )
     };
-    assert_eq!(at("p:nth-child(\u{663})"), [3]);
-    assert_eq!(at("p:nth-child(\u{662}n+\u{661})"), [1, 3, 5]);
+    for (text, want) in [
+        ("p:nth-child(ODD)", &[1, 3, 5][..]),
+        ("p:nth-child(Even)", &[2, 4, 6]),
+        ("p:nth-child(N)", &[1, 2, 3, 4, 5, 6]),
+        ("p:nth-child(-n+3)", &[1, 2, 3]),
+        ("p:nth-child(-N-1)", &[]),
+        ("p:nth-child(2\\6e)", &[2, 4, 6]),
+        ("p:nth-child(2n/**/+1)", &[1, 3, 5]),
+        ("p:nth-child( 2n + 1 )", &[1, 3, 5]),
+        ("p:nth-child(2n+ 1)", &[1, 3, 5]),
+        ("p:nth-child(2n -1)", &[1, 3, 5]),
+        ("p:nth-child(n- 2)", &[1, 2, 3, 4, 5, 6]),
+        ("p:nth-child(+5)", &[5]),
+        ("p:nth-child(3n-2147483649)", &[1, 4]),
+        ("p:nth-child(3n+4294967297)", &[]),
+        ("p:nth-child(4294967297n+1)", &[1]),
+    ] {
+        assert_eq!(at(text).as_deref(), Some(want), "{text}");
+    }
+    for text in [
+        "p:nth-child(\u{663})",
+        "p:nth-child(\u{662}n+\u{661})",
+        "p:nth-child(+n)",
+        "p:nth-child(+ 2n)",
+        "p:nth-child(+N-1)",
+        "p:nth-child(- n)",
+        "p:nth-child(- 5)",
+        "p:nth-child(2 n)",
+        "p:nth-child(1 2)",
+        "p:nth-child(2n+-1)",
+        "p:nth-child(2n++1)",
+        "p:nth-child(n-+1)",
+        "p:nth-child(n+)",
+        "p:nth-child(1n-)",
+        "p:nth-child(--n)",
+        "p:nth-child(1.0)",
+        "p:nth-child(2e1)",
+        "p:nth-child(2.5n)",
+        "p:nth-child(2n1)",
+        "p:nth-child(1_0)",
+        "p:nth-child(\\32 n)",
+        "p:nth-child(\"2n\")",
+        "p:nth-child()",
+        "p:nth-of-type(2 of .k)",
+        "p:nth-child(2of p)",
+    ] {
+        assert_eq!(at(text), None, "{text}");
+    }
 }
 
 #[test]
@@ -160,7 +213,7 @@ fn selector_matches_agree_with_calibre() {
             // Calibre's Stylizer logged and skipped it: nothing matched.
             None => want_paths.is_empty() && CALIBRE_DROPS.contains(&text),
             Some((p, pseudo, spec)) => {
-                *p == want_paths && *pseudo == want_pseudo && *spec == (key[2], key[3], key[4])
+                *p == want_paths && *pseudo == want_pseudo && *spec == (key[1], key[2], key[3])
             }
         };
         if agrees {
@@ -168,11 +221,12 @@ fn selector_matches_agree_with_calibre() {
         } else {
             failed.push(format!(
                 "{text}: got {got:?}, want {want_paths:?} {want_pseudo:?} {:?}",
-                &key[2..5]
+                &key[1..4]
             ));
         }
     }
-    assert_eq!(compared, 39, "selectors.xhtml's rules");
+    // 41 under calibre 9.21: kgcss keeps `[title="X" i]` and `:nth-child(2 of .k)`.
+    assert_eq!(compared, 41, "selectors.xhtml's rules");
     assert!(
         failed.is_empty(),
         "{agreed} of {compared} agree; differ:\n{}",
@@ -183,8 +237,9 @@ fn selector_matches_agree_with_calibre() {
 
 #[test]
 fn recorded_selectors_have_calibres_specificity() {
-    // key = [origin, a, b, c, d, index]: css_parser's (a, b, c, d), where a counts a style
-    // attribute and is 0 for a rule, so the port's (ids, classes, types) is key[2..5].
+    // key = [origin, a, b, c, index]: calibre 9.21's (ids, classes, types), the port's
+    // specificity, is key[1..4]. (Under calibre 9.18's css_parser the key had one more number
+    // before them, for a style attribute, always 0 for a rule.)
     let mut rules: Vec<Value> = read(&fixtures::kfxgen("cascade/ua_rules.json"))["rules"]
         .as_array()
         .unwrap()
@@ -204,12 +259,12 @@ fn recorded_selectors_have_calibres_specificity() {
         if !seen.insert((text.to_owned(), key.clone())) {
             continue;
         }
-        assert_eq!(key[1], 0, "{text}: a rule's a");
+        assert_eq!(key.len(), 5, "{text}: calibre's sort key");
         match parse_selector(text) {
-            Parsed::Ok { specificity, .. } if specificity == (key[2], key[3], key[4]) => {}
+            Parsed::Ok { specificity, .. } if specificity == (key[1], key[2], key[3]) => {}
             Parsed::Dropped if CALIBRE_DROPS.contains(&text) => {}
             Parsed::Ok { specificity, .. } => {
-                failed.push(format!("{text}: {specificity:?}, want {:?}", &key[2..5]))
+                failed.push(format!("{text}: {specificity:?}, want {:?}", &key[1..4]))
             }
             Parsed::Dropped => failed.push(format!("{text}: dropped")),
         }
@@ -218,22 +273,6 @@ fn recorded_selectors_have_calibres_specificity() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// Probe cases where the port and Calibre part on purpose (`DIVERGENCES.md`, "Selectors
-/// Calibre's engine reads its own way"): (selector, why).
-const PROBE_DIVERGENCES: [(&str, &str); 8] = [
-    // Calibre's evaluation is lazy: an unknown pseudo-class it never reaches raises nothing.
-    (":not(:foo.zz)", "unreached unknown pseudo-class"),
-    (":has(:foo zz)", "unreached unknown pseudo-class"),
-    // Calibre calls a dispatch function of another signature and raises TypeError or
-    // KeyError, which stops its conversion; the port drops the rule.
-    ("p:root()", "crash"),
-    ("p:empty()", "crash"),
-    (":class(a)", "crash"),
-    ("p:function(x)", "crash"),
-    ("p:root(x)", "crash"),
-    ("[title!=x]", "crash"),
-];
-
 #[test]
 fn probed_selectors_agree_with_calibre() {
     let probe = read(
@@ -241,7 +280,6 @@ fn probed_selectors_agree_with_calibre() {
             .join("tests/it/data/css_select_probe.json"),
     );
     let dom = dom::parse(probe["page"].as_str().unwrap().as_bytes()).unwrap();
-    let divergent: BTreeMap<&str, &str> = PROBE_DIVERGENCES.into_iter().collect();
     let mut agreed = 0;
     let mut failed = Vec::new();
     let cases = probe["cases"].as_array().unwrap();
@@ -258,26 +296,14 @@ fn probed_selectors_agree_with_calibre() {
                 let want: Vec<Vec<u32>> = serde_json::from_value(want.clone()).unwrap();
                 let mut want = want;
                 want.sort();
-                // Calibre's pseudo_pat keeps the name as the text spells it; the port reports
-                // it in lower case.
-                let want_pseudo = case["pseudo"].as_str().map(str::to_ascii_lowercase);
-                paths(&dom, selector) == want && pseudo.map(str::to_owned) == want_pseudo
+                let want_pseudo = case["pseudo"].as_str();
+                paths(&dom, selector) == want && *pseudo == want_pseudo
             }
-            // A crash stops Calibre's conversion: never what the port does.
-            (Parsed::Dropped, None) => case["error"]
-                .as_str()
-                .is_some_and(|e| !e.starts_with("crash")),
+            (Parsed::Dropped, None) => case["error"].is_string(),
             _ => false,
         };
         if agrees {
             agreed += 1;
-            continue;
-        }
-        if divergent.contains_key(text) {
-            assert!(
-                matches!(got, Parsed::Dropped),
-                "{text}: diverges, but not dropped"
-            );
             continue;
         }
         let got = match &got {
@@ -294,12 +320,391 @@ fn probed_selectors_agree_with_calibre() {
         cases.len(),
         failed.join("\n")
     );
-    assert_eq!(agreed + PROBE_DIVERGENCES.len(), cases.len());
+    assert_eq!(cases.len(), 266);
+}
+
+/// Cases of `data/css_select_kgcss_probe.json` whose text the port's sheet writes otherwise
+/// (`DIVERGENCES.md`, "Comments in selectors"): (selector, why).
+const KGCSS_TEXT_DIFFERS: [(&str, &str); 1] = [(
+    "#d [title=\"X\" /**/ i]",
+    "kgcss keeps a comment in the selector text; the port's sheet drops it",
+)];
+
+/// An element as the kgcss probe names it: its id, else the local names and element indexes
+/// from the root (`html0/body1`).
+fn probe_name(dom: &Dom, n: NodeId) -> String {
+    if let Some(id) = dom.attr(n, "id") {
+        return id.to_owned();
+    }
+    let mut parts = Vec::new();
+    let mut at = Some(n);
+    while let Some(e) = at {
+        parts.push(format!("{}{}", dom.tag(e), dom.index_in_parent(e)));
+        at = dom.parent(e);
+    }
+    parts.reverse();
+    parts.join("/")
+}
+
+/// Rows 9 to 11 of the calibre 9.21 baseline note, against kgcss 1.5.0's `Select` as calibre
+/// 9.21's Stylizer runs it (how the file was made is in it): the `i` and `s` attribute flags
+/// on every operator, `:nth-child(… of S)` and `:nth-last-child(… of S)` with their
+/// specificity, and comments, processing instructions and text between elements for every
+/// structural pseudo-class and combinator, the root among them. Each selector is also read as
+/// a sheet's rule, and the port must write the text kgcss writes.
+#[test]
+fn kgcss_answers_for_flags_of_and_siblings() {
+    let probe = read(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/it/data/css_select_kgcss_probe.json"),
+    );
+    let doms: BTreeMap<String, Dom> = probe["pages"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(name, body)| (name.clone(), page(body.as_str().unwrap())))
+        .collect();
+    let text_differs: BTreeMap<&str, &str> = KGCSS_TEXT_DIFFERS.into_iter().collect();
+    let cases = probe["cases"].as_array().unwrap();
+    let mut failed = Vec::new();
+    for case in cases {
+        let selector = case["selector"].as_str().unwrap();
+        let text = case["text"].as_str().unwrap();
+        let dom = &doms[case["page"].as_str().unwrap()];
+        let want_spec: Vec<u32> = serde_json::from_value(case["specificity"].clone()).unwrap();
+        let got = match parse_selector(text) {
+            Parsed::Ok {
+                selector: sel,
+                specificity,
+                ..
+            } => {
+                let names: Vec<String> = run(&sel, dom)
+                    .into_iter()
+                    .map(|n| probe_name(dom, n))
+                    .collect();
+                Some((names, specificity))
+            }
+            Parsed::Dropped => None,
+        };
+        let agrees = match (&got, case.get("matches")) {
+            (Some((names, spec)), Some(want)) => {
+                let want: Vec<String> = serde_json::from_value(want.clone()).unwrap();
+                *names == want && *spec == (want_spec[0], want_spec[1], want_spec[2])
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if !agrees {
+            failed.push(format!("{text:?}: got {got:?}, want {case}"));
+        }
+        // kgcss keeps a rule whose selector `Select` refuses, and so does the port.
+        if text_differs.contains_key(selector) {
+            continue;
+        }
+        let sheet = parse_sheet(
+            &format!("{selector} {{ orphans: 1 }}"),
+            Origin::Book,
+            "",
+            0,
+            &mut |_| None,
+        )
+        .unwrap();
+        let written: Vec<&str> = sheet.rules.iter().map(|r| r.selector.as_str()).collect();
+        if written != [text] {
+            failed.push(format!("{selector:?}: written {written:?}, want {text:?}"));
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {} differ:\n{}",
+        failed.len(),
+        cases.len(),
+        failed.join("\n")
+    );
+    assert_eq!(cases.len(), 667);
+}
+
+/// Row 11 of the calibre 9.21 baseline note, as in `comments_in_tree`: kgcss counts elements
+/// only, so a comment or processing instruction before an element leaves it the first child,
+/// and the root is the first and only child of its parent (probed in calibre 9.21).
+#[test]
+fn comments_are_not_siblings() {
+    let dom = page(
+        "<div id=\"a\"><!-- c --><p id=\"a1\">1</p><?pi x?></div>\
+         <div id=\"b\"><!-- c --><p id=\"b1\">1</p><!-- c --><p id=\"b2\">2</p></div>",
+    );
+    let names = |text: &str| -> Vec<String> {
+        let (sel, ..) = ok(text);
+        run(&sel, &dom)
+            .into_iter()
+            .map(|n| probe_name(&dom, n))
+            .collect()
+    };
+    assert_eq!(names("p:first-child"), ["a1", "b1"]);
+    assert_eq!(names("p:only-child"), ["a1"]);
+    assert_eq!(names("p:nth-child(2)"), ["b2"]);
+    assert_eq!(names("p:last-child"), ["a1", "b2"]);
+    assert_eq!(
+        names(":first-child"),
+        [
+            "html0",
+            "html0/head0",
+            "html0/head0/title0",
+            "a",
+            "a1",
+            "b1"
+        ]
+    );
+    assert_eq!(names(":root:only-child:nth-last-of-type(1)"), ["html0"]);
+}
+
+/// A hostile `:nth-child(… of S)` over 10,000 siblings with a comment between each two. An
+/// element tested is charged for every test of its compound, an `of` test three steps, those a
+/// failed test skips included; so one call costs at least that, and repeating a call stops at
+/// the work limit after a bounded number of calls instead of running on. Both checks fail if
+/// the `of` test were charged one step or none.
+#[test]
+fn nth_child_of_over_ten_thousand_siblings_stops_at_the_limit() {
+    let dom = page(&format!(
+        "<ul>{}</ul><p>x</p>",
+        "<li class=\"k\">a</li><!-- c --><li>b</li><?pi x?>".repeat(5_000)
+    ));
+    let index = DocIndex::new(&dom);
+    let (sel, ..) = ok("li:nth-child(2 of .k)");
+    assert_eq!(select(&sel, &dom, &index).unwrap().len(), 1);
+    // 10,000 elements, each charged 1 for `li` and 3 for the `of` test.
+    assert!(index.work() >= 40_000, "{}", index.work());
+    let before = index.work();
+    let (sel, ..) = ok("li:nth-child(2 of :nth-child(odd of li:nth-last-child(n of *)))");
+    assert_eq!(select(&sel, &dom, &index).unwrap().len(), 1);
+    assert!(index.work() - before >= 40_000, "{}", index.work() - before);
+
+    // No element passes the first test, so the 40 tests after it are charged but never run:
+    // each call is cheap in time and charges 10,000 × (1 + 41 × 3) steps.
+    let hostile = format!(
+        "li:nth-child(2 of .zz){}",
+        ":nth-child(2n+1 of .k, li:not(.k))".repeat(40)
+    );
+    let done = timed("hostile nth-child of", || {
+        until_too_large(&dom, std::iter::repeat_n(hostile, 5_000))
+    });
+    const PER_CALL: u64 = 10_000 * (1 + 41 * 3);
+    assert!(done as u64 <= MAX_SELECTOR_WORK / PER_CALL, "{done}");
+}
+
+/// The `i` and `s` flags on `class` and `id`, which are attributes like any other here (probed
+/// in calibre 9.21, page `<p id="a" class="K">`, `<p id="B" class="j k">`, `<p id="c"
+/// class="x">`).
+#[test]
+fn attribute_flags_on_class_and_id() {
+    let dom = page(
+        "<p id=\"a\" class=\"K\">x</p><p id=\"B\" class=\"j k\">y</p>\
+         <p id=\"c\" class=\"x\">z</p>",
+    );
+    for (text, want) in [
+        ("[class~=\"k\" i]", &["a", "B"][..]),
+        ("[class~=\"k\"]", &["B"]),
+        ("[id=\"A\" i]", &["a"]),
+        ("[id=\"A\"]", &[]),
+        ("[id=\"b\" i]", &["B"]),
+        ("[class=\"k\" i]", &["a"]),
+        ("[class|=\"K\" s]", &["a"]),
+    ] {
+        let (sel, _, spec) = ok(text);
+        let got: Vec<String> = run(&sel, &dom)
+            .into_iter()
+            .map(|n| probe_name(&dom, n))
+            .collect();
+        assert_eq!(got, want, "{text}");
+        assert_eq!(spec, (0, 1, 0), "{text}");
+    }
+}
+
+/// The names of `selector`'s matches on `dom`, as [`probe_name`] gives them.
+fn names_on(dom: &Dom, selector: &str) -> Vec<String> {
+    let (sel, ..) = ok(selector);
+    run(&sel, dom)
+        .into_iter()
+        .map(|n| probe_name(dom, n))
+        .collect()
+}
+
+/// Classes and ids as kgcss reads them (probed in calibre 9.21, the Task 1e-1 report): the first attribute whose local name is `class` or `id`, in any case
+/// and namespace, and classes split on ASCII white space only. Attribute selectors still take
+/// any attribute of the name.
+#[test]
+fn classes_and_ids_as_kgcss_reads_them() {
+    let dom = page(
+        "<div id=\"d\" xmlns:x=\"urn:x\"><p id=\"a\" class=\"a b\">1</p>\
+         <p id=\"b\" class=\"a&#160;c\">2</p><p id=\"c\" Class=\"up\">3</p>\
+         <p id=\"e\" CLASS=\"x\" class=\"y\">4</p><p id=\"f\" class=\"t&#9;u&#10;v&#13;z\">5</p>\
+         <p id=\"g\" class=\"m&#x2003;n&#x85;o&#x2028;q\">6</p><p id=\"h\" ID=\"hid\">7</p>\
+         <p id=\"i\" x:class=\"nc\">8</p><p x:id=\"nid\" id=\"j\">9</p>\
+         <p id=\"k\" x:class=\"q\" class=\"r\">10</p></div>",
+    );
+    for (text, want) in [
+        (".a", &["a"][..]),
+        (".c", &[]),
+        (".up", &["c"]),
+        (".UP", &["c"]),
+        (".x", &["e"]),
+        (".y", &[]),
+        (".v", &["f"]),
+        (".z", &["f"]),
+        (".m", &[]),
+        (".n", &[]),
+        (".o", &[]),
+        (".nc", &["i"]),
+        (".q", &["k"]),
+        (".r", &[]),
+        ("#h", &["h"]),
+        ("#hid", &[]),
+        ("#nid", &["j"]),
+        ("[class~=c]", &[]),
+        ("[class~=v]", &["f"]),
+        ("[class~=n]", &[]),
+        ("[class=y]", &["e"]),
+        ("[CLASS=x]", &["e"]),
+        ("[ID=hid]", &["h"]),
+        ("[class=up]", &["c"]),
+    ] {
+        assert_eq!(names_on(&dom, text), want, "{text}");
+    }
+}
+
+/// Escapes as kgcss reads them (probed in calibre 9.21, the Task 1e-1 report): zero, a surrogate
+/// and a code point past U+10FFFF are U+FFFD; the sheet keeps an escape as written, so `.\31 x`
+/// is class `1x`.
+#[test]
+fn escapes_as_kgcss_reads_them() {
+    let dom = page("<p id=\"r\" class=\"1x\" title=\"\u{fffd}\">x</p><p id=\"s\">y</p>");
+    for text in [
+        "[title=\"\\0\"]",
+        "[title=\"\\D800\"]",
+        "[title=\"\\110000\"]",
+        "[title=\\D800]",
+    ] {
+        assert_eq!(names_on(&dom, text), ["r"], "{text}");
+    }
+    let sheet = parse_sheet(".\\31 x { a: 1 }", Origin::Book, "", 0, &mut |_| None).unwrap();
+    let written = &sheet.rules[0].selector;
+    assert_eq!(written, ".\\31 x");
+    assert_eq!(names_on(&dom, written), ["r"]);
+}
+
+/// Comments in selectors as kgcss reads them (probed in calibre 9.21, the Task 1e-1 report): a
+/// comment parts tokens and is not white space.
+#[test]
+fn comments_as_kgcss_reads_them() {
+    let dom = page("<div id=\"d1\" class=\"a\"><p id=\"p1\" class=\"a b\" title=\"x\">x</p></div>");
+    for (text, want) in [
+        ("p:nth-child(1/**/)", &["p1"][..]),
+        ("p/**/.a", &["p1"]),
+        (".a /**/ .b", &["p1"]),
+        ("[title /**/=/**/ x /**/]", &["p1"]),
+        ("#p1/**/.a", &["p1"]),
+        ("p:nth-child(/**/ odd /**/)", &["p1"]),
+        ("x|p/**/.a", &["p1"]),
+        (":not(/**/ .b /**/) > p", &["p1"]),
+    ] {
+        assert_eq!(names_on(&dom, text), want, "{text}");
+    }
+    assert!(matches!(
+        parse_selector("p:nth-child(2/**/n+1)"),
+        Parsed::Dropped
+    ));
+}
+
+/// `:lang()` as kgcss reads it (probed in calibre 9.21, the Task 1e-1 report): `xml:lang`
+/// before `lang` wherever each is written, the first `lang` in any case, an empty value giving
+/// no language to the element and those inside it; ranges by RFC 4647's extended filtering.
+#[test]
+fn lang_as_kgcss_reads_it() {
+    let dom = page(
+        "<div id=\"d\" lang=\"de-AT-1901\"><p id=\"e0\" lang=\"\">a</p>\
+         <p id=\"x1\" xml:lang=\"fr\">b</p><p id=\"b1\" lang=\"en\" xml:lang=\"fr\">c</p>\
+         <p id=\"b2\" xml:lang=\"fr\" lang=\"en\">d</p><p id=\"u1\" lang=\"EN-us\">e</p>\
+         <p id=\"k1\" lang=\"x-klingon-foo\">f</p><p id=\"s1\" lang=\"de-x-foo\">g</p>\
+         <p id=\"s2\" lang=\"de-Latn-AT\">h</p><p id=\"z1\" lang=\"zh-Hant-TW\">i</p>\
+         <p id=\"i1\" lang=\"i-klingon\">j</p><p id=\"w1\" lang=\" en\">k</p>\
+         <p id=\"w2\" lang=\"en_US\">l</p><p id=\"e1\" xml:lang=\"\">m</p>\
+         <p id=\"n1\">n<span id=\"sp\">o</span></p><p id=\"c1\" lang=\"de-a-b\">p</p>\
+         <p id=\"up\" LANG=\"it\">q</p><p id=\"st\" lang=\"*\">r</p>\
+         <p id=\"dd\" lang=\"de--AT\">s</p><p id=\"mx\" Lang=\"de\" lang=\"it\">t</p>\
+         <div id=\"j0\" xml:lang=\"\" lang=\"de\"><p id=\"j1\">u</p></div></div>",
+    );
+    let all_de = ["d", "s1", "s2", "n1", "sp", "c1", "dd", "mx"];
+    for (text, want) in [
+        (":lang(de)", &all_de[..]),
+        (":lang(DE)", &all_de),
+        ("p:lang(\"de\")", &["s1", "s2", "n1", "c1", "dd", "mx"]),
+        (":lang(de-at)", &["d", "s2", "n1", "sp", "dd"]),
+        (":lang(de-1901)", &["d", "n1", "sp"]),
+        (":lang(de-AT-1901)", &["d", "n1", "sp"]),
+        (":lang(de-1901-AT)", &[]),
+        (":lang(de-a)", &["c1"]),
+        (":lang(de-b)", &[]),
+        (":lang(de-)", &[]),
+        (":lang(de--AT)", &[]),
+        (":lang(\"\")", &[]),
+        (":lang(\"*-AT\")", &["d", "s2", "n1", "sp", "dd"]),
+        (":lang(\\*-AT)", &["d", "s2", "n1", "sp", "dd"]),
+        (":lang(\"de-*-AT\")", &["d", "s2", "n1", "sp", "dd"]),
+        (":lang(\"*-x\")", &["s1"]),
+        (":lang(fr)", &["x1", "b1", "b2"]),
+        (":lang(en)", &["u1"]),
+        (":lang(en_us)", &["w2"]),
+        (":lang(\" en\")", &["w1"]),
+        (":lang(x-klingon)", &["k1"]),
+        (":lang(i)", &["i1"]),
+        (":lang(de-foo)", &[]),
+        (":lang(de-x-foo)", &["s1"]),
+        (":lang(zh-TW)", &["z1"]),
+        (":lang(it)", &["up"]),
+        (":lang(de-AT-x)", &[]),
+        (":lang(fr, en)", &["x1", "b1", "b2", "u1"]),
+        (":lang( it ,\"de-b\", it)", &["up"]),
+    ] {
+        assert_eq!(names_on(&dom, text), want, "{text}");
+    }
+    // Every element with a language: not `e0`, `e1`, `j0` and `j1` inside it.
+    assert_eq!(names_on(&dom, ":lang(\"*\")").len(), 19);
+}
+
+/// A `:lang()` test is charged, before it is worked out, for the subtags of its ranges and for
+/// every range times the subtags of the tag: a selector of 10,000 ranges against a tag of 20,001
+/// subtags passes the work limit on its first element, without walking the tag 10,000 times;
+/// a range of 32,000 `*` subtags is charged for each element it is tested on.
+#[test]
+fn lang_ranges_are_charged_before_the_walk() {
+    let tag = vec!["s"; 20_001].join("-");
+    let dom = page(&format!("<p lang=\"{tag}\">x</p>"));
+    let index = DocIndex::new(&dom);
+    let (sel, ..) = ok(":lang(s-q, s-q)");
+    assert!(select(&sel, &dom, &index).unwrap().is_empty());
+    assert!(index.work() >= 2 * 20_001, "{}", index.work());
+    let ranges = vec!["s-q"; 10_000].join(",");
+    let (sel, ..) = ok(&format!(":lang({ranges})"));
+    let index = DocIndex::new(&dom);
+    let got = timed("10,000 ranges", || select(&sel, &dom, &index));
+    assert_eq!(got, Err(TooLarge));
+    // 64 KB of `*-` before `zz`: 32,001 subtags walked for each element's own language.
+    let range = format!("\"{}zz\"", "*-".repeat(32_000));
+    let (sel, ..) = ok(&format!(":lang({range})"));
+    let dom = page(&"<p lang=\"de\">x</p>".repeat(300));
+    let index = DocIndex::new(&dom);
+    let got = timed("32,000 stars on 300 elements", || {
+        select(&sel, &dom, &index)
+    });
+    assert!(got.unwrap().is_empty());
+    assert!(index.work() >= 300 * 32_001, "{}", index.work());
+    // So the same selector on 20,000 such elements passes the limit.
+    const { assert!(20_000 * 32_001 > MAX_SELECTOR_WORK) };
 }
 
 #[test]
 fn specificity_cases() {
-    // From css_parser 1.1.1 inside calibre 9.18 (`Selector.specificity`).
+    // From kgcss 1.5.0 inside calibre 9.21 (`Selector.specificity`).
     for (text, want) in [
         ("*", (0, 0, 0)),
         ("svg|svg", (0, 0, 1)),
@@ -320,18 +725,21 @@ fn specificity_cases() {
         ("p::first-letter", (0, 0, 2)),
         ("p:first-line", (0, 0, 2)),
         (":before", (0, 0, 1)),
-        ("p::first-child", (0, 0, 2)),
-        (":is(p::before, li)", (0, 0, 2)),
+        // A branch with a pseudo-element does not read, and is not counted.
+        (":is(p::before, li)", (0, 0, 1)),
+        ("p::before:hover", (0, 1, 2)),
         (":where(p::before)", (0, 0, 0)),
         (":is(p:hover, li)", (0, 1, 1)),
         (":first-child:root", (0, 2, 0)),
-        ("p:descendant(x)", (0, 1, 1)),
-        // The `of` list adds nothing: the pseudo-class counts as one class.
-        ("li:nth-child(2n+1 of li)", (0, 1, 1)),
-        (":nth-last-child(1 of span)", (0, 1, 0)),
-        (":nth-child(2 of li span)", (0, 1, 0)),
-        // css_parser reads :matches() as a function of no selectors.
-        (":matches(p)", (0, 1, 0)),
+        // The pseudo-class as one class plus the most specific selector of the `of` list.
+        ("li:nth-child(2n+1 of li)", (0, 1, 2)),
+        (":nth-last-child(1 of span)", (0, 1, 1)),
+        (":nth-child(2 of li span)", (0, 1, 2)),
+        (":nth-last-child(2 of #a, .b c)", (1, 1, 0)),
+        (":nth-child(1 of :where(#a))", (0, 1, 0)),
+        (":nth-last-child(1 of :is(#a, p))", (1, 1, 0)),
+        // `:matches()` is `:is()`.
+        (":matches(p)", (0, 0, 1)),
         ("a > b + c ~ d", (0, 0, 4)),
     ] {
         assert_eq!(ok(text).2, want, "{text}");
@@ -346,9 +754,17 @@ fn hover_rule_reports_pseudo_and_matches_all_p() {
     assert_eq!(spec, (0, 1, 1));
     let all_p: Vec<_> = dom.descendants().filter(|&n| dom.tag(n) == "p").collect();
     assert_eq!(run(&sel, &dom), all_p);
-    // The name is found anywhere in the text, as stylizer.py's pseudo_pat finds it.
+    // The first of INAPPROPRIATE_PSEUDO_CLASSES in the selector as kgcss reads it, nested ones
+    // included (calibre 9.21's `inappropriate_pseudo`); an attribute value is not one.
     assert_eq!(ok("a:not(:hover)").1, Some("hover"));
-    assert_eq!(ok("[title=\":visited\"]").1, Some("visited"));
+    assert_eq!(ok(":not(:hover):focus").1, Some("hover"));
+    assert_eq!(ok("a:focus > b:hover").1, Some("focus"));
+    assert_eq!(ok("p::before:hover").1, Some("before"));
+    assert_eq!(ok("p:first-line:hover").1, Some("first-line"));
+    assert_eq!(ok(":is(:focus, :hover):active").1, Some("focus"));
+    assert_eq!(ok(":is(#1x, :hover)").1, Some("hover"));
+    assert_eq!(ok("P:HOVER").1, Some("hover"));
+    assert_eq!(ok("[title=\":visited\"]").1, None);
     assert_eq!(ok(".x:focus-within").1, Some("focus-within"));
     assert_eq!(ok("p:first-child").1, None);
 }
@@ -363,8 +779,23 @@ fn marker_rule_is_dropped() {
         "p:foo(x)",
         ":not(::before)",
         ":has(:has(b))",
-        "li:nth-child(ODD)",
-        "p:lang(en, fr)",
+        "p:lang(en fr)",
+        "p:lang(en,)",
+        "p:lang()",
+        "p:lang(1)",
+        "p:descendant(x)",
+        "p:first_child",
+        "p:root()",
+        "p::before.a",
+        "p::before > li",
+        ":not(p::before)",
+        "#1x",
+        "[title!=x]",
+        "[*|=b]",
+        // kgcss refuses a pseudo-element outside INAPPROPRIATE_PSEUDO_CLASSES.
+        "p::first-child",
+        "::root",
+        "p::empty",
         "",
         "p >",
     ] {
@@ -446,10 +877,19 @@ fn deep_nesting_is_dropped_without_overflow() {
     std::thread::Builder::new()
         .stack_size(2 << 20)
         .spawn(|| {
+            let dom = page("<p>a</p><i>b</i>");
+            // kgcss refuses a list nested past 32 levels; inside `:is()` and `:where()` that is
+            // a branch left out, so the selector reads and matches nothing.
             for f in ["not", "is", "where", "has"] {
-                let text = format!("{}p{}", format!(":{f}(").repeat(10_000), ")".repeat(10_000));
-                let got = timed(f, || parse_selector(&text));
-                assert!(matches!(got, Parsed::Dropped), "{f}");
+                // 5,000 levels: under `MAX_SELECTOR_BYTES` for every function.
+                let text = format!("{}p{}", format!(":{f}(").repeat(5_000), ")".repeat(5_000));
+                match timed(f, || parse_selector(&text)) {
+                    Parsed::Ok { selector, .. } => {
+                        assert!(f == "is" || f == "where", "{f}");
+                        assert!(run(&selector, &dom).is_empty(), "{f}");
+                    }
+                    Parsed::Dropped => assert!(f == "not" || f == "has", "{f}"),
+                }
             }
             let text = format!("{}p{}", ":is(".repeat(10_000), ")".repeat(9_999));
             assert!(matches!(parse_selector(&text), Parsed::Dropped));
@@ -459,11 +899,12 @@ fn deep_nesting_is_dropped_without_overflow() {
                 ")".repeat(5_000)
             );
             assert!(matches!(parse_selector(&text), Parsed::Dropped));
-            // 32 levels, the depth css_parser's reading keeps (`MAX_NESTING`), match.
+            // 32 levels, the depth kgcss reads, match; 33 do not.
             let text = format!("{}p{}", ":not(:not(".repeat(16), "))".repeat(16));
             let (sel, ..) = ok(&text);
-            let dom = page("<p>a</p><i>b</i>");
             assert_eq!(run(&sel, &dom).len(), 1);
+            let text = format!(":not({}p{})", ":not(:not(".repeat(16), "))".repeat(16));
+            assert!(matches!(parse_selector(&text), Parsed::Dropped));
         })
         .unwrap()
         .join()
@@ -842,7 +1283,7 @@ fn long_attribute_values_are_read_once() {
 
 #[test]
 fn lang_with_many_subtags_finishes() {
-    // Calibre lists every combination of the subtags (2^n); the port does not.
+    // A tag of 2,001 subtags on 20,001 elements: each test walks the subtags once, in order.
     let lang = (0..2_000)
         .map(|i| format!("s{i}"))
         .collect::<Vec<_>>()

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `RemoveFakeMargins`: a left or right margin almost every paragraph at one depth of the book
 //! shares is taken out of the classes that carry it (phase 2 plan, Task 9). Ported from
-//! Calibre 9.18's `ebooks/oeb/transforms/page_margin.py` (GPL v3, `NOTICE`).
+//! Calibre's `ebooks/oeb/transforms/page_margin.py` (GPL v3, `NOTICE`).
 //!
 //! Each element is looked at once per level, a level's statistics are a map of the values
 //! seen, and the paragraphs under each `<div>` are counted in one pass over the tree, children
@@ -86,7 +86,8 @@ pub fn remove_fake_margins(namer: &mut ClassNamer, docs: &mut [(&Dom, &mut Flat)
         }
     }
 
-    // Whether `.name` is a rule of the stylesheet (css_parser keeps it): looked up once.
+    // Whether `.name` is a rule of the stylesheet (`selector_map`, built from the style rules
+    // kgcss reads): looked up once.
     let mut is_rule: HashMap<u32, bool> = HashMap::new();
     let mut edited: HashSet<u32> = HashSet::new();
     for (_, elems) in &levels {
@@ -204,7 +205,7 @@ fn is_para(dom: &Dom, e: NodeId) -> Option<&'static str> {
     }
 }
 
-/// css_parser's `getPropertyValue`: the value, or `''`.
+/// kgcss's `Style.get_value`: the value, or `''` (probed in calibre 9.21).
 fn value<'a>(decls: &'a Decls, name: &str) -> &'a str {
     decls
         .iter()

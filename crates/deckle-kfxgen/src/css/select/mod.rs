@@ -1,25 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Selector matching as calibre 9.18's own engine, `css_selectors`, does it for the Stylizer
-//! (phase 2 plan, Task 7), departures from the CSS specification included.
+//! Selector matching as calibre 9.21's engine, kgcss 1.5.0's `Select` (native code, quirks
+//! mode), does it for the Stylizer, departures from the CSS specification included. kgcss's
+//! source is not in calibre's; what it does was probed (`tests/it/css_select.rs` and its data
+//! files, the Task 1e-1 report).
 //!
-//! The Stylizer hands each rule's selector text, as css_parser wrote it, to
-//! `Select(tree, ignore_inappropriate_pseudo_classes=True)` (`ebooks/oeb/stylizer.py`
-//! `Stylizer.__init__`). [`parse_selector`] reads it with a port of `css_selectors/parser.py`'s
-//! tokenizer and grammar (`tokens.rs`, `parse.rs`), refuses what `Select` would refuse
-//! ([`Parsed::Dropped`]), works out the specificity css_parser gave the rule, and the
-//! pseudo-class name `stylizer.py` looks for in the text (`compile.rs`). [`select`] then
-//! evaluates it as `css_selectors/select.py` does (`eval.rs`): compound by compound, a
-//! combinator mapping one set of elements to the next, `:has()` from right to left
-//! (`relative_selector_anchors`), over a [`DocIndex`] of the document built once
-//! (`index.rs`), as `select.py`'s maps of names, classes and ids are.
+//! The Stylizer hands each rule's selector, as kgcss read it from the sheet, to
+//! `Select(tree, ignore_inappropriate_pseudo_classes=True, quirks_mode=True)`, and skips the rule
+//! when it raises `SelectorError`. [`parse_selector`] reads the rule's text (`tokens.rs`,
+//! `parse.rs`), refuses what `Select` refuses ([`Parsed::Dropped`]), and works out kgcss's
+//! specificity and the pseudo-class the Stylizer stores the rule under (`compile.rs`).
+//! [`select`] then evaluates it (`eval.rs`): compound by compound, a combinator mapping one set
+//! of elements to the next, `:has()` from right to left, over a [`DocIndex`] of the document
+//! built once (`index.rs`).
 //!
-//! Calibre's departures, each ported where its rule is (file and function named there):
-//! element and attribute names match ASCII case-insensitively and namespaces are ignored;
-//! class and id names match ASCII case-insensitively, attribute values case-sensitively;
-//! `:root` and `:scope` match the root whatever comes before them in their compound; `:hover`,
-//! `::before` and the rest of `INAPPROPRIATE_PSEUDO_CLASSES` match every element; `:lang()`
-//! reads only `lang`, not `xml:lang`; `:nth-*()` arguments are read by `parse_series`, so `ODD`
-//! is refused and `2 n` is `2n`; class lists split on Python's white space.
+//! kgcss's departures, each ported where its rule is: element and attribute names match ASCII
+//! case-insensitively and namespaces are ignored; class and id names match ASCII
+//! case-insensitively, read from the first attribute of that local name, a class list split on
+//! ASCII white space; `:hover`, `::before` and the rest of `INAPPROPRIATE_PSEUDO_CLASSES` match
+//! every element; `:lang()` reads `xml:lang` before `lang`, and an empty one is no language;
+//! structural pseudo-classes count elements only and take the root as the first and only child.
 //!
 //! Hostile input: a selector longer than [`MAX_SELECTOR_BYTES`] is dropped unread; the reading
 //! is iterative but for selector lists, which stop at `MAX_NESTING` levels; a selector of more
@@ -42,9 +41,9 @@ use std::sync::Arc;
 use deckle_limits::MAX_SELECTOR_WORK;
 
 use crate::dom::{Dom, NodeId};
-use compile::{Builder, Compiled, pseudo_name};
+use compile::{Builder, Compiled, stored_under};
 pub use index::DocIndex;
-use parse::{Reader, Spec, ZERO, add, spec_complex};
+use parse::{Reader, Spec, ZERO, spec_complex};
 use tokens::{Stream, tokenize};
 
 /// The most parts of compound selectors one selector holds (type, id, class, attribute and
@@ -57,7 +56,7 @@ const MAX_PARTS: usize = 256;
 /// read (`DIVERGENCES.md`).
 pub const MAX_SELECTOR_BYTES: usize = 64 * 1024;
 
-/// A selector read and checked as Calibre's `Select` reads it, ready to match.
+/// A selector read and checked as kgcss's `Select` reads it, ready to match.
 #[derive(Clone)]
 pub struct Selector(Arc<Compiled>);
 
@@ -72,16 +71,15 @@ impl fmt::Debug for Selector {
 pub enum Parsed {
     Ok {
         selector: Selector,
-        /// The pseudo-class `stylizer.py` stores the rule's declarations under instead of the
-        /// element's own (`pseudo_pat`): one of `INAPPROPRIATE_PSEUDO_CLASSES`, in lower case,
-        /// found anywhere in the text.
+        /// The pseudo-class the Stylizer stores the rule's declarations under instead of the
+        /// element's own (`inappropriate_pseudo`): the first of `INAPPROPRIATE_PSEUDO_CLASSES`
+        /// in the selector, in lower case.
         pseudo: Option<&'static str>,
-        /// css_parser's `Selector.specificity` without its first number (a style attribute's,
-        /// 0 for a rule): (ids, classes, types). For a list, which css_parser never hands over,
-        /// the largest.
+        /// kgcss's `Selector.specificity`: (ids, classes, types). For a list, which the sheet
+        /// never hands over (each selector of a rule's list is its own rule), the largest.
         specificity: (u32, u32, u32),
     },
-    /// Calibre's `Select` raises for it, and the Stylizer skips the rule.
+    /// kgcss's `Select` raises `SelectorError` for it, and the Stylizer skips the rule.
     Dropped,
 }
 
@@ -90,15 +88,15 @@ pub enum Parsed {
 #[error("matching this book file's CSS selectors takes more than {MAX_SELECTOR_WORK} steps")]
 pub struct TooLarge;
 
-/// Reads `text`, a selector (or a list) as css_parser writes it.
+/// Reads `text`, a selector (or a list) as the sheet writes it.
 pub fn parse_selector(text: &str) -> Parsed {
     if text.len() > MAX_SELECTOR_BYTES {
         return Parsed::Dropped;
     }
     match read(text) {
-        Ok((compiled, specificity)) => Parsed::Ok {
+        Ok((compiled, specificity, pseudo)) => Parsed::Ok {
             selector: Selector(Arc::new(compiled)),
-            pseudo: pseudo_name(text),
+            pseudo,
             specificity,
         },
         Err(_) => Parsed::Dropped,
@@ -112,45 +110,43 @@ pub fn select(sel: &Selector, dom: &Dom, index: &DocIndex) -> Result<Vec<NodeId>
     eval::select(&sel.0, dom, index)
 }
 
-/// The specificity of a selector [`parse_selector`] drops, where the reader gets far enough to
-/// tell: css_parser still sorts the rule by it, though `Select` refuses it (a pseudo-element
-/// such as `::marker`). `None` for a selector that does not read.
+/// The specificity of a selector [`parse_selector`] drops, where kgcss reads it and only
+/// `Select` refuses it (`::marker`, `:foo`): the Stylizer still sorts the rule by it. `None`
+/// for a selector that does not read, which kgcss sorts as (0, 0, 0).
 pub(crate) fn dropped_specificity(text: &str) -> Option<(u32, u32, u32)> {
     if text.len() > MAX_SELECTOR_BYTES {
         return None;
     }
     let toks = tokenize(text).ok()?;
-    let mut stream = Stream::new(&toks);
-    let mut reader = Reader { parts: 0 };
-    let selectors = reader.group(&mut stream).ok()?;
+    let selectors = reader().group(&mut Stream::new(&toks)).ok()?;
     Some(specificity_of(&selectors))
 }
 
-fn specificity_of(selectors: &[(parse::Complex, Option<parse::PseudoElement>)]) -> Spec {
-    selectors
-        .iter()
-        .map(|(c, pe)| add(spec_complex(c), if pe.is_some() { (0, 0, 1) } else { ZERO }))
-        .max()
-        .unwrap_or(ZERO)
+fn reader() -> Reader {
+    Reader {
+        parts: 0,
+        in_has: false,
+    }
 }
 
-fn read(text: &str) -> Result<(Compiled, Spec), Fail> {
+fn specificity_of(selectors: &[parse::Complex]) -> Spec {
+    selectors.iter().map(spec_complex).max().unwrap_or(ZERO)
+}
+
+fn read(text: &str) -> Result<(Compiled, Spec, Option<&'static str>), Fail> {
     let toks = tokenize(text)?;
-    let mut stream = Stream::new(&toks);
-    let mut reader = Reader { parts: 0 };
-    let selectors = reader.group(&mut stream)?;
+    let selectors = reader().group(&mut Stream::new(&toks))?;
     let specificity = specificity_of(&selectors);
-    Ok((Builder::compile(text, &selectors)?, specificity))
+    let compiled = Builder::compile(text, &selectors)?;
+    Ok((compiled, specificity, stored_under(&selectors)))
 }
 
 /// Why a selector is dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fail {
-    /// Calibre's `SelectorSyntaxError` or `ExpressionError`, which a branch of `:is()` or
-    /// `:where()` forgives (`parser.py` `parse_selector_list_tokens`, `select.py`
-    /// `select_matching`).
+    /// kgcss's `SelectorError`, which leaves out a branch of `:is()` or `:where()` and else
+    /// makes the Stylizer skip the rule.
     Invalid,
-    /// Not forgiven: a limit passed, or an exception other than `SelectorError` in Calibre,
-    /// which stops its conversion.
+    /// Not forgiven: one of the port's limits passed (`MAX_PARTS`).
     Hard,
 }

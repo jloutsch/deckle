@@ -7,7 +7,12 @@
 //! `_pictures_among_words`, `_lone_block_picture`, `_is_spacer`, `_anchors_follow_rows`,
 //! `_row_align`, `_dedupe_keep_order`), at kfxgen `d43b54f`; among them, from `62ea586`, the blocks
 //! drawn inline walked as spans (`_inline_blocks_as_spans`, `_styles_its_own_box`,
-//! `_nonzero_length`, the wrapper `extract_blocks_from_html` that puts their tags back).
+//! `_nonzero_length`, the wrapper `extract_blocks_from_html` that puts their tags back), and
+//! from `987304d` the pictures in spans drawn as blocks walked as `<div>`s, splitting their
+//! paragraph (`_picture_spans_as_blocks`, `_rename_by_display`, `_split_paragraph_piece`), and
+//! from `cbdec7b` the inline-blocks that fill their line walked so too, a floated initial
+//! moved into the first (`_line_share`, `_has_words_beside`, `_fills_its_line`,
+//! `_initial_into_box`, `_opens_in_normal_space`, `_leaf_initial`, `_piece_initial`).
 //! Lists are `lists.rs`, tables `tables.rs`.
 //!
 //! kfxgen recurses once per nested element (`_walk` → `_walk_flow` → `_walk_element` →
@@ -29,19 +34,21 @@ use super::tables::{CellEnd, TableJob, Tables, add_ids, is_cell, is_non_text};
 use super::{Block, BlockId, ExtractOptions, Field, dedupe, dict_set, s, strs, unsupported};
 use crate::convert::block_bidi::{BlockBidi, start_end_align};
 use crate::convert::block_style::compute_block_style;
-use crate::convert::chapters::too_many_blocks;
-use crate::convert::initial::initial;
+use crate::convert::chapters::{file_writing_mode, too_many_blocks};
+use crate::convert::initial::{initial, initial_into_box, with_initial};
 use crate::convert::inline::{
-    Walk, draws_as_block, epub_switch_branch, epub_types, is_body_block, is_non_rendered, keyword,
-    own_anchor_ids, subtree_anchor_ids, text_of,
+    Walk, draws_as_block, epub_switch_branch, epub_types, is_block_display, is_body_block,
+    is_non_rendered, keyword, own_anchor_ids, subtree_anchor_ids, text_of,
 };
 use crate::convert::inline_style::{
-    FLAG_PRE, Flag, Flags, Segment, make_anchor_mark, normalize_runs_with_anchors,
-    span_margin_as_indent, without_negative_opening_margin,
+    FLAG_PRE, Flag, Flags, SIZE_FLAG, Segment, Span, make_anchor_mark, make_size_flag,
+    normalize_runs_with_anchors, parse_css_length, span_margin_as_indent,
+    without_negative_opening_margin,
 };
 use crate::convert::pictures::{
-    DATA_URI_DRAWN, SVG_IMAGE_SIZE, css_background_image, displays_as_block, img_size_hint,
-    img_token, is_data_uri, svg_draws_shapes_only, svg_image_refs, svg_text_paragraphs,
+    DATA_URI_DRAWN, SVG_IMAGE_SIZE, css_background_image, displays_as_block, float_side,
+    img_size_hint, img_token, is_data_uri, svg_draws_shapes_only, svg_image_refs,
+    svg_text_paragraphs,
 };
 use crate::convert::resolver::{Resolved, Resolver};
 use crate::convert::{Error, ItemError, Raised};
@@ -294,6 +301,26 @@ pub(super) struct Walker<'o, 'w, 'a, 's> {
     /// `leaf_cells`, `native_made`, `notes_tables`, `tables_seen`, `notes_seen`, and what the
     /// table code reads more than once.
     pub(super) tables: Tables,
+    /// `split_paragraphs`: each paragraph split round its pictures ([`Renamed`]), and what its
+    /// pieces of words carry from one to the next.
+    split: HashMap<NodeId, Piece>,
+}
+
+/// A `split_paragraphs` entry past its paragraph: `[paragraph, words before its first picture
+/// not yet flushed]`, and the third item `_piece_initial` appends at the first piece.
+struct Piece {
+    lead: bool,
+    initial: PieceInitial,
+}
+
+/// A split `<p>`'s initial, as its first piece (of words, or a box) found it.
+enum PieceInitial {
+    /// No piece walked yet (the entry still of two items), or not a `<p>`.
+    Unread,
+    /// No drop cap, none with a size on its first run, or none repeated (`None`).
+    Plain,
+    /// `(drop, size)`: how many characters the drop cap takes, and the size of the run at 0.
+    Drop(usize, PyValue),
 }
 
 /// The walk of one file: everything `extract_blocks_from_html` does before `_space_between`.
@@ -301,9 +328,16 @@ pub(super) fn walk(
     w: &mut Walk,
     opts: &ExtractOptions,
     spans: &InlineSpans,
+    renamed: &Renamed,
 ) -> Result<Walked, ItemError> {
     let body = find_body(&w.file().dom);
     let mut walker = Walker::new(w, opts);
+    walker.split = (renamed.split.iter())
+        .map(|&(holder, lead)| {
+            let initial = PieceInitial::Unread;
+            (holder, Piece { lead, initial })
+        })
+        .collect();
     walker.walk_body(body, spans)?;
     // Each listing's index counts the space blocks before it, which `_space_between` takes
     // out.
@@ -479,6 +513,401 @@ pub fn inline_blocks_as_spans<'a>(w: &Walk<'a, '_>) -> Result<InlineSpans<'a>, I
     Ok(spans)
 }
 
+/// The pictures in spans drawn as blocks and the inline-blocks that fill their line that one
+/// extraction walks as `<div>`s, the floated initials it moves into them, and the paragraphs
+/// it splits round them; dropped, it gives them their own tags and places back (kfxgen's
+/// `extract_blocks_from_html`, in its `finally`), and the resolver forgets what it kept for
+/// each initial moved, as it did when it moved them.
+pub struct Renamed<'a> {
+    dom: &'a Dom,
+    resolver: &'a Resolver<'a>,
+    /// The elements named `div` for now, in the order kfxgen renames them.
+    divs: Vec<NodeId>,
+    /// The initials moved into a box for now ([`initial_into_box`]).
+    moved: Vec<NodeId>,
+    /// `split_paragraphs`: each paragraph holding no block but its pictures, and whether words
+    /// come before its first picture.
+    split: Vec<(NodeId, bool)>,
+}
+
+impl Drop for Renamed<'_> {
+    fn drop(&mut self) {
+        for &n in &self.divs {
+            self.dom.walk_as_div(n, false);
+        }
+        for &cap in self.moved.iter().rev() {
+            self.dom.put_back(cap);
+            for d in self.dom.subtree(cap) {
+                self.resolver.forget(d);
+            }
+        }
+    }
+}
+
+/// `_SPLIT_FOR_PICTURE_TAGS`, by local name in any namespace.
+fn splits_for_picture(local: &str) -> bool {
+    matches!(local, "p" | "div" | "blockquote")
+}
+
+/// `_rename_by_display(body, style_resolver, block_tags, renamed)`: the blocks drawn inline
+/// named `span` ([`inline_blocks_as_spans`]), then the pictures in spans drawn as blocks and
+/// the inline-blocks that fill their line named `div` ([`picture_spans_as_blocks`]), each
+/// until its returned value is dropped.
+pub fn rename_by_display<'a>(
+    w: &Walk<'a, '_>,
+) -> Result<(InlineSpans<'a>, Renamed<'a>), ItemError> {
+    let spans = inline_blocks_as_spans(w)?;
+    let dom = &w.file().dom;
+    let renamed = picture_spans_as_blocks(dom, find_body(dom), w.resolver())?;
+    Ok((spans, renamed))
+}
+
+/// `_picture_spans_as_blocks(body, style_resolver)` and the rest of `_rename_by_display`: each
+/// element below `body` but an `<img>` that is no `<a href>`, is not floated, is a child of a
+/// `<p>`, `<div>` or `<blockquote>`, and either its CSS draws as a block and it holds an
+/// `<img>` (#851) or it is an inline-block that fills its line ([`fills_its_line`], #855),
+/// named `div` until the returned value is dropped, so the walk splits the paragraph round it.
+/// All are found first, then renamed, as kfxgen cbdec7b does: [`has_words_beside`] reads the
+/// tags. Then each paragraph that holds no block but those: its lone floated initial moved
+/// into the first ([`initial_into_box`]), and whether words come before the first.
+///
+/// Each element the search for an `<img>` below a candidate looks at, each sibling and each
+/// node below it the look for words beside a line-wide box reads, each child of a paragraph
+/// looked at for a block, and each node and the white space the look for words before its
+/// first picture reads, is charged to the file's text budget: spans drawn as blocks nested
+/// deep round many elements look through the same ones once each.
+pub fn picture_spans_as_blocks<'a>(
+    dom: &'a Dom,
+    body: NodeId,
+    resolver: &'a Resolver<'a>,
+) -> Result<Renamed<'a>, ItemError> {
+    let mut renamed = Renamed {
+        dom,
+        resolver,
+        divs: Vec::new(),
+        moved: Vec::new(),
+        split: Vec::new(),
+    };
+    let below: Vec<NodeId> = dom
+        .subtree(body)
+        .skip(1)
+        .filter(|&n| !dom.is_comment(n))
+        .collect();
+    // Whether the file is vertical-rl: kfxgen asks for each candidate; the answer is the same.
+    let mut vertical = None;
+    for elem in below {
+        crate::cancel::check()?;
+        let local = dom.tag(elem);
+        // kfxgen resolves every element here, then tests the rest; the port tests first what
+        // needs no style, and resolves only an element that can still be renamed. The fill
+        // behind an element and its font size are the resolver's answers that hang on tags
+        // or parents and are kept once asked; each is worked out up the ancestors to the
+        // nearest one already answered. Every element renamed is resolved here, before any is
+        // renamed, as in kfxgen (so a renamed span's own fill is not one a `<div>` draws), and
+        // the one element moved, an initial, is resolved before `initial_into_box` moves it.
+        // So the walk up from an element left out meets only tags and parents as they were,
+        // up to one answered as kfxgen answered it, and gets kfxgen's answer whenever asked.
+        if local == "img" || !draws_as_block(local, "block") {
+            continue;
+        }
+        // A child of the paragraph itself: inside a link or an <em> the paragraph would still
+        // be walked as words, round a <div>.
+        if !dom
+            .parent(elem)
+            .is_some_and(|h| splits_for_picture(dom.tag(h)))
+        {
+            continue;
+        }
+        if local == "a" {
+            if dom.attr(elem, "href").is_some() {
+                // A link: renamed, it was lost (QA's C21 on kfxgen #853).
+                continue;
+            }
+            // An `<a>` never fills its line, so one holding no element holds no picture and
+            // is never renamed (an empty `<a id>`, the commonest).
+            if dom.children(elem).iter().all(|&c| dom.is_comment(c)) {
+                continue;
+            }
+        }
+        let css = resolver.resolve(elem)?;
+        let wide = fills_its_line(dom, resolver, elem, css.as_ref(), &mut vertical)?;
+        if !(wide || draws_as_block(local, &keyword(css.as_ref(), "display")?)) {
+            continue;
+        }
+        if float_side(css.as_ref())?.is_some() {
+            continue;
+        }
+        if !wide && !holds_img(dom, resolver, elem)? {
+            continue;
+        }
+        renamed.divs.push(elem);
+    }
+    for &n in &renamed.divs {
+        dom.walk_as_div(n, true);
+    }
+    let mut seen = HashSet::new();
+    for i in 0..renamed.divs.len() {
+        let div = renamed.divs[i];
+        // INFALLIBLE: each was renamed only as a child of a paragraph.
+        let Some(holder) = dom.parent(div) else {
+            continue;
+        };
+        if !seen.insert(holder) {
+            continue;
+        }
+        let mut holds_block = false;
+        for &c in dom.children(holder) {
+            resolver.charge(TEXT_UNIT)?;
+            if !dom.walked_as_div(c) && is_block_tag(dom, c) {
+                holds_block = true;
+                break;
+            }
+        }
+        if holds_block {
+            continue;
+        }
+        if let Some(cap) = initial_into_box(dom, resolver, holder, div)? {
+            renamed.moved.push(cap);
+        }
+        // Whether words come before the first picture: only those keep the first-line indent.
+        let lead = words_before(dom, resolver, holder, div)?;
+        renamed.split.push((holder, lead));
+    }
+    Ok(renamed)
+}
+
+/// Whether an `<img>` is below `elem` (`any(... for d in elem.iterdescendants())`), a unit
+/// charged for each node looked at, up to the first.
+fn holds_img(dom: &Dom, resolver: &Resolver, elem: NodeId) -> Result<bool, ItemError> {
+    for d in dom.subtree(elem).skip(1) {
+        crate::cancel::check()?;
+        resolver.charge(TEXT_UNIT)?;
+        if !dom.is_comment(d) && dom.tag(d) == "img" {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `_opens_in_normal_space(holder, style_resolver)`: whether the element holding a paragraph's
+/// first letter has white-space normal (`white-space` read as kfxgen reads it, none as
+/// normal). The letter is in the first text node, in document order, of
+/// `.//text()[normalize-space(translate(., '\u00a0', ' '))]`: a character other than XPath's
+/// white space (space, tab, carriage return, line feed) and the no-break space. A node's text
+/// is its own; a tail is its parent's (lxml's `is_tail`). None found is normal. A unit for each
+/// node looked at, and the white space read, are charged.
+fn opens_in_normal_space(
+    dom: &Dom,
+    resolver: &Resolver,
+    holder: NodeId,
+) -> Result<bool, ItemError> {
+    let letter = |s: &str| -> Result<bool, ItemError> {
+        let space = s
+            .char_indices()
+            .find(|&(_, c)| !matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{a0}'))
+            .map_or(s.len(), |(i, _)| i);
+        resolver.charge(space)?;
+        Ok(space < s.len())
+    };
+    // (node, entering): an element's text and children on entering, its tail on leaving.
+    let mut stack = vec![(holder, true)];
+    let mut owner = None;
+    while let Some((m, entering)) = stack.pop() {
+        crate::cancel::check()?;
+        resolver.charge(TEXT_UNIT)?;
+        if !entering || dom.is_comment(m) {
+            if m != holder && letter(dom.tail(m))? {
+                owner = dom.parent(m);
+                break;
+            }
+            continue;
+        }
+        if letter(dom.text(m))? {
+            owner = Some(m);
+            break;
+        }
+        if m != holder {
+            stack.push((m, false));
+        }
+        stack.extend(dom.children(m).iter().rev().map(|&c| (c, true)));
+    }
+    let Some(owner) = owner else {
+        return Ok(true);
+    };
+    let space = match resolver.resolve(owner)? {
+        Some(css) => text_of(css.get("white-space")?).into_owned(),
+        None => String::new(),
+    };
+    Ok(space.is_empty() || py::strip(&space).to_lowercase() == "normal")
+}
+
+/// `_OWN_LINE_WIDTH`: the % width from which an inline-block takes a line of its own even with
+/// words beside it (Previewer keeps 92% inline and splits 93%, QA's WE91-WE96 on kfxgen #858).
+const OWN_LINE_WIDTH: f64 = 93.0;
+
+/// `_line_share(local, css)`: the % of the line an element set `inline-block` takes, from its
+/// % width (`parse_css_length`'s magnitude, read by `float()`); 0 for any other, for an `<a>`
+/// and for a tag `_draws_as_block` refuses.
+fn line_share(dom: &Dom, n: NodeId, css: Option<&Resolved>) -> Result<f64, ItemError> {
+    if keyword(css, "display")? != "inline-block" {
+        return Ok(0.0);
+    }
+    let local = dom.tag(n);
+    if local == "a" || !draws_as_block(local, "block") {
+        return Ok(0.0);
+    }
+    let width = match css {
+        Some(css) => text_of(css.get("width")?).into_owned(),
+        None => String::new(),
+    };
+    Ok(match parse_css_length(&width, false) {
+        Some((mag, "$314")) => py::py_float(&mag).unwrap_or(0.0),
+        _ => 0.0,
+    })
+}
+
+/// `_fills_its_line(elem, local, css, style_resolver)`: whether an inline-block takes a line of
+/// its own: half the line or more with no words beside it, or [`OWN_LINE_WIDTH`] or more; never
+/// in a vertical-rl file (`_file_writing_mode` of its root, asked once and kept in `vertical`).
+fn fills_its_line(
+    dom: &Dom,
+    resolver: &Resolver,
+    n: NodeId,
+    css: Option<&Resolved>,
+    vertical: &mut Option<bool>,
+) -> Result<bool, ItemError> {
+    let share = line_share(dom, n, css)?;
+    if share < 50.0 {
+        return Ok(false);
+    }
+    let is_vertical = match *vertical {
+        Some(v) => v,
+        None => {
+            let v = file_writing_mode(dom, resolver)? == "vertical-rl";
+            *vertical = Some(v);
+            v
+        }
+    };
+    if is_vertical {
+        return Ok(false);
+    }
+    Ok(share >= OWN_LINE_WIDTH || !has_words_beside(dom, resolver, n)?)
+}
+
+/// `_has_words_beside(box, style_resolver)`: whether words share `boxed`'s line in the source.
+/// Its tail; then each following sibling up to an edge (a `<br>`, an element of
+/// [`line_share`] 50 or more, or one drawn in a `_BLOCK_DISPLAYS` display), its words (or a
+/// picture's stand-in, when it holds an `<img>` or `<svg>`) and tail; then each preceding
+/// sibling's tail and, short of an edge, its words; with no edge before it, the parent's text.
+/// kfxgen joins them all and strips the whole; the look here stops at the first that is not
+/// white space, which gives the same answer. A unit for each sibling and each node below it
+/// read, and the white space read, are charged.
+fn has_words_beside(dom: &Dom, resolver: &Resolver, boxed: NodeId) -> Result<bool, ItemError> {
+    let edge = |e: NodeId| -> Result<bool, ItemError> {
+        resolver.charge(TEXT_UNIT)?;
+        if dom.is_comment(e) {
+            return Ok(false);
+        }
+        let css = resolver.resolve(e)?;
+        Ok(dom.tag(e) == "br"
+            || line_share(dom, e, css.as_ref())? >= 50.0
+            || is_block_display(&keyword(css.as_ref(), "display")?))
+    };
+    // `content(e)`: its picture's stand-in, or its `itertext()` (none for a comment).
+    let content = |e: NodeId| -> Result<bool, ItemError> {
+        if dom.is_comment(e) {
+            return Ok(false);
+        }
+        for d in dom.subtree(e) {
+            crate::cancel::check()?;
+            resolver.charge(TEXT_UNIT)?;
+            if !dom.is_comment(d)
+                && (matches!(dom.tag(d), "img" | "svg") || shows_words(resolver, dom.text(d))?)
+            {
+                return Ok(true);
+            }
+            if d != e && shows_words(resolver, dom.tail(d))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    if shows_words(resolver, dom.tail(boxed))? {
+        return Ok(true);
+    }
+    let mut at = dom.next_sibling(boxed);
+    while let Some(s) = at {
+        if edge(s)? {
+            break;
+        }
+        if content(s)? || shows_words(resolver, dom.tail(s))? {
+            return Ok(true);
+        }
+        at = dom.next_sibling(s);
+    }
+    let mut at = dom.prev_sibling(boxed);
+    while let Some(s) = at {
+        if shows_words(resolver, dom.tail(s))? {
+            return Ok(true);
+        }
+        if edge(s)? {
+            return Ok(false);
+        }
+        if content(s)? {
+            return Ok(true);
+        }
+        at = dom.prev_sibling(s);
+    }
+    // INFALLIBLE: a candidate is below the body.
+    let parent = dom.parent(boxed).map_or("", |p| dom.text(p));
+    shows_words(resolver, parent)
+}
+
+/// Whether `s` holds a character Python's `str.strip()` keeps; the white space before it, or
+/// all of `s`, read and charged.
+pub(in crate::convert) fn shows_words(resolver: &Resolver, s: &str) -> Result<bool, ItemError> {
+    let space = s
+        .char_indices()
+        .find(|&(_, c)| !py::is_space(c))
+        .map_or(s.len(), |(i, _)| i);
+    resolver.charge(space)?;
+    Ok(space < s.len())
+}
+
+/// `bool("".join(lead).strip())` of `_rename_by_display`'s `lead`: `holder`'s text, then the
+/// text (`itertext()`) and tail of each child before `first`, in the tree as moved
+/// ([`initial_into_box`]). A comment child adds its tail alone: its `itertext()` is none
+/// (kfxgen cbdec7b, QA's R11 and M01-M03 on #858). Python's white space is a character at a
+/// time, so the words of the pieces joined are the words of any one of them; the look stops
+/// at the first. A unit for each node looked at, and the white space read, are charged.
+fn words_before(
+    dom: &Dom,
+    resolver: &Resolver,
+    holder: NodeId,
+    first: NodeId,
+) -> Result<bool, ItemError> {
+    let words = |s: &str| shows_words(resolver, s);
+    if words(dom.text(holder))? {
+        return Ok(true);
+    }
+    for &c in dom.children(holder) {
+        if c == first {
+            break;
+        }
+        for d in dom.subtree(c) {
+            crate::cancel::check()?;
+            resolver.charge(TEXT_UNIT)?;
+            if (!dom.is_comment(d) && words(dom.text(d))?) || (d != c && words(dom.tail(d))?) {
+                return Ok(true);
+            }
+        }
+        if words(dom.tail(c))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
     /// A walk of `w`'s file that has made nothing yet.
     pub(super) fn new(w: &'w mut Walk<'a, 's>, opts: &'o ExtractOptions<'o>) -> Self {
@@ -509,6 +938,7 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
             lists: Lists::default(),
             seen: HashMap::new(),
             tables: Tables::default(),
+            split: HashMap::new(),
         }
     }
 
@@ -835,16 +1265,16 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
                 let align = self.row_align(elem, own)?;
                 dict_set(style, "align", align);
             }
-            if local == "p" {
-                let (with, dropped) = initial(dom, self.resolver, elem, Some(css), &text, spans)?;
-                spans = with;
-                if let (Some(n), PyValue::Dict(style)) = (dropped, &mut bstyle) {
-                    dict_set(
-                        style,
-                        "drop_cap",
-                        PyValue::Int(i64::try_from(n).unwrap_or(i64::MAX)),
-                    );
-                }
+            let (with, dropped) =
+                self.leaf_initial(elem, css, &text, std::mem::take(&mut spans))?;
+            spans = with;
+            // `if drop:`, Python's truth.
+            if let (Some(n), PyValue::Dict(style)) = (dropped.filter(|&n| n != 0), &mut bstyle) {
+                dict_set(
+                    style,
+                    "drop_cap",
+                    PyValue::Int(i64::try_from(n).unwrap_or(i64::MAX)),
+                );
             }
         }
         // A left margin opening the paragraph is its indent (#781); a negative one is no run at
@@ -1206,9 +1636,11 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
         } else {
             PyValue::None
         };
-        let mut style = self
+        let style = self
             .bidi
             .with_bidi(self.dom, self.resolver, style, c.elem, false)?;
+        let (mut style, spans) =
+            self.split_paragraph_piece(c.elem, css.as_ref(), &text, spans, style)?;
         if aligned {
             style = start_end_align(style, &keyword(css.as_ref(), "text-align")?);
         }
@@ -1225,6 +1657,145 @@ impl<'o, 'w, 'a, 's> Walker<'o, 'w, 'a, 's> {
         let block = self.new_block(fields);
         self.blocks.push(block);
         Ok(())
+    }
+
+    /// `_split_paragraph_piece(split_paragraphs, elem, css, piece, style_resolver)`: the style
+    /// and spans of a split paragraph's piece of words; for any other container, its own
+    /// (`container_style`) and `spans` unchanged. A piece takes the paragraph's own style, as
+    /// Kindle Previewer 4.0.6 writes it (kfxgen #851): the words before the first picture are
+    /// its first line, with the indent and an opening span's margin folded into it (#781); its
+    /// initial is [`Self::piece_initial`]'s, and a piece that drops one is marked to drop it even
+    /// when it is all the piece holds (`drop_cap_alone`, kfxgen cbdec7b); a later piece has no
+    /// indent. The side margins are left to `_carry_container_margins`.
+    fn split_paragraph_piece(
+        &mut self,
+        elem: NodeId,
+        css: Option<&Resolved>,
+        text: &str,
+        spans: Vec<Span>,
+        container_style: PyValue,
+    ) -> Result<(PyValue, Vec<Span>), ItemError> {
+        let (Some(css), true) = (css, self.split.contains_key(&elem)) else {
+            return Ok((container_style, spans));
+        };
+        let dom = self.dom;
+        let style = compute_block_style(css)?;
+        let mut style = self.bidi.with_bidi(dom, self.resolver, style, elem, true)?;
+        let (mut spans, drop) = self.piece_initial(elem, Some(css), text, spans)?;
+        // INFALLIBLE: looked up just above, and nothing since takes it out.
+        let lead =
+            (self.split.get_mut(&elem)).is_some_and(|p| std::mem::replace(&mut p.lead, false));
+        let PyValue::Dict(pairs) = &mut style else {
+            // INFALLIBLE: `compute_block_style` gives a dict, and `_with_bidi` adds to it.
+            return Ok((style, spans));
+        };
+        if let Some(n) = drop.filter(|&n| n > 0) {
+            dict_set(
+                pairs,
+                "drop_cap",
+                PyValue::Int(i64::try_from(n).unwrap_or(i64::MAX)),
+            );
+            dict_set(pairs, "drop_cap_alone", PyValue::Bool(true));
+        }
+        let indent = if lead {
+            let none = PyValue::None;
+            let field = |k: &str| pairs.iter().find(|(key, _)| key.as_str() == Some(k));
+            let indent = field("indent").map_or(&none, |(_, v)| v).clone();
+            let margin = field("margin_left").map_or(&none, |(_, v)| v).clone();
+            span_margin_as_indent(&mut spans, &indent, &margin)?
+        } else {
+            PyValue::None
+        };
+        dict_set(pairs, "indent", indent);
+        dict_set(pairs, "margin_left", PyValue::None);
+        dict_set(pairs, "margin_right", PyValue::None);
+        Ok((style, spans))
+    }
+
+    /// `_leaf_initial(elem, css, piece, split_paragraphs, style_resolver)`: [`initial`] for a
+    /// `<p>`; for an inline-block walked as a `<div>` in a split paragraph (a box that fills its
+    /// line, #855), the paragraph's [`Self::piece_initial`], as each piece of words drops its
+    /// own; none for any other leaf.
+    fn leaf_initial(
+        &mut self,
+        elem: NodeId,
+        css: &Resolved,
+        text: &str,
+        spans: Vec<Span>,
+    ) -> Result<(Vec<Span>, Option<usize>), ItemError> {
+        let dom = self.dom;
+        if dom.tag(elem) == "p" {
+            return initial(dom, self.resolver, elem, Some(css), text, spans);
+        }
+        // A picture renamed to a `<div>` is drawn as a block, not `inline-block` (#851).
+        let Some(holder) = dom.parent(elem) else {
+            return Ok((spans, None));
+        };
+        if keyword(Some(css), "display")? != "inline-block" || !self.split.contains_key(&holder) {
+            return Ok((spans, None));
+        }
+        self.piece_initial(holder, None, text, spans)
+    }
+
+    /// `_piece_initial(entry, holder, css, text, spans, style_resolver)`: `(spans, drop)` for a
+    /// piece of a split `<p>`, words or a box. The first piece takes the paragraph's initial
+    /// (#240, `css` the paragraph's, else resolved here) and records its size; each later one
+    /// drops its own first letter at that size, as Previewer writes `$125`/`$126` on every
+    /// piece, unless the element holding the paragraph's first letter has white-space other
+    /// than normal ([`opens_in_normal_space`]). A paragraph of another tag drops none.
+    fn piece_initial(
+        &mut self,
+        holder: NodeId,
+        css: Option<&Resolved>,
+        text: &str,
+        spans: Vec<Span>,
+    ) -> Result<(Vec<Span>, Option<usize>), ItemError> {
+        let dom = self.dom;
+        if dom.tag(holder) != "p" {
+            return Ok((spans, None));
+        }
+        let state = match self.split.get(&holder).map(|p| &p.initial) {
+            Some(PieceInitial::Unread) => None,
+            Some(PieceInitial::Drop(n, size)) => Some(Some((*n, size.clone()))),
+            Some(PieceInitial::Plain) | None => Some(None),
+        };
+        match state {
+            None => {
+                let own;
+                let css = match css {
+                    Some(css) => Some(css),
+                    None => {
+                        own = self.resolve(holder)?;
+                        own.as_ref()
+                    }
+                };
+                let (spans, dropped) = initial(dom, self.resolver, holder, css, text, spans)?;
+                let size = (spans.iter())
+                    .find(|s| s.start == 0)
+                    .and_then(|s| s.flags.value(SIZE_FLAG))
+                    .cloned();
+                let next = match (dropped, size) {
+                    (Some(n), Some(size))
+                        if n > 0
+                            && size.is_truthy()
+                            && opens_in_normal_space(dom, self.resolver, holder)? =>
+                    {
+                        PieceInitial::Drop(n, size)
+                    }
+                    _ => PieceInitial::Plain,
+                };
+                if let Some(piece) = self.split.get_mut(&holder) {
+                    piece.initial = next;
+                }
+                Ok((spans, dropped))
+            }
+            Some(Some((n, size))) => {
+                let mut add = Flags::default();
+                add.insert(make_size_flag(size));
+                Ok((with_initial(spans, n, &add), Some(n)))
+            }
+            Some(None) => Ok((spans, None)),
+        }
     }
 
     /// The end of `_walk_element`'s container branch.

@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A book's stylesheets as the rules Calibre 9.18's Stylizer holds (phase 2 plan, Tasks 5 to
+//! A book's stylesheets as the rules calibre 9.21's Stylizer holds (phase 2 plan, Tasks 5 to
 //! 7).
 //!
-//! Calibre parses CSS with css_parser 1.1.1 and keeps what it reads in that library's form:
-//! property names in lower case, values written back by its serializer (`.5em` as `0.5em`,
+//! Calibre parses CSS with kgcss 1.5.0 and keeps what it reads in that library's form: ASCII
+//! property names in lower case, values written back by its `TokenWriter` (`.5em` as `0.5em`,
 //! strings in double quotes), one rule for each selector of a list. [`parse_sheet`] reads a
 //! stylesheet into that form with `cssparser`'s tokenizer and rule parser; [`serialize_value`]
-//! writes a value as css_parser writes it; [`normalize`] expands shorthands and font-size
+//! writes a value as kgcss writes it; [`normalize`] expands shorthands and font-size
 //! keywords as `StylizerRules.flatten_style` does. The rules are ported from Calibre's
 //! `ebooks/oeb/stylizer.py` (`StylizerRules`, `media_ok`), `ebooks/oeb/base.py` (`_parse_css`,
-//! `abshref`), `ebooks/conversion/preprocess.py` (`CSSPreProcessor`),
-//! `ebooks/oeb/normalize_css.py`, `tinycss/media3.py` and `tinycss/fonts3.py`;
-//! css_parser's own behaviour, which is not in Calibre's source, was read from Calibre 9.18 and
-//! is described where it is ported. [`parse_selector`] and [`select`] match a rule's selector as
-//! Calibre's own engine, `css_selectors`, does (Task 7). [`cascade`] applies a file's rules
-//! and `style` attributes to its elements as the first-pass `Stylizer` does (Task 8).
+//! `abshref`), `ebooks/conversion/preprocess.py` (`CSSPreProcessor`) and
+//! `ebooks/oeb/normalize_css.py`; the CSS parser's own behaviour, which is not in Calibre's
+//! source (kgcss's declarations, values, media queries, shorthands and value grammar), was read
+//! from calibre 9.21 and is described where it is ported. [`parse_selector`] and [`select`]
+//! match a rule's selector as calibre 9.21's own engine, kgcss's `Select`, does (Task 7; calibre
+//! 9.18 ran `css_selectors`, which this module began as a port of).
+//! [`cascade`] applies a file's rules and `style` attributes to its elements as the first-pass
+//! `Stylizer` does (Task 8).
 //! [`flatten`] turns each element's styles into a class as Calibre's `CSSFlattener` does and
 //! cascades the classes again as kfxgen's `Stylizer` reads them; [`remove_fake_margins`] then
 //! runs over the book (Task 9). Where the port differs on purpose, `DIVERGENCES.md` says so.
@@ -37,6 +39,7 @@ mod defaults;
 mod fake_margins;
 mod flatten;
 mod font_shorthand;
+mod grammar;
 mod media;
 mod normalize;
 mod select;
@@ -61,16 +64,25 @@ pub(crate) use sheet::parse_sheet_in;
 pub use style::{Styles, Value};
 pub use value::{parse_style_attr, serialize_value};
 
-/// A rule's declarations: property names in lower case, each once, in the order css_parser
-/// lists them (where the name was last declared), with the value it keeps (the last
-/// `!important` one, else the last).
+/// A rule's declarations: ASCII property names in lower case, each once, in the order
+/// `flatten_style` lists kgcss's (where the name was last declared), with the value it keeps
+/// (the last `!important` one, else the last).
 pub type Decls = Vec<(String, Decl)>;
 
-/// A declaration's value, as css_parser writes it, and its priority.
+/// A declaration's value, as kgcss writes it, and its priority.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decl {
     pub value: String,
     pub important: bool,
+}
+
+/// An `@page` rule of a [`Sheet`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageRule {
+    pub decls: Decls,
+    /// Inside an `@media` (at any depth): `_parse_css` deletes only the `@page` rules at the
+    /// top of a sheet, so these stay in a linked or imported sheet.
+    pub nested: bool,
 }
 
 /// Which stylesheet a rule comes from: Calibre's `html.css` ([`HTML_CSS`]) or the book.
@@ -84,7 +96,7 @@ pub enum Origin {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub origin: Origin,
-    /// The selector as css_parser writes it (`h3 + p`, `:is(p, li)`).
+    /// The selector as kgcss writes it (`h3 + p`, `:is(p, li)`).
     pub selector: String,
     /// The declarations of its CSS rule, shared by the selectors of one list (Calibre's
     /// `flatten_style` runs once per CSS rule).
@@ -98,15 +110,17 @@ pub struct Rule {
 /// A stylesheet with its imports inlined.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sheet {
-    /// Style rules, imported ones first (`css_parser.resolveImports`), `@media` rules that
+    /// Style rules, imported ones first (kgcss's `resolve_imports`), `@media` rules that
     /// apply flattened into them.
     pub rules: Vec<Rule>,
     /// `@font-face` rules of more than one property (`StylizerRules.flatten_rule`).
     pub font_face: Vec<Decls>,
-    /// This sheet's own `@page` rules. Imported sheets' are dropped, as Calibre drops them from
-    /// every linked sheet (`base.py` `_parse_css`); a caller reading a linked sheet drops these
-    /// too, and keeps them for a `<style>` element.
-    pub page: Vec<Decls>,
+    /// The `@page` rules: this sheet's own, and those inside an `@media` that applies in it and
+    /// its imports. An imported sheet's own are dropped, as `base.py` `_parse_css` drops them
+    /// from every linked sheet; a caller reading a linked sheet drops this sheet's own too
+    /// ([`PageRule::nested`] false), and keeps them for a `<style>` element (probed in calibre
+    /// 9.21 through `OEBBook` and the `Stylizer`'s `page_rule`).
+    pub page: Vec<PageRule>,
     /// The [`Rule::index`] after this sheet's last rule: the `first_index` for the file's next
     /// sheet.
     pub next_index: u32,
@@ -138,12 +152,12 @@ impl Sheet {
             rule.decls = normalized;
         }
         for page in &mut self.page {
-            *page = normalize(std::mem::take(page), profile);
+            page.decls = normalize(std::mem::take(&mut page.decls), profile);
         }
     }
 }
 
-/// Calibre's user-agent stylesheet, `resources/templates/html.css` of calibre 9.18.0,
+/// Calibre's user-agent stylesheet, `resources/templates/html.css` of calibre 9.21.0,
 /// verbatim (`NOTICE`). Calibre reads it without its preprocessor (`html_css_stylesheet`).
 pub const HTML_CSS: &str = include_str!("html.css");
 

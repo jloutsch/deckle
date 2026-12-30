@@ -1,0 +1,9126 @@
+{
+"how": "calibre 9.21.0 (kgcss 1.5.0) as its Stylizer runs it, in calibre-debug with a scratch CALIBRE_CONFIG_DIRECTORY: each selector written as '<selector> { orphans: 1 }' and read with kgcss.parse_stylesheet and StylizerRules ('text' and 'specificity' are the rule's selector text and key[1:4]); the page '<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body>' + page + '</body></html>' read with calibre.ebooks.oeb.parse_utils.parse_html; the rule's selector given to Select(root, ignore_inappropriate_pseudo_classes=True, quirks_mode=True). 'matches' names each element matched by its id, else by its path of local names and element indexes ('html0/body1'); 'error' is the SelectorError Select raised, which makes the Stylizer skip the rule.",
+"pages": {
+"page0": "<div id=\"d\"><p id=\"p0\" title=\"x\"/><p id=\"p1\" title=\"X\"/><p id=\"p2\" title=\"ab-CD\"/><p id=\"p3\" title=\"AB\"/><p id=\"p4\" title=\"a b\"/><p id=\"p5\" title=\"A B C\"/><p id=\"p6\" title=\"ÄB\"/><p id=\"p7\" title=\"äb\"/><p id=\"p8\" title=\"İ\"/><p id=\"p9\" title=\"i\"/><p id=\"p10\" title=\"ǅ\"/><p id=\"p11\" title=\"ß\"/><p id=\"p12\" title=\"SS\"/><p id=\"p13\" title=\"K\"/><p id=\"p14\" title=\"K\"/></div>",
+"page1": "<div id=\"d\"><p id=\"p1\" lang=\"EN\" type=\"A\" dir=\"RTL\" align=\"CENTER\" title=\"X\" data-x=\"V\" TITLE=\"up\"/><p id=\"p2\" lang=\"en\" type=\"a\" dir=\"rtl\" align=\"center\" title=\"x\" data-x=\"v\"/><p id=\"p3\" title=\"K\"/><p id=\"p4\" title=\"k\"/><p id=\"p5\" title=\"K\"/><p id=\"p6\" title=\"İ\"/><p id=\"p7\" title=\"ſ\"/><p id=\"p8\" title=\"s\"/></div>",
+"page2": "<ul id=\"u\"><li id=\"l1\" class=\"k\">1</li><li id=\"l2\">2</li><li id=\"l3\" class=\"k j\">3</li><li id=\"l4\" class=\"k\">4</li><li id=\"l5\" class=\"j\">5</li><li id=\"l6\" class=\"k\">6</li></ul><div id=\"dv\"><p id=\"q1\" class=\"k\">a</p><span id=\"q2\" class=\"k\">b</span><p id=\"q3\">c</p><p id=\"q4\" class=\"k\">d</p></div>",
+"page3": "<div id=\"a\"><!-- c --><p id=\"a1\">1</p><!-- c --></div><div id=\"b\"><!-- c --><p id=\"b1\">1</p><!-- c --><p id=\"b2\">2</p><!-- c --></div><div id=\"c\"><h3 id=\"c1\">h</h3><!-- c --><p id=\"c2\">p</p><!-- c --><b id=\"c3\">b</b><!-- c --><i id=\"c4\">i</i><!-- c --></div><div id=\"e\"><!-- c --></div><div id=\"f\"><em id=\"f1\">x</em><!-- c --></div><div id=\"g\"><!-- c --><em id=\"g1\">x</em></div>",
+"page4": "<div id=\"a\"><?pi x?><p id=\"a1\">1</p><?pi x?></div><div id=\"b\"><?pi x?><p id=\"b1\">1</p><?pi x?><p id=\"b2\">2</p><?pi x?></div><div id=\"c\"><h3 id=\"c1\">h</h3><?pi x?><p id=\"c2\">p</p><?pi x?><b id=\"c3\">b</b><?pi x?><i id=\"c4\">i</i><?pi x?></div><div id=\"e\"><?pi x?></div><div id=\"f\"><em id=\"f1\">x</em><?pi x?></div><div id=\"g\"><?pi x?><em id=\"g1\">x</em></div>",
+"page5": "<div id=\"a\">text<p id=\"a1\">1</p>text</div><div id=\"b\">text<p id=\"b1\">1</p>text<p id=\"b2\">2</p>text</div><div id=\"c\"><h3 id=\"c1\">h</h3>text<p id=\"c2\">p</p>text<b id=\"c3\">b</b>text<i id=\"c4\">i</i>text</div><div id=\"e\">text</div><div id=\"f\"><em id=\"f1\">x</em>text</div><div id=\"g\">text<em id=\"g1\">x</em></div>",
+"page6": "<div id=\"a\"> <p id=\"a1\">1</p> </div><div id=\"b\"> <p id=\"b1\">1</p> <p id=\"b2\">2</p> </div><div id=\"c\"><h3 id=\"c1\">h</h3> <p id=\"c2\">p</p> <b id=\"c3\">b</b> <i id=\"c4\">i</i> </div><div id=\"e\"> </div><div id=\"f\"><em id=\"f1\">x</em> </div><div id=\"g\"> <em id=\"g1\">x</em></div>",
+"page7": "<div id=\"a\"><!--a--><!--b--><p id=\"a1\">1</p><!--a--><!--b--></div><div id=\"b\"><!--a--><!--b--><p id=\"b1\">1</p><!--a--><!--b--><p id=\"b2\">2</p><!--a--><!--b--></div><div id=\"c\"><h3 id=\"c1\">h</h3><!--a--><!--b--><p id=\"c2\">p</p><!--a--><!--b--><b id=\"c3\">b</b><!--a--><!--b--><i id=\"c4\">i</i><!--a--><!--b--></div><div id=\"e\"><!--a--><!--b--></div><div id=\"f\"><em id=\"f1\">x</em><!--a--><!--b--></div><div id=\"g\"><!--a--><!--b--><em id=\"g1\">x</em></div>"
+},
+"cases": [
+{
+"page": "page0",
+"selector": "#d [title=\"x\" i]",
+"text": "#d [title=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"x\" I]",
+"text": "#d [title=\"x\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"x\" s]",
+"text": "#d [title=\"x\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"x\" S]",
+"text": "#d [title=\"x\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"x\"]",
+"text": "#d [title=\"x\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" i]",
+"text": "#d [title=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" I]",
+"text": "#d [title=\"X\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" s]",
+"text": "#d [title=\"X\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" S]",
+"text": "#d [title=\"X\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\"]",
+"text": "#d [title=\"X\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ab\" i]",
+"text": "#d [title=\"ab\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ab\" I]",
+"text": "#d [title=\"ab\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ab\" s]",
+"text": "#d [title=\"ab\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ab\" S]",
+"text": "#d [title=\"ab\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ab\"]",
+"text": "#d [title=\"ab\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"AB\" i]",
+"text": "#d [title=\"AB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"AB\" I]",
+"text": "#d [title=\"AB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"AB\" s]",
+"text": "#d [title=\"AB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"AB\" S]",
+"text": "#d [title=\"AB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"AB\"]",
+"text": "#d [title=\"AB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"B\" i]",
+"text": "#d [title=\"B\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"B\" I]",
+"text": "#d [title=\"B\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"B\" s]",
+"text": "#d [title=\"B\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"B\" S]",
+"text": "#d [title=\"B\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"B\"]",
+"text": "#d [title=\"B\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"b\" i]",
+"text": "#d [title=\"b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"b\" I]",
+"text": "#d [title=\"b\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"b\" s]",
+"text": "#d [title=\"b\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"b\" S]",
+"text": "#d [title=\"b\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"b\"]",
+"text": "#d [title=\"b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"äb\" i]",
+"text": "#d [title=\"äb\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"äb\" I]",
+"text": "#d [title=\"äb\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"äb\" s]",
+"text": "#d [title=\"äb\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"äb\" S]",
+"text": "#d [title=\"äb\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"äb\"]",
+"text": "#d [title=\"äb\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ÄB\" i]",
+"text": "#d [title=\"ÄB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ÄB\" I]",
+"text": "#d [title=\"ÄB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ÄB\" s]",
+"text": "#d [title=\"ÄB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ÄB\" S]",
+"text": "#d [title=\"ÄB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ÄB\"]",
+"text": "#d [title=\"ÄB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"i\" i]",
+"text": "#d [title=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"i\" I]",
+"text": "#d [title=\"i\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"i\" s]",
+"text": "#d [title=\"i\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"i\" S]",
+"text": "#d [title=\"i\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"i\"]",
+"text": "#d [title=\"i\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"İ\" i]",
+"text": "#d [title=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"İ\" I]",
+"text": "#d [title=\"İ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"İ\" s]",
+"text": "#d [title=\"İ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"İ\" S]",
+"text": "#d [title=\"İ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"İ\"]",
+"text": "#d [title=\"İ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ǆ\" i]",
+"text": "#d [title=\"ǆ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ǆ\" I]",
+"text": "#d [title=\"ǆ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ǆ\" s]",
+"text": "#d [title=\"ǆ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ǆ\" S]",
+"text": "#d [title=\"ǆ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ǆ\"]",
+"text": "#d [title=\"ǆ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ss\" i]",
+"text": "#d [title=\"ss\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ss\" I]",
+"text": "#d [title=\"ss\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ss\" s]",
+"text": "#d [title=\"ss\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ss\" S]",
+"text": "#d [title=\"ss\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"ss\"]",
+"text": "#d [title=\"ss\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"k\" i]",
+"text": "#d [title=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"k\" I]",
+"text": "#d [title=\"k\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"k\" s]",
+"text": "#d [title=\"k\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"k\" S]",
+"text": "#d [title=\"k\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"k\"]",
+"text": "#d [title=\"k\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"K\" i]",
+"text": "#d [title=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"K\" I]",
+"text": "#d [title=\"K\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"K\" s]",
+"text": "#d [title=\"K\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"K\" S]",
+"text": "#d [title=\"K\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"K\"]",
+"text": "#d [title=\"K\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"\" i]",
+"text": "#d [title=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"\" I]",
+"text": "#d [title=\"\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"\" s]",
+"text": "#d [title=\"\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"\" S]",
+"text": "#d [title=\"\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"\"]",
+"text": "#d [title=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"x\" i]",
+"text": "#d [title~=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"x\" I]",
+"text": "#d [title~=\"x\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"x\" s]",
+"text": "#d [title~=\"x\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"x\" S]",
+"text": "#d [title~=\"x\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"x\"]",
+"text": "#d [title~=\"x\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"X\" i]",
+"text": "#d [title~=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"X\" I]",
+"text": "#d [title~=\"X\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"X\" s]",
+"text": "#d [title~=\"X\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"X\" S]",
+"text": "#d [title~=\"X\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"X\"]",
+"text": "#d [title~=\"X\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ab\" i]",
+"text": "#d [title~=\"ab\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ab\" I]",
+"text": "#d [title~=\"ab\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ab\" s]",
+"text": "#d [title~=\"ab\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ab\" S]",
+"text": "#d [title~=\"ab\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ab\"]",
+"text": "#d [title~=\"ab\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"AB\" i]",
+"text": "#d [title~=\"AB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"AB\" I]",
+"text": "#d [title~=\"AB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"AB\" s]",
+"text": "#d [title~=\"AB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"AB\" S]",
+"text": "#d [title~=\"AB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"AB\"]",
+"text": "#d [title~=\"AB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"B\" i]",
+"text": "#d [title~=\"B\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"B\" I]",
+"text": "#d [title~=\"B\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"B\" s]",
+"text": "#d [title~=\"B\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"B\" S]",
+"text": "#d [title~=\"B\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"B\"]",
+"text": "#d [title~=\"B\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"b\" i]",
+"text": "#d [title~=\"b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"b\" I]",
+"text": "#d [title~=\"b\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p5"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"b\" s]",
+"text": "#d [title~=\"b\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"b\" S]",
+"text": "#d [title~=\"b\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"b\"]",
+"text": "#d [title~=\"b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"äb\" i]",
+"text": "#d [title~=\"äb\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"äb\" I]",
+"text": "#d [title~=\"äb\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"äb\" s]",
+"text": "#d [title~=\"äb\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"äb\" S]",
+"text": "#d [title~=\"äb\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"äb\"]",
+"text": "#d [title~=\"äb\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ÄB\" i]",
+"text": "#d [title~=\"ÄB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ÄB\" I]",
+"text": "#d [title~=\"ÄB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ÄB\" s]",
+"text": "#d [title~=\"ÄB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ÄB\" S]",
+"text": "#d [title~=\"ÄB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ÄB\"]",
+"text": "#d [title~=\"ÄB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"i\" i]",
+"text": "#d [title~=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"i\" I]",
+"text": "#d [title~=\"i\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"i\" s]",
+"text": "#d [title~=\"i\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"i\" S]",
+"text": "#d [title~=\"i\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"i\"]",
+"text": "#d [title~=\"i\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"İ\" i]",
+"text": "#d [title~=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"İ\" I]",
+"text": "#d [title~=\"İ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"İ\" s]",
+"text": "#d [title~=\"İ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"İ\" S]",
+"text": "#d [title~=\"İ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"İ\"]",
+"text": "#d [title~=\"İ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ǆ\" i]",
+"text": "#d [title~=\"ǆ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ǆ\" I]",
+"text": "#d [title~=\"ǆ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ǆ\" s]",
+"text": "#d [title~=\"ǆ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ǆ\" S]",
+"text": "#d [title~=\"ǆ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ǆ\"]",
+"text": "#d [title~=\"ǆ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ss\" i]",
+"text": "#d [title~=\"ss\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ss\" I]",
+"text": "#d [title~=\"ss\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ss\" s]",
+"text": "#d [title~=\"ss\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ss\" S]",
+"text": "#d [title~=\"ss\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"ss\"]",
+"text": "#d [title~=\"ss\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"k\" i]",
+"text": "#d [title~=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"k\" I]",
+"text": "#d [title~=\"k\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"k\" s]",
+"text": "#d [title~=\"k\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"k\" S]",
+"text": "#d [title~=\"k\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"k\"]",
+"text": "#d [title~=\"k\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"K\" i]",
+"text": "#d [title~=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"K\" I]",
+"text": "#d [title~=\"K\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"K\" s]",
+"text": "#d [title~=\"K\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"K\" S]",
+"text": "#d [title~=\"K\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"K\"]",
+"text": "#d [title~=\"K\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"\" i]",
+"text": "#d [title~=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"\" I]",
+"text": "#d [title~=\"\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"\" s]",
+"text": "#d [title~=\"\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"\" S]",
+"text": "#d [title~=\"\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title~=\"\"]",
+"text": "#d [title~=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"x\" i]",
+"text": "#d [title|=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"x\" I]",
+"text": "#d [title|=\"x\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"x\" s]",
+"text": "#d [title|=\"x\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"x\" S]",
+"text": "#d [title|=\"x\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"x\"]",
+"text": "#d [title|=\"x\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"X\" i]",
+"text": "#d [title|=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"X\" I]",
+"text": "#d [title|=\"X\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"X\" s]",
+"text": "#d [title|=\"X\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"X\" S]",
+"text": "#d [title|=\"X\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"X\"]",
+"text": "#d [title|=\"X\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ab\" i]",
+"text": "#d [title|=\"ab\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ab\" I]",
+"text": "#d [title|=\"ab\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ab\" s]",
+"text": "#d [title|=\"ab\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ab\" S]",
+"text": "#d [title|=\"ab\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ab\"]",
+"text": "#d [title|=\"ab\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"AB\" i]",
+"text": "#d [title|=\"AB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"AB\" I]",
+"text": "#d [title|=\"AB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"AB\" s]",
+"text": "#d [title|=\"AB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"AB\" S]",
+"text": "#d [title|=\"AB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"AB\"]",
+"text": "#d [title|=\"AB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"B\" i]",
+"text": "#d [title|=\"B\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"B\" I]",
+"text": "#d [title|=\"B\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"B\" s]",
+"text": "#d [title|=\"B\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"B\" S]",
+"text": "#d [title|=\"B\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"B\"]",
+"text": "#d [title|=\"B\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"b\" i]",
+"text": "#d [title|=\"b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"b\" I]",
+"text": "#d [title|=\"b\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"b\" s]",
+"text": "#d [title|=\"b\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"b\" S]",
+"text": "#d [title|=\"b\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"b\"]",
+"text": "#d [title|=\"b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"äb\" i]",
+"text": "#d [title|=\"äb\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"äb\" I]",
+"text": "#d [title|=\"äb\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"äb\" s]",
+"text": "#d [title|=\"äb\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"äb\" S]",
+"text": "#d [title|=\"äb\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"äb\"]",
+"text": "#d [title|=\"äb\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ÄB\" i]",
+"text": "#d [title|=\"ÄB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ÄB\" I]",
+"text": "#d [title|=\"ÄB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ÄB\" s]",
+"text": "#d [title|=\"ÄB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ÄB\" S]",
+"text": "#d [title|=\"ÄB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ÄB\"]",
+"text": "#d [title|=\"ÄB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"i\" i]",
+"text": "#d [title|=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"i\" I]",
+"text": "#d [title|=\"i\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"i\" s]",
+"text": "#d [title|=\"i\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"i\" S]",
+"text": "#d [title|=\"i\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"i\"]",
+"text": "#d [title|=\"i\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"İ\" i]",
+"text": "#d [title|=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"İ\" I]",
+"text": "#d [title|=\"İ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"İ\" s]",
+"text": "#d [title|=\"İ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"İ\" S]",
+"text": "#d [title|=\"İ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"İ\"]",
+"text": "#d [title|=\"İ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ǆ\" i]",
+"text": "#d [title|=\"ǆ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ǆ\" I]",
+"text": "#d [title|=\"ǆ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ǆ\" s]",
+"text": "#d [title|=\"ǆ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ǆ\" S]",
+"text": "#d [title|=\"ǆ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ǆ\"]",
+"text": "#d [title|=\"ǆ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ss\" i]",
+"text": "#d [title|=\"ss\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ss\" I]",
+"text": "#d [title|=\"ss\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ss\" s]",
+"text": "#d [title|=\"ss\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ss\" S]",
+"text": "#d [title|=\"ss\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"ss\"]",
+"text": "#d [title|=\"ss\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"k\" i]",
+"text": "#d [title|=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"k\" I]",
+"text": "#d [title|=\"k\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"k\" s]",
+"text": "#d [title|=\"k\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"k\" S]",
+"text": "#d [title|=\"k\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"k\"]",
+"text": "#d [title|=\"k\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"K\" i]",
+"text": "#d [title|=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"K\" I]",
+"text": "#d [title|=\"K\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"K\" s]",
+"text": "#d [title|=\"K\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"K\" S]",
+"text": "#d [title|=\"K\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"K\"]",
+"text": "#d [title|=\"K\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"\" i]",
+"text": "#d [title|=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"\" I]",
+"text": "#d [title|=\"\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"\" s]",
+"text": "#d [title|=\"\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"\" S]",
+"text": "#d [title|=\"\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title|=\"\"]",
+"text": "#d [title|=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"x\" i]",
+"text": "#d [title^=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"x\" I]",
+"text": "#d [title^=\"x\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"x\" s]",
+"text": "#d [title^=\"x\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"x\" S]",
+"text": "#d [title^=\"x\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"x\"]",
+"text": "#d [title^=\"x\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"X\" i]",
+"text": "#d [title^=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"X\" I]",
+"text": "#d [title^=\"X\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"X\" s]",
+"text": "#d [title^=\"X\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"X\" S]",
+"text": "#d [title^=\"X\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"X\"]",
+"text": "#d [title^=\"X\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ab\" i]",
+"text": "#d [title^=\"ab\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ab\" I]",
+"text": "#d [title^=\"ab\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ab\" s]",
+"text": "#d [title^=\"ab\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ab\" S]",
+"text": "#d [title^=\"ab\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ab\"]",
+"text": "#d [title^=\"ab\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"AB\" i]",
+"text": "#d [title^=\"AB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"AB\" I]",
+"text": "#d [title^=\"AB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"AB\" s]",
+"text": "#d [title^=\"AB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"AB\" S]",
+"text": "#d [title^=\"AB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"AB\"]",
+"text": "#d [title^=\"AB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"B\" i]",
+"text": "#d [title^=\"B\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"B\" I]",
+"text": "#d [title^=\"B\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"B\" s]",
+"text": "#d [title^=\"B\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"B\" S]",
+"text": "#d [title^=\"B\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"B\"]",
+"text": "#d [title^=\"B\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"b\" i]",
+"text": "#d [title^=\"b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"b\" I]",
+"text": "#d [title^=\"b\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"b\" s]",
+"text": "#d [title^=\"b\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"b\" S]",
+"text": "#d [title^=\"b\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"b\"]",
+"text": "#d [title^=\"b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"äb\" i]",
+"text": "#d [title^=\"äb\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"äb\" I]",
+"text": "#d [title^=\"äb\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"äb\" s]",
+"text": "#d [title^=\"äb\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"äb\" S]",
+"text": "#d [title^=\"äb\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"äb\"]",
+"text": "#d [title^=\"äb\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ÄB\" i]",
+"text": "#d [title^=\"ÄB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ÄB\" I]",
+"text": "#d [title^=\"ÄB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ÄB\" s]",
+"text": "#d [title^=\"ÄB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ÄB\" S]",
+"text": "#d [title^=\"ÄB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ÄB\"]",
+"text": "#d [title^=\"ÄB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"i\" i]",
+"text": "#d [title^=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"i\" I]",
+"text": "#d [title^=\"i\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"i\" s]",
+"text": "#d [title^=\"i\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"i\" S]",
+"text": "#d [title^=\"i\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"i\"]",
+"text": "#d [title^=\"i\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"İ\" i]",
+"text": "#d [title^=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"İ\" I]",
+"text": "#d [title^=\"İ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"İ\" s]",
+"text": "#d [title^=\"İ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"İ\" S]",
+"text": "#d [title^=\"İ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"İ\"]",
+"text": "#d [title^=\"İ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ǆ\" i]",
+"text": "#d [title^=\"ǆ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ǆ\" I]",
+"text": "#d [title^=\"ǆ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ǆ\" s]",
+"text": "#d [title^=\"ǆ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ǆ\" S]",
+"text": "#d [title^=\"ǆ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ǆ\"]",
+"text": "#d [title^=\"ǆ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ss\" i]",
+"text": "#d [title^=\"ss\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ss\" I]",
+"text": "#d [title^=\"ss\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ss\" s]",
+"text": "#d [title^=\"ss\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ss\" S]",
+"text": "#d [title^=\"ss\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"ss\"]",
+"text": "#d [title^=\"ss\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"k\" i]",
+"text": "#d [title^=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"k\" I]",
+"text": "#d [title^=\"k\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"k\" s]",
+"text": "#d [title^=\"k\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"k\" S]",
+"text": "#d [title^=\"k\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"k\"]",
+"text": "#d [title^=\"k\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"K\" i]",
+"text": "#d [title^=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"K\" I]",
+"text": "#d [title^=\"K\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"K\" s]",
+"text": "#d [title^=\"K\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"K\" S]",
+"text": "#d [title^=\"K\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"K\"]",
+"text": "#d [title^=\"K\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"\" i]",
+"text": "#d [title^=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"\" I]",
+"text": "#d [title^=\"\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"\" s]",
+"text": "#d [title^=\"\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"\" S]",
+"text": "#d [title^=\"\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title^=\"\"]",
+"text": "#d [title^=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"x\" i]",
+"text": "#d [title$=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"x\" I]",
+"text": "#d [title$=\"x\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"x\" s]",
+"text": "#d [title$=\"x\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"x\" S]",
+"text": "#d [title$=\"x\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"x\"]",
+"text": "#d [title$=\"x\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"X\" i]",
+"text": "#d [title$=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"X\" I]",
+"text": "#d [title$=\"X\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"X\" s]",
+"text": "#d [title$=\"X\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"X\" S]",
+"text": "#d [title$=\"X\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"X\"]",
+"text": "#d [title$=\"X\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ab\" i]",
+"text": "#d [title$=\"ab\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ab\" I]",
+"text": "#d [title$=\"ab\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ab\" s]",
+"text": "#d [title$=\"ab\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ab\" S]",
+"text": "#d [title$=\"ab\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ab\"]",
+"text": "#d [title$=\"ab\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"AB\" i]",
+"text": "#d [title$=\"AB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"AB\" I]",
+"text": "#d [title$=\"AB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"AB\" s]",
+"text": "#d [title$=\"AB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"AB\" S]",
+"text": "#d [title$=\"AB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"AB\"]",
+"text": "#d [title$=\"AB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"B\" i]",
+"text": "#d [title$=\"B\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p4",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"B\" I]",
+"text": "#d [title$=\"B\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p4",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"B\" s]",
+"text": "#d [title$=\"B\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"B\" S]",
+"text": "#d [title$=\"B\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"B\"]",
+"text": "#d [title$=\"B\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"b\" i]",
+"text": "#d [title$=\"b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p4",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"b\" I]",
+"text": "#d [title$=\"b\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p4",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"b\" s]",
+"text": "#d [title$=\"b\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"b\" S]",
+"text": "#d [title$=\"b\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"b\"]",
+"text": "#d [title$=\"b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"äb\" i]",
+"text": "#d [title$=\"äb\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"äb\" I]",
+"text": "#d [title$=\"äb\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"äb\" s]",
+"text": "#d [title$=\"äb\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"äb\" S]",
+"text": "#d [title$=\"äb\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"äb\"]",
+"text": "#d [title$=\"äb\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ÄB\" i]",
+"text": "#d [title$=\"ÄB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ÄB\" I]",
+"text": "#d [title$=\"ÄB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ÄB\" s]",
+"text": "#d [title$=\"ÄB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ÄB\" S]",
+"text": "#d [title$=\"ÄB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ÄB\"]",
+"text": "#d [title$=\"ÄB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"i\" i]",
+"text": "#d [title$=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"i\" I]",
+"text": "#d [title$=\"i\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"i\" s]",
+"text": "#d [title$=\"i\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"i\" S]",
+"text": "#d [title$=\"i\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"i\"]",
+"text": "#d [title$=\"i\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"İ\" i]",
+"text": "#d [title$=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"İ\" I]",
+"text": "#d [title$=\"İ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"İ\" s]",
+"text": "#d [title$=\"İ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"İ\" S]",
+"text": "#d [title$=\"İ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"İ\"]",
+"text": "#d [title$=\"İ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ǆ\" i]",
+"text": "#d [title$=\"ǆ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ǆ\" I]",
+"text": "#d [title$=\"ǆ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ǆ\" s]",
+"text": "#d [title$=\"ǆ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ǆ\" S]",
+"text": "#d [title$=\"ǆ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ǆ\"]",
+"text": "#d [title$=\"ǆ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ss\" i]",
+"text": "#d [title$=\"ss\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ss\" I]",
+"text": "#d [title$=\"ss\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ss\" s]",
+"text": "#d [title$=\"ss\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ss\" S]",
+"text": "#d [title$=\"ss\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"ss\"]",
+"text": "#d [title$=\"ss\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"k\" i]",
+"text": "#d [title$=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"k\" I]",
+"text": "#d [title$=\"k\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"k\" s]",
+"text": "#d [title$=\"k\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"k\" S]",
+"text": "#d [title$=\"k\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"k\"]",
+"text": "#d [title$=\"k\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"K\" i]",
+"text": "#d [title$=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"K\" I]",
+"text": "#d [title$=\"K\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"K\" s]",
+"text": "#d [title$=\"K\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"K\" S]",
+"text": "#d [title$=\"K\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"K\"]",
+"text": "#d [title$=\"K\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"\" i]",
+"text": "#d [title$=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"\" I]",
+"text": "#d [title$=\"\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"\" s]",
+"text": "#d [title$=\"\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"\" S]",
+"text": "#d [title$=\"\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title$=\"\"]",
+"text": "#d [title$=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"x\" i]",
+"text": "#d [title*=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"x\" I]",
+"text": "#d [title*=\"x\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"x\" s]",
+"text": "#d [title*=\"x\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"x\" S]",
+"text": "#d [title*=\"x\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"x\"]",
+"text": "#d [title*=\"x\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"X\" i]",
+"text": "#d [title*=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"X\" I]",
+"text": "#d [title*=\"X\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"X\" s]",
+"text": "#d [title*=\"X\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"X\" S]",
+"text": "#d [title*=\"X\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"X\"]",
+"text": "#d [title*=\"X\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ab\" i]",
+"text": "#d [title*=\"ab\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ab\" I]",
+"text": "#d [title*=\"ab\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ab\" s]",
+"text": "#d [title*=\"ab\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ab\" S]",
+"text": "#d [title*=\"ab\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ab\"]",
+"text": "#d [title*=\"ab\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"AB\" i]",
+"text": "#d [title*=\"AB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"AB\" I]",
+"text": "#d [title*=\"AB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"AB\" s]",
+"text": "#d [title*=\"AB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"AB\" S]",
+"text": "#d [title*=\"AB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"AB\"]",
+"text": "#d [title*=\"AB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"B\" i]",
+"text": "#d [title*=\"B\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3",
+"p4",
+"p5",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"B\" I]",
+"text": "#d [title*=\"B\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3",
+"p4",
+"p5",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"B\" s]",
+"text": "#d [title*=\"B\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p5",
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"B\" S]",
+"text": "#d [title*=\"B\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p5",
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"B\"]",
+"text": "#d [title*=\"B\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3",
+"p5",
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"b\" i]",
+"text": "#d [title*=\"b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3",
+"p4",
+"p5",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"b\" I]",
+"text": "#d [title*=\"b\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p3",
+"p4",
+"p5",
+"p6",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"b\" s]",
+"text": "#d [title*=\"b\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p4",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"b\" S]",
+"text": "#d [title*=\"b\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p4",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"b\"]",
+"text": "#d [title*=\"b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2",
+"p4",
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"äb\" i]",
+"text": "#d [title*=\"äb\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"äb\" I]",
+"text": "#d [title*=\"äb\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"äb\" s]",
+"text": "#d [title*=\"äb\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"äb\" S]",
+"text": "#d [title*=\"äb\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"äb\"]",
+"text": "#d [title*=\"äb\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ÄB\" i]",
+"text": "#d [title*=\"ÄB\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ÄB\" I]",
+"text": "#d [title*=\"ÄB\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ÄB\" s]",
+"text": "#d [title*=\"ÄB\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ÄB\" S]",
+"text": "#d [title*=\"ÄB\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ÄB\"]",
+"text": "#d [title*=\"ÄB\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"i\" i]",
+"text": "#d [title*=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"i\" I]",
+"text": "#d [title*=\"i\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"i\" s]",
+"text": "#d [title*=\"i\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"i\" S]",
+"text": "#d [title*=\"i\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"i\"]",
+"text": "#d [title*=\"i\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p9"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"İ\" i]",
+"text": "#d [title*=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"İ\" I]",
+"text": "#d [title*=\"İ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"İ\" s]",
+"text": "#d [title*=\"İ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"İ\" S]",
+"text": "#d [title*=\"İ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"İ\"]",
+"text": "#d [title*=\"İ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ǆ\" i]",
+"text": "#d [title*=\"ǆ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ǆ\" I]",
+"text": "#d [title*=\"ǆ\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ǆ\" s]",
+"text": "#d [title*=\"ǆ\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ǆ\" S]",
+"text": "#d [title*=\"ǆ\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ǆ\"]",
+"text": "#d [title*=\"ǆ\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ss\" i]",
+"text": "#d [title*=\"ss\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ss\" I]",
+"text": "#d [title*=\"ss\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p12"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ss\" s]",
+"text": "#d [title*=\"ss\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ss\" S]",
+"text": "#d [title*=\"ss\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"ss\"]",
+"text": "#d [title*=\"ss\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"k\" i]",
+"text": "#d [title*=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"k\" I]",
+"text": "#d [title*=\"k\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"k\" s]",
+"text": "#d [title*=\"k\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"k\" S]",
+"text": "#d [title*=\"k\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"k\"]",
+"text": "#d [title*=\"k\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"K\" i]",
+"text": "#d [title*=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"K\" I]",
+"text": "#d [title*=\"K\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"K\" s]",
+"text": "#d [title*=\"K\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"K\" S]",
+"text": "#d [title*=\"K\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"K\"]",
+"text": "#d [title*=\"K\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p13",
+"p14"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"\" i]",
+"text": "#d [title*=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"\" I]",
+"text": "#d [title*=\"\" I]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"\" s]",
+"text": "#d [title*=\"\" s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"\" S]",
+"text": "#d [title*=\"\" S]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title*=\"\"]",
+"text": "#d [title*=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\"i]",
+"text": "#d [title=\"X\"i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" i ]",
+"text": "#d [title=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [ title = \"X\" i ]",
+"text": "#d [title=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=X i]",
+"text": "#d [title=X i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" /**/ i]",
+"text": "#d [title=\"X\" /**/ i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" x]",
+"text": "#d [title=\"X\" x]",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected ']', got 'x'"
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" i i]",
+"text": "#d [title=\"X\" i i]",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected ']', got 'i'"
+},
+{
+"page": "page0",
+"selector": "#d [title i]",
+"text": "#d [title i]",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected an attribute operator, got 'i'"
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" \\69]",
+"text": "#d [title=\"X\" \\69]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [TITLE=\"x\" i]",
+"text": "#d [TITLE=\"x\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page0",
+"selector": "#d [title!=\"X\" i]",
+"text": "#d [title!=\"X\" i]",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected an attribute operator, got '!'"
+},
+{
+"page": "page0",
+"selector": "#d [title=\"X\" ii]",
+"text": "#d [title=\"X\" ii]",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected ']', got 'ii'"
+},
+{
+"page": "page0",
+"selector": "#d [title='X' i]",
+"text": "#d [title=\"X\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p0",
+"p1"
+]
+},
+{
+"page": "page1",
+"selector": "#d [lang=en]",
+"text": "#d [lang=en]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [lang=EN]",
+"text": "#d [lang=EN]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page1",
+"selector": "#d [type=a]",
+"text": "#d [type=a]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [dir=rtl]",
+"text": "#d [dir=rtl]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [align=center]",
+"text": "#d [align=center]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=x]",
+"text": "#d [title=x]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [data-x=v]",
+"text": "#d [data-x=v]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [TITLE]",
+"text": "#d [TITLE]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1",
+"p2",
+"p3",
+"p4",
+"p5",
+"p6",
+"p7",
+"p8"
+]
+},
+{
+"page": "page1",
+"selector": "#d [TITLE=up]",
+"text": "#d [TITLE=up]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=up]",
+"text": "#d [title=up]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page1",
+"selector": "#d [Title=X]",
+"text": "#d [Title=X]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p1"
+]
+},
+{
+"page": "page1",
+"selector": "#d [lang|=en]",
+"text": "#d [lang|=en]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [lang^=e]",
+"text": "#d [lang^=e]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [type~=a]",
+"text": "#d [type~=a]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [dir$=l]",
+"text": "#d [dir$=l]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [align*=ent]",
+"text": "#d [align*=ent]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [lang=en s]",
+"text": "#d [lang=en s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [type=a s]",
+"text": "#d [type=a s]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p2"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"k\" i]",
+"text": "#d [title=\"k\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p5"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"K\" i]",
+"text": "#d [title=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p3"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"K\" i]",
+"text": "#d [title=\"K\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p4",
+"p5"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"i\" i]",
+"text": "#d [title=\"i\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title=\"İ\" i]",
+"text": "#d [title=\"İ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p6"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"s\" i]",
+"text": "#d [title=\"s\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p8"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"ſ\" i]",
+"text": "#d [title=\"ſ\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"p7"
+]
+},
+{
+"page": "page1",
+"selector": "#d [title=\"\"]",
+"text": "#d [title=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title=\"\" i]",
+"text": "#d [title=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title^=\"\"]",
+"text": "#d [title^=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title*=\"\" i]",
+"text": "#d [title*=\"\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title~=\"\"]",
+"text": "#d [title~=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title|=\"\"]",
+"text": "#d [title|=\"\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title~=\"a b\"]",
+"text": "#d [title~=\"a b\"]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page1",
+"selector": "#d [title~=\"a b\" i]",
+"text": "#d [title~=\"a b\" i]",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page2",
+"selector": "li:nth-child(2 of .k)",
+"text": "li:nth-child(2 of .k)",
+"specificity": [
+0,
+2,
+1
+],
+"matches": [
+"l3"
+]
+},
+{
+"page": "page2",
+"selector": "li:nth-last-child(2 of .k)",
+"text": "li:nth-last-child(2 of .k)",
+"specificity": [
+0,
+2,
+1
+],
+"matches": [
+"l4"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of .k)",
+"text": ":nth-child(1 of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l1",
+"q1"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-last-child(1 of .k)",
+"text": ":nth-last-child(1 of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l6",
+"q4"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(odd of .k)",
+"text": ":nth-child(odd of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l1",
+"l4",
+"q1",
+"q4"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(even of .k)",
+"text": ":nth-child(even of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l3",
+"l6",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2n+1 of .k, .j)",
+"text": ":nth-child(2n+1 of .k, .j)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l1",
+"l4",
+"l6",
+"q1",
+"q4"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(n of .k)",
+"text": ":nth-child(n of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l1",
+"l3",
+"l4",
+"l6",
+"q1",
+"q2",
+"q4"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(-n+2 of .k)",
+"text": ":nth-child(-n+2 of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l1",
+"l3",
+"q1",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of li.k)",
+"text": ":nth-child(2 of li.k)",
+"specificity": [
+0,
+2,
+1
+],
+"matches": [
+"l3"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of #l3)",
+"text": ":nth-child(2 of #l3)",
+"specificity": [
+1,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of #l3, .j)",
+"text": ":nth-child(1 of #l3, .j)",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"l3"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of p)",
+"text": ":nth-child(2 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"q3"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of ul > li)",
+"text": ":nth-child(2 of ul > li)",
+"specificity": [
+0,
+1,
+2
+],
+"matches": [
+"l2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of div .k)",
+"text": ":nth-child(2 of div .k)",
+"specificity": [
+0,
+2,
+1
+],
+"matches": [
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of :not(.k))",
+"text": ":nth-child(1 of :not(.k))",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"u",
+"l2",
+"q3"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of .k):nth-last-child(2 of .k)",
+"text": ":nth-child(2 of .k):nth-last-child(2 of .k)",
+"specificity": [
+0,
+4,
+0
+],
+"matches": [
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 OF .k)",
+"text": ":nth-child(2 OF .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l3",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2of .k)",
+"text": ":nth-child(2of .k)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected an An+B argument, got '2of'"
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of)",
+"text": ":nth-child(2 of)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected a selector, got ')'"
+},
+{
+"page": "page2",
+"selector": ":nth-child(of .k)",
+"text": ":nth-child(of .k)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected an An+B argument, got 'of'"
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of .k,)",
+"text": ":nth-child(2 of .k,)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected a selector, got ')'"
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of .k, :foo)",
+"text": ":nth-child(2 of .k, :foo)",
+"specificity": [
+0,
+2,
+0
+],
+"error": "SelectorError: The pseudo-class :foo is not supported"
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of ::before)",
+"text": ":nth-child(2 of ::before)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: The pseudo-element ::before is not allowed inside :nth-child()"
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of :is(.k, .j))",
+"text": ":nth-child(2 of :is(.k, .j))",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l3",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of :has(b))",
+"text": ":nth-child(2 of :has(b))",
+"specificity": [
+0,
+1,
+1
+],
+"matches": []
+},
+{
+"page": "page2",
+"selector": ":nth-of-type(2 of .k)",
+"text": ":nth-of-type(2 of .k)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected an An+B argument, got 'of'"
+},
+{
+"page": "page2",
+"selector": ":nth-last-of-type(1 of .k)",
+"text": ":nth-last-of-type(1 of .k)",
+"specificity": [
+0,
+0,
+0
+],
+"error": "SelectorError: Expected an An+B argument, got 'of'"
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of #l3 #l3)",
+"text": ":nth-child(1 of #l3 #l3)",
+"specificity": [
+2,
+1,
+0
+],
+"matches": []
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of .k .j, #dv p)",
+"text": ":nth-child(1 of .k .j, #dv p)",
+"specificity": [
+1,
+1,
+1
+],
+"matches": [
+"q1"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of li:nth-child(2 of .k))",
+"text": ":nth-child(2 of li:nth-child(2 of .k))",
+"specificity": [
+0,
+3,
+1
+],
+"matches": []
+},
+{
+"page": "page2",
+"selector": ":nth-child( 2 of .k )",
+"text": ":nth-child(2 of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l3",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2n of .k)",
+"text": ":nth-child(2n of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l3",
+"l6",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(+2 of .k)",
+"text": ":nth-child(+2 of .k)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"l3",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of *)",
+"text": ":nth-child(2 of *)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"html0/body1",
+"l2",
+"dv",
+"q2"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of :where(#l3))",
+"text": ":nth-child(1 of :where(#l3))",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"l3"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of :is(#l3, p))",
+"text": ":nth-child(1 of :is(#l3, p))",
+"specificity": [
+1,
+1,
+0
+],
+"matches": [
+"l3",
+"q1"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(1 of .k:not(#l1))",
+"text": ":nth-child(1 of .k:not(#l1))",
+"specificity": [
+1,
+2,
+0
+],
+"matches": [
+"l3",
+"q1"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of .k) span",
+"text": ":nth-child(2 of .k) span",
+"specificity": [
+0,
+2,
+1
+],
+"matches": []
+},
+{
+"page": "page2",
+"selector": "li:nth-child(2 of .K)",
+"text": "li:nth-child(2 of .K)",
+"specificity": [
+0,
+2,
+1
+],
+"matches": [
+"l3"
+]
+},
+{
+"page": "page2",
+"selector": ":nth-child(2 of LI)",
+"text": ":nth-child(2 of LI)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"l2"
+]
+},
+{
+"page": "page3",
+"selector": ":first-child",
+"text": ":first-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":last-child",
+"text": ":last-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":only-child",
+"text": ":only-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"a1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-child(1)",
+"text": ":nth-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-child(2)",
+"text": ":nth-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"html0/body1",
+"b",
+"b2",
+"c2"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-last-child(1)",
+"text": ":nth-last-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-last-child(2)",
+"text": ":nth-last-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0",
+"html0/head0/title0",
+"b1",
+"c3",
+"f"
+]
+},
+{
+"page": "page3",
+"selector": ":first-of-type",
+"text": ":first-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":last-of-type",
+"text": ":last-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":only-of-type",
+"text": ":only-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-of-type(1)",
+"text": ":nth-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-last-of-type(1)",
+"text": ":nth-last-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": "h3 + p",
+"text": "h3 + p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page3",
+"selector": "h3 ~ p",
+"text": "h3 ~ p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page3",
+"selector": "b + i",
+"text": "b + i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page3",
+"selector": "b ~ i",
+"text": "b ~ i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page3",
+"selector": ":empty",
+"text": ":empty",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"e"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-child(1 of p)",
+"text": ":nth-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b1",
+"c2"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-last-child(1 of p)",
+"text": ":nth-last-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b2",
+"c2"
+]
+},
+{
+"page": "page3",
+"selector": ":has(+ p)",
+"text": ":has(+ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page3",
+"selector": ":has(~ p)",
+"text": ":has(~ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page3",
+"selector": ":has(> p:first-child)",
+"text": ":has(> p:first-child)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a",
+"b"
+]
+},
+{
+"page": "page3",
+"selector": "em:only-child",
+"text": "em:only-child",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"f1",
+"g1"
+]
+},
+{
+"page": "page3",
+"selector": ":root",
+"text": ":root",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0"
+]
+},
+{
+"page": "page3",
+"selector": "p:first-child + p",
+"text": "p:first-child + p",
+"specificity": [
+0,
+1,
+2
+],
+"matches": [
+"b2"
+]
+},
+{
+"page": "page3",
+"selector": ":nth-child(2 of :first-child, p)",
+"text": ":nth-child(2 of :first-child, p)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"b2",
+"c2"
+]
+},
+{
+"page": "page4",
+"selector": ":first-child",
+"text": ":first-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":last-child",
+"text": ":last-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":only-child",
+"text": ":only-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"a1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-child(1)",
+"text": ":nth-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-child(2)",
+"text": ":nth-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"html0/body1",
+"b",
+"b2",
+"c2"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-last-child(1)",
+"text": ":nth-last-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-last-child(2)",
+"text": ":nth-last-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0",
+"html0/head0/title0",
+"b1",
+"c3",
+"f"
+]
+},
+{
+"page": "page4",
+"selector": ":first-of-type",
+"text": ":first-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":last-of-type",
+"text": ":last-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":only-of-type",
+"text": ":only-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-of-type(1)",
+"text": ":nth-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-last-of-type(1)",
+"text": ":nth-last-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": "h3 + p",
+"text": "h3 + p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page4",
+"selector": "h3 ~ p",
+"text": "h3 ~ p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page4",
+"selector": "b + i",
+"text": "b + i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page4",
+"selector": "b ~ i",
+"text": "b ~ i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page4",
+"selector": ":empty",
+"text": ":empty",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"e"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-child(1 of p)",
+"text": ":nth-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b1",
+"c2"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-last-child(1 of p)",
+"text": ":nth-last-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b2",
+"c2"
+]
+},
+{
+"page": "page4",
+"selector": ":has(+ p)",
+"text": ":has(+ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page4",
+"selector": ":has(~ p)",
+"text": ":has(~ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page4",
+"selector": ":has(> p:first-child)",
+"text": ":has(> p:first-child)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a",
+"b"
+]
+},
+{
+"page": "page4",
+"selector": "em:only-child",
+"text": "em:only-child",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"f1",
+"g1"
+]
+},
+{
+"page": "page4",
+"selector": ":root",
+"text": ":root",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0"
+]
+},
+{
+"page": "page4",
+"selector": "p:first-child + p",
+"text": "p:first-child + p",
+"specificity": [
+0,
+1,
+2
+],
+"matches": [
+"b2"
+]
+},
+{
+"page": "page4",
+"selector": ":nth-child(2 of :first-child, p)",
+"text": ":nth-child(2 of :first-child, p)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"b2",
+"c2"
+]
+},
+{
+"page": "page5",
+"selector": ":first-child",
+"text": ":first-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":last-child",
+"text": ":last-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":only-child",
+"text": ":only-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"a1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-child(1)",
+"text": ":nth-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-child(2)",
+"text": ":nth-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"html0/body1",
+"b",
+"b2",
+"c2"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-last-child(1)",
+"text": ":nth-last-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-last-child(2)",
+"text": ":nth-last-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0",
+"html0/head0/title0",
+"b1",
+"c3",
+"f"
+]
+},
+{
+"page": "page5",
+"selector": ":first-of-type",
+"text": ":first-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":last-of-type",
+"text": ":last-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":only-of-type",
+"text": ":only-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-of-type(1)",
+"text": ":nth-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-last-of-type(1)",
+"text": ":nth-last-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": "h3 + p",
+"text": "h3 + p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page5",
+"selector": "h3 ~ p",
+"text": "h3 ~ p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page5",
+"selector": "b + i",
+"text": "b + i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page5",
+"selector": "b ~ i",
+"text": "b ~ i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page5",
+"selector": ":empty",
+"text": ":empty",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-child(1 of p)",
+"text": ":nth-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b1",
+"c2"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-last-child(1 of p)",
+"text": ":nth-last-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b2",
+"c2"
+]
+},
+{
+"page": "page5",
+"selector": ":has(+ p)",
+"text": ":has(+ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page5",
+"selector": ":has(~ p)",
+"text": ":has(~ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page5",
+"selector": ":has(> p:first-child)",
+"text": ":has(> p:first-child)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a",
+"b"
+]
+},
+{
+"page": "page5",
+"selector": "em:only-child",
+"text": "em:only-child",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"f1",
+"g1"
+]
+},
+{
+"page": "page5",
+"selector": ":root",
+"text": ":root",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0"
+]
+},
+{
+"page": "page5",
+"selector": "p:first-child + p",
+"text": "p:first-child + p",
+"specificity": [
+0,
+1,
+2
+],
+"matches": [
+"b2"
+]
+},
+{
+"page": "page5",
+"selector": ":nth-child(2 of :first-child, p)",
+"text": ":nth-child(2 of :first-child, p)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"b2",
+"c2"
+]
+},
+{
+"page": "page6",
+"selector": ":first-child",
+"text": ":first-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":last-child",
+"text": ":last-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":only-child",
+"text": ":only-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"a1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-child(1)",
+"text": ":nth-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-child(2)",
+"text": ":nth-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"html0/body1",
+"b",
+"b2",
+"c2"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-last-child(1)",
+"text": ":nth-last-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-last-child(2)",
+"text": ":nth-last-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0",
+"html0/head0/title0",
+"b1",
+"c3",
+"f"
+]
+},
+{
+"page": "page6",
+"selector": ":first-of-type",
+"text": ":first-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":last-of-type",
+"text": ":last-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":only-of-type",
+"text": ":only-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-of-type(1)",
+"text": ":nth-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-last-of-type(1)",
+"text": ":nth-last-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": "h3 + p",
+"text": "h3 + p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page6",
+"selector": "h3 ~ p",
+"text": "h3 ~ p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page6",
+"selector": "b + i",
+"text": "b + i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page6",
+"selector": "b ~ i",
+"text": "b ~ i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page6",
+"selector": ":empty",
+"text": ":empty",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-child(1 of p)",
+"text": ":nth-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b1",
+"c2"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-last-child(1 of p)",
+"text": ":nth-last-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b2",
+"c2"
+]
+},
+{
+"page": "page6",
+"selector": ":has(+ p)",
+"text": ":has(+ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page6",
+"selector": ":has(~ p)",
+"text": ":has(~ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page6",
+"selector": ":has(> p:first-child)",
+"text": ":has(> p:first-child)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a",
+"b"
+]
+},
+{
+"page": "page6",
+"selector": "em:only-child",
+"text": "em:only-child",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"f1",
+"g1"
+]
+},
+{
+"page": "page6",
+"selector": ":root",
+"text": ":root",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0"
+]
+},
+{
+"page": "page6",
+"selector": "p:first-child + p",
+"text": "p:first-child + p",
+"specificity": [
+0,
+1,
+2
+],
+"matches": [
+"b2"
+]
+},
+{
+"page": "page6",
+"selector": ":nth-child(2 of :first-child, p)",
+"text": ":nth-child(2 of :first-child, p)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"b2",
+"c2"
+]
+},
+{
+"page": "page7",
+"selector": ":first-child",
+"text": ":first-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":last-child",
+"text": ":last-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":only-child",
+"text": ":only-child",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"a1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-child(1)",
+"text": ":nth-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"a",
+"a1",
+"b1",
+"c1",
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-child(2)",
+"text": ":nth-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"html0/body1",
+"b",
+"b2",
+"c2"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-last-child(1)",
+"text": ":nth-last-child(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-last-child(2)",
+"text": ":nth-last-child(2)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0",
+"html0/head0/title0",
+"b1",
+"c3",
+"f"
+]
+},
+{
+"page": "page7",
+"selector": ":first-of-type",
+"text": ":first-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":last-of-type",
+"text": ":last-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":only-of-type",
+"text": ":only-of-type",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-of-type(1)",
+"text": ":nth-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a",
+"a1",
+"b1",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-last-of-type(1)",
+"text": ":nth-last-of-type(1)",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0",
+"html0/head0",
+"html0/head0/title0",
+"html0/head0/meta1",
+"html0/body1",
+"a1",
+"b2",
+"c1",
+"c2",
+"c3",
+"c4",
+"f1",
+"g",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": "h3 + p",
+"text": "h3 + p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page7",
+"selector": "h3 ~ p",
+"text": "h3 ~ p",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c2"
+]
+},
+{
+"page": "page7",
+"selector": "b + i",
+"text": "b + i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page7",
+"selector": "b ~ i",
+"text": "b ~ i",
+"specificity": [
+0,
+0,
+2
+],
+"matches": [
+"c4"
+]
+},
+{
+"page": "page7",
+"selector": ":empty",
+"text": ":empty",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0/head0/meta1",
+"e"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-child(1 of p)",
+"text": ":nth-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b1",
+"c2"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-last-child(1 of p)",
+"text": ":nth-last-child(1 of p)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a1",
+"b2",
+"c2"
+]
+},
+{
+"page": "page7",
+"selector": ":has(+ p)",
+"text": ":has(+ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page7",
+"selector": ":has(~ p)",
+"text": ":has(~ p)",
+"specificity": [
+0,
+0,
+1
+],
+"matches": [
+"b1",
+"c1"
+]
+},
+{
+"page": "page7",
+"selector": ":has(> p:first-child)",
+"text": ":has(> p:first-child)",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"a",
+"b"
+]
+},
+{
+"page": "page7",
+"selector": "em:only-child",
+"text": "em:only-child",
+"specificity": [
+0,
+1,
+1
+],
+"matches": [
+"f1",
+"g1"
+]
+},
+{
+"page": "page7",
+"selector": ":root",
+"text": ":root",
+"specificity": [
+0,
+1,
+0
+],
+"matches": [
+"html0"
+]
+},
+{
+"page": "page7",
+"selector": "p:first-child + p",
+"text": "p:first-child + p",
+"specificity": [
+0,
+1,
+2
+],
+"matches": [
+"b2"
+]
+},
+{
+"page": "page7",
+"selector": ":nth-child(2 of :first-child, p)",
+"text": ":nth-child(2 of :first-child, p)",
+"specificity": [
+0,
+2,
+0
+],
+"matches": [
+"b2",
+"c2"
+]
+}
+]
+}

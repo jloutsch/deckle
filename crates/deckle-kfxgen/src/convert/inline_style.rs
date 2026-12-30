@@ -373,18 +373,20 @@ pub fn make_turn_flag(serial: i64, mode: &str, turned: &str, spans: &[Span]) -> 
     )
 }
 
-/// ("bidi", (serial, depth, ((key, value), ...))), the keys sorted (#710).
-pub fn make_bidi_flag(serial: i64, depth: i64, keys: &[(&str, &str)]) -> Flag {
+/// ("bidi", (serial, depth, ((key, value), ...))), the keys sorted (#710): border, direction,
+/// lang, padding, unicode_bidi, those set (#859). Each key is there once, so sorting the pairs
+/// is sorting the keys.
+pub fn make_bidi_flag(serial: i64, depth: i64, keys: &[(&str, PyValue)]) -> Flag {
     let mut keys = keys.to_vec();
-    keys.sort();
+    keys.sort_by(|a, b| a.0.cmp(b.0));
     pair(
         BIDI_FLAG,
         PyValue::Tuple(vec![
             PyValue::Int(serial),
             PyValue::Int(depth),
             PyValue::Tuple(
-                keys.iter()
-                    .map(|(k, v)| PyValue::Tuple(vec![text(k), text(v)]))
+                keys.into_iter()
+                    .map(|(k, v)| PyValue::Tuple(vec![text(k), v]))
                     .collect(),
             ),
         ]),
@@ -808,7 +810,7 @@ pub fn parse_css_length(value: &str, negative: bool) -> Option<(String, &'static
     let factor = match unit.as_str() {
         "in" => Some((72.0, "pt")),
         "cm" => Some((10.0, "mm")),
-        "ex" => Some((0.44, "em")),
+        "ex" => Some((EX_AS_EM, "em")),
         _ => None,
     };
     let (mut mag, unit) = match factor {
@@ -822,6 +824,41 @@ pub fn parse_css_length(value: &str, negative: bool) -> Option<(String, &'static
     }
     // Every unit the pattern takes, lowered, is one the table has.
     kfx_unit(unit).map(|sym| (mag, sym))
+}
+
+/// `_UNIT_AS["ex"]`: 1ex is 0.44em, as Kindle Previewer 4.0.3 reads it (#486).
+const EX_AS_EM: f64 = 0.44;
+
+/// `ex_as_em(value)` (3b4340d): `value` with an ex length written in em, as
+/// [`parse_css_length`] reads ex, else `value` as it is. The length is
+/// `\s*([-+]?(?:\d+(?:\.\d+)?|\.\d+))ex\s*`, matched whole, `re.I`, its digits and white space
+/// of any script; one whose magnitude is no finite number (400 digits) is left as it is. The
+/// magnitude is written to four places, trailing zeros and point taken off: `-0.0001ex` is
+/// `-0em`.
+pub fn ex_as_em(value: &str) -> Cow<'_, str> {
+    let digits = |s: &str| s.find(|c| !is_decimal(c)).unwrap_or(s.len());
+    let s = value.trim_start_matches(py::is_space);
+    let sign = usize::from(s.starts_with(['+', '-']));
+    let body = &s[sign..];
+    let whole = digits(body);
+    let end = match body[whole..].strip_prefix('.') {
+        Some(frac) if digits(frac) > 0 => whole + 1 + digits(frac),
+        // "1." is no number, and nothing else can follow the digits but "ex".
+        Some(_) => return Cow::Borrowed(value),
+        None if whole == 0 => return Cow::Borrowed(value),
+        None => whole,
+    };
+    let rest = &body[end..];
+    let is_ex = rest.get(..2).is_some_and(|u| u.eq_ignore_ascii_case("ex"))
+        && rest[2..].chars().all(py::is_space);
+    let Some(n) = is_ex.then(|| number(&s[..sign + end])).flatten() else {
+        return Cow::Borrowed(value);
+    };
+    // Rounded half to even on the exact value, as Python's `:.4f`; never infinite, as n is
+    // finite and the factor under 1.
+    let mag = format!("{:.4}", n * EX_AS_EM);
+    let mag = mag.trim_end_matches('0').trim_end_matches('.');
+    Cow::Owned(format!("{mag}em"))
 }
 
 /// `number(text)`: `text` as a finite float, or None (b6d1fa5). A pattern such as `[\d.]+`
@@ -2012,7 +2049,7 @@ mod tests {
         // isdigit() and int() read any decimal digit.
         assert_eq!(nested_shift(&f("sub@\u{661}")), Some(("sub", 1, false)));
         assert_eq!(
-            make_bidi_flag(3, 1, &[("lang", "fr"), ("direction", "rtl")]).to_py(),
+            make_bidi_flag(3, 1, &[("lang", s("fr")), ("direction", s("rtl"))]).to_py(),
             PyValue::Tuple(vec![
                 s("bidi"),
                 PyValue::Tuple(vec![
@@ -2024,6 +2061,31 @@ mod tests {
                     ]),
                 ]),
             ])
+        );
+        // kfxgen cbdec7b's five keys, sorted: border, direction, lang, padding, unicode_bidi.
+        let keys = [
+            ("unicode_bidi", s("isolate")),
+            ("padding", PyValue::Tuple(Vec::new())),
+            ("lang", s("he")),
+            ("direction", s("rtl")),
+            ("border", PyValue::Tuple(Vec::new())),
+        ];
+        let PyValue::Tuple(flag) = make_bidi_flag(1, 1, &keys).to_py() else {
+            panic!("a tuple")
+        };
+        let PyValue::Tuple(value) = &flag[1] else {
+            panic!("a tuple")
+        };
+        let PyValue::Tuple(pairs) = &value[2] else {
+            panic!("a tuple")
+        };
+        let names: Vec<&str> = pairs
+            .iter()
+            .filter_map(|p| p.as_list()?.first()?.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["border", "direction", "lang", "padding", "unicode_bidi"]
         );
     }
 

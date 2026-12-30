@@ -136,8 +136,10 @@ pub(crate) fn build_chapter_content(
             );
         let runs_in = !toc && title_runs_in(blocks, &title);
         let in_table = !toc && title_in_table(blocks, &title);
-        let heading_near_start =
-            !toc && title_spans.is_none() && heading_near_start(blocks, &title);
+        // A page kfxgen prints at one size of its own weighs only bold (kfxgen 7f1a1dc).
+        let heading_near_start = !toc
+            && title_spans.is_none()
+            && heading_near_start(blocks, &title, chapter.font_size == 1.0);
         let label_over_blocks = !toc && label_blocks(&unboxed(blocks), &title) > 1;
         let omit_heading = chapter.is_cover
             || py::strip(&title).is_empty()
@@ -679,7 +681,7 @@ pub(crate) fn build_chapter_content(
                 &base,
                 &body_anchor_map,
                 &popups,
-            );
+            )?;
             writing::place_rubies(
                 &chunk.spans,
                 &mut runs,

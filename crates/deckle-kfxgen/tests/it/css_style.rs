@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Style values (phase 2 plan Task 10): what Calibre 9.18's `Style[prop]` gives kfxgen for each
+//! Style values (phase 2 plan Task 10): what Calibre's `Style[prop]` gives kfxgen for each
 //! element of the flattened files, against `computed` in the dumps under
 //! `fixtures/kfxgen/cascade/` (`styles/NNN.json`; [`check_computed`], run on `read_book` by
 //! `book.rs` and `corpus_cascade.rs`), and the cost of asking for them all on large pages.
@@ -339,12 +339,12 @@ fn colours_and_backgrounds() {
     let styles = Styles::new(&dom, &flat, &DEFAULT_PROFILE);
     let kids = dom.children(body(&dom));
     let (a, b, c) = (kids[0], kids[1], kids[2]);
-    // A colour css_parser's CSS 2.1 profile does not read is black.
+    // A colour calibre 9.21 does not read (kgcss `is_color`) is black.
     assert_eq!(
         styles.computed(a, "color").unwrap(),
         Value::Text("black".to_owned())
     );
-    // As css_parser writes it.
+    // As kgcss writes it (probed in calibre 9.21: `rgb(1,2,3)` is `rgb(1, 2, 3)`).
     assert_eq!(
         styles.computed(b, "color").unwrap(),
         Value::Text("rgb(1, 2, 3)".to_owned())
@@ -484,4 +484,32 @@ fn every_value_of_a_wide_page_cost() {
     let (dom, flat) = big_page(0, 100_000);
     let numbers = every_value("100,000 wide", &dom, &flat);
     assert!(numbers > 1_000_000, "{numbers}");
+}
+
+/// An upper-case unit is not a unit to `Style` (`UNIT_RE` is case-sensitive) once calibre 9.21
+/// keeps the case kgcss read: `width: 10PX` computes 1600 and `height: 1EM` 1200, and
+/// `margin-top: -0.25EM` comes back as its text. Values from calibre 9.21's `Style` on
+/// `css_quirks` (`fixtures/kfxgen/cascade/css_quirks/styles/001.json`, `p.v2` and `p.v5`).
+#[test]
+fn upper_case_units_compute_as_calibre_9_21_does() {
+    let (dom, flat) = flat_page(
+        "",
+        "<p class=\"v2\">x</p><p class=\"v5\">y</p>",
+        "p.v2 { width: 10PX; height: 1EM } p.v5 { margin-top: -0.25EM }",
+    );
+    let styles = Styles::new(&dom, &flat, &DEFAULT_PROFILE);
+    let kids = dom.children(body(&dom));
+    assert_eq!(styles.get(kids[0], "width"), Some("10PX"));
+    assert_eq!(
+        styles.computed(kids[0], "width").unwrap(),
+        Value::Pt(1600.0)
+    );
+    assert_eq!(
+        styles.computed(kids[0], "height").unwrap(),
+        Value::Pt(1200.0)
+    );
+    assert_eq!(
+        styles.computed(kids[1], "margin-top").unwrap(),
+        Value::Text("-0.25EM".to_owned())
+    );
 }

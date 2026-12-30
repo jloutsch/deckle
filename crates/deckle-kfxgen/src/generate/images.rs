@@ -809,6 +809,36 @@ fn parse_size_hint(hint: &str) -> Result<Option<(char, f64)>, GenerateError> {
     Ok(Some((axis, py::round(pct.min(100.0), 3))))
 }
 
+/// `_height_as_width_pct` (58b06a0): the width in % of a `w` × `h` picture sized only by a
+/// height length, the width its shape makes in points (`_WIDTH_PT`: 1em 12pt, 1px 0.45pt)
+/// over the page, capped at 100 and rounded as [`up`] rounds it (Previewer 4.0.3, kfxgen
+/// #848). None for a hint of another axis or unit (`h=0%` too), a size the picture lacks, a
+/// height of 0, a plain picture in vertical text (#761), or a width that rounds to 0, which
+/// kfxgen's `or` also passes over to the pixel rule. A height of 400 digits is infinite
+/// points: 100.
+fn height_as_width_pct(
+    p: &Picture,
+    w: Option<f64>,
+    h: Option<f64>,
+) -> Result<Option<f64>, GenerateError> {
+    let Some(m) = SIZE_HINT.captures(p.size.as_deref().unwrap_or("")) else {
+        return Ok(None);
+    };
+    let unit = m.get(3).map_or("px", |u| u.as_str());
+    let (Some(w), Some(h)) = (w.filter(|&w| w != 0.0), h.filter(|&h| h != 0.0)) else {
+        return Ok(None);
+    };
+    if &m[1] != "h" || !matches!(unit, "px" | "em" | "pt") || p.plain {
+        return Ok(None);
+    }
+    let pt = number_of(&m[2])? * width_pt(unit);
+    if pt <= 0.0 {
+        return Ok(None);
+    }
+    let pct = up(pt * w / h / page_pt() * 100.0)?;
+    Ok(Some(pct).filter(|&pct| pct != 0.0))
+}
+
 /// A picture style's size: `_image_size_key` (:7029).
 type SizeKey = (char, f64);
 
@@ -1173,13 +1203,22 @@ impl ImageStyles {
         Ok(('h', up(pt / page_pt() * 100.0)?))
     }
 
-    /// `_image_size_key` (:7029): the markup's size, else the picture's own width against
-    /// the column, `min(100, px / 512 * 100)` (#467), px / 640 in a vertical book (#754).
+    /// `_image_size_key` (:7029): the markup's size, else the width a height length gives
+    /// the picture's shape ([`height_as_width_pct`], 58b06a0), else the picture's own width
+    /// against the column, `min(100, px / 512 * 100)` (#467), px / 640 in a vertical book
+    /// (#754).
     fn size_key(&self, p: &Picture) -> Result<SizeKey, GenerateError> {
         if let Some(hint) = parse_size_hint(p.size.as_deref().unwrap_or(""))? {
             return Ok(hint);
         }
-        let w = self.resource_dims.get(&p.resource).and_then(|d| d.0);
+        let (w, h) = self
+            .resource_dims
+            .get(&p.resource)
+            .copied()
+            .unwrap_or_default();
+        if let Some(pct) = height_as_width_pct(p, w, h)? {
+            return Ok(('w', pct));
+        }
         Ok(match w {
             Some(w) if w != 0.0 => ('w', py::round((w / column_px() * 100.0).min(100.0), 3)),
             _ => ('w', 100.0),
@@ -1507,7 +1546,108 @@ pub(crate) fn push_preserved(
 
 #[cfg(test)]
 mod tests {
-    use super::up;
+    use super::{Picture, height_as_width_pct, up};
+    use crate::generate::page_scale::page_width;
+
+    /// A block picture of the token size `size`.
+    fn sized(size: &str) -> Picture {
+        Picture {
+            resource: "r".into(),
+            alt: String::new(),
+            size: Some(size.into()),
+            float: None,
+            inline: false,
+            plain: false,
+            box_align: None,
+            height: None,
+            upright: false,
+            own_margins: [None, None],
+            own_centre: None,
+            place: None,
+            clear: None,
+        }
+    }
+
+    fn pct(size: &str, w: f64, h: f64) -> Option<f64> {
+        height_as_width_pct(&sized(size), Some(w), Some(h)).unwrap()
+    }
+
+    /// kfxgen 58b06a0's `test_height_length_gives_the_width_of_its_shape` and
+    /// `test_floated_height_length_gives_the_width_of_its_shape` (Previewer 4.0.3's widths,
+    /// probe P848), and what its `_height_as_width_pct` gives for the rest, run on the 384pt
+    /// and 480pt pages.
+    #[test]
+    fn a_height_length_gives_the_width_of_its_shape() {
+        for (size, w, h, want) in [
+            ("h=2.64em", 600.0, 400.0, 12.375),
+            ("h=100px", 614.0, 400.0, 17.988),
+            ("h=48pt", 616.0, 400.0, 19.25),
+            ("h=40em", 600.0, 400.0, 100.0),
+            // The float's size key is this one too.
+            ("h=2.64em", 628.0, 400.0, 12.953),
+            ("h=6em", 602.0, 400.0, 28.219),
+            ("h=20em", 604.0, 400.0, 94.375),
+            ("h=100", 620.0, 400.0, 18.164),
+            ("h=2.64em", 422.0, 600.0, 5.803),
+            ("h=2.64em\n", 600.0, 400.0, 12.375),
+            // `\d` and `float()` take any script's digits.
+            ("h=\u{661}em", 600.0, 400.0, 4.688),
+        ] {
+            assert_eq!(pct(size, w, h), Some(want), "{size:?} on {w}x{h}");
+        }
+        // A vertical book's 480pt page.
+        let _page = page_width(480.0);
+        for (size, w, h, want) in [
+            ("h=2.64em", 600.0, 400.0, 9.9),
+            ("h=100px", 614.0, 400.0, 14.391),
+            ("h=48pt", 616.0, 400.0, 15.4),
+            ("h=2.64em", 628.0, 400.0, 10.362),
+            ("h=2.64em", 422.0, 600.0, 4.642),
+            ("h=40em", 600.0, 400.0, 100.0),
+        ] {
+            assert_eq!(pct(size, w, h), Some(want), "480pt: {size:?} on {w}x{h}");
+        }
+    }
+
+    /// A height of nothing, of another axis or unit, a size the picture lacks, a width that
+    /// rounds to 0, and a plain picture in vertical text keep the pixel rule (None); a height
+    /// of 400 digits, infinite points, is 100, as in kfxgen.
+    #[test]
+    fn heights_that_keep_the_pixel_rule() {
+        for size in [
+            "h=0%",
+            "h=0",
+            "h=0em",
+            "h=50%",
+            "w=2em",
+            "h=2.64rem",
+            "h=",
+            "",
+        ] {
+            assert_eq!(pct(size, 600.0, 400.0), None, "{size:?}");
+        }
+        assert_eq!(pct("h=0.0001px", 600.0, 400.0), None);
+        let p = sized("h=2.64em");
+        assert_eq!(height_as_width_pct(&p, None, Some(400.0)).unwrap(), None);
+        assert_eq!(
+            height_as_width_pct(&p, Some(600.0), Some(0.0)).unwrap(),
+            None
+        );
+        assert_eq!(
+            height_as_width_pct(&p, Some(0.0), Some(400.0)).unwrap(),
+            None
+        );
+        let plain = Picture { plain: true, ..p };
+        assert_eq!(
+            height_as_width_pct(&plain, Some(600.0), Some(400.0)).unwrap(),
+            None
+        );
+        let nines = "9".repeat(400);
+        for unit in ["", "px", "em", "pt"] {
+            let size = format!("h={nines}{unit}");
+            assert_eq!(pct(&size, 600.0, 400.0), Some(100.0), "{unit}");
+        }
+    }
 
     /// `_up` of -inf raises in kfxgen (`Decimal.quantize` of an infinity): an error here, not
     /// a panic. NaN is 100, as `min(100.0, nan)` is in Python.

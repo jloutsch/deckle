@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use super::chapters::Block;
 use super::chunks::{Chunk, InCell, Marker, Node};
 use super::styles::Clear;
-use super::tables::{Border, Cell, ColumnWidths, Padding, Table, dedupe};
+use super::tables::{Border, Cell, ColumnWidths, Padding, Spacing, Table, dedupe};
 use super::writing::Bidi;
 
 /// What a cell's `$157` is made from (:6063).
@@ -30,6 +30,9 @@ pub(crate) struct CellInfo {
 pub(crate) struct TableOpen {
     pub zoom: bool,
     pub border: Option<Border>,
+    /// `collapse` and `spacing` (#850).
+    pub collapse: bool,
+    pub spacing: [Option<Spacing>; 2],
     pub column_widths: Option<ColumnWidths>,
     pub width: Option<f64>,
     pub bidi: Option<Bidi>,
@@ -79,15 +82,19 @@ pub(crate) fn emit_table_chunks(block: &Block, t: &Table, chunks: &mut Vec<Chunk
         .cloned()
         .collect();
     let open_at = chunks.len();
-    chunks.push(Chunk::marker(Marker::Open(Node::Table(TableOpen {
-        zoom: has_zoom(t),
-        border: t.border.clone(),
-        column_widths: t.column_widths.clone(),
-        width: t.width,
-        bidi: t.bidi.clone(),
-        horizontal: t.horizontal,
-        clear: block.clear, // (#381)
-    }))));
+    chunks.push(Chunk::marker(Marker::Open(Node::Table(Box::new(
+        TableOpen {
+            zoom: has_zoom(t),
+            border: t.border.clone(),
+            collapse: t.collapse, // (#850)
+            spacing: t.spacing.clone(),
+            column_widths: t.column_widths.clone(),
+            width: t.width,
+            bidi: t.bidi.clone(),
+            horizontal: t.horizontal,
+            clear: block.clear, // (#381)
+        },
+    )))));
     let mut group = None;
     let mut last_row = None;
     // Ids of rows with no cells, skipped.

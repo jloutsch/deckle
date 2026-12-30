@@ -2,12 +2,13 @@
 //! kfxgen's marks on a spine file, made after Calibre's first cascade and before its flattener
 //! (phase 3 Task 5). Calibre's `CSSFlattener` calls the output plugin's
 //! `specialize_css_for_output(item, stylizer)` on each file just before flattening it; kfxgen's
-//! (`plugin/__init__.py`) runs `mark_source_classes`, `mark_link_state_colours` and
-//! `mark_vertical_margins` (`plugin/kfxgen/converter.py`, kfxgen `ad38ec8`; GPL v3, `NOTICE`),
+//! (`plugin/__init__.py`) runs `mark_source_classes`, `mark_link_state_colours`,
+//! `mark_vertical_margins` (`plugin/kfxgen/converter.py`, kfxgen `ad38ec8`; GPL v3, `NOTICE`)
+//! and `mark_table_spacing` (kfxgen `1bf329c`),
 //! which write `data-kfxgen-*` attributes the converter reads once the classes are renamed and
 //! the book's own CSS is gone.
 //!
-//! Hostile input: each function walks the tree once, as a loop. The two that match selectors
+//! Hostile input: each function walks the tree once, as a loop. The three that match selectors
 //! build one [`DocIndex`] of the file each and run each rule's selector once over the whole
 //! file, as the cascade does, never once per element; their steps are charged on from the
 //! first cascade's ([`deckle_limits::MAX_SELECTOR_WORK`] for the file, and through the
@@ -39,6 +40,8 @@ const V_UA: &str = "data-kfxgen-v-ua";
 const HORIZONTAL: &str = "data-kfxgen-horizontal";
 /// On the first vertical-rl element inside such a horizontal one (#247).
 const VERTICAL: &str = "data-kfxgen-vertical";
+/// On a table whose own `border-spacing` the book sets (#850).
+const OWN_SPACING: &str = "data-kfxgen-own-spacing";
 
 /// `_FRONT_MATTER`.
 const FRONT_MATTER: [&str; 5] = [
@@ -78,13 +81,14 @@ const OTHER_STATES: [&str; 14] = [
     "target-within",
 ];
 
-/// `specialize_css_for_output`: the three marks on `dom`, in kfxgen's order, from `first`, the
+/// `specialize_css_for_output`: the four marks on `dom`, in kfxgen's order, from `first`, the
 /// file's first cascade, whose selector steps and units this goes on charging. Run it after
 /// [`crate::css::cascade`] and before [`crate::css::flatten`].
 pub(crate) fn mark(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Error> {
     mark_source_classes(dom);
     mark_link_state_colours(dom, first)?;
-    mark_vertical_margins(dom, first)
+    mark_vertical_margins(dom, first)?;
+    mark_table_spacing(dom, first)
 }
 
 /// `mark_source_classes`: the root marked, and each element's class tokens and `align=` as the
@@ -259,8 +263,9 @@ fn mark_vertical_margins(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Erro
     let mut horizontal = vec![false; n];
     let elements: Vec<NodeId> = dom.subtree(body).filter(|&e| !dom.is_comment(e)).collect();
     // Not charged: their words are fixed, the 8 names of `BOX_PROPS` and values only from
-    // html.css (none longer than 6 bytes, `ua_box_values_are_short`), so at most 262 bytes of
-    // text per element, linear in the elements `MAX_DOM_NODES` already bounds.
+    // html.css (none longer than 7 bytes, `ua_box_values_are_short`: fieldset's `0.625em`), so
+    // at most 270 bytes of text per element, linear in the elements `MAX_DOM_NODES` already
+    // bounds.
     let mut marks: Vec<(NodeId, &str, String)> = Vec::new();
     for e in elements {
         if e != body {
@@ -298,6 +303,52 @@ fn mark_vertical_margins(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Erro
     }
     for (e, name, value) in marks {
         dom.set_attr(e, name, Some(&value));
+    }
+    Ok(())
+}
+
+/// `mark_table_spacing`: each table whose `style` holds `border-spacing` (in any case), or that
+/// a rule of the book's setting `border-spacing` selects, is marked [`OWN_SPACING`]. calibre's
+/// user agent sheet gives every table `border-spacing: 2px`, which a `cellspacing` attribute
+/// beats, and the book's own 2px does not (#850). A selector `Select` refuses is skipped, unlike
+/// in [`mark_vertical_margins`]: kfxgen reads each select inside a `try` in its loop.
+fn mark_table_spacing(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Error> {
+    let tables: Vec<NodeId> = dom
+        .descendants()
+        .filter(|&e| dom.tag(e) == "table")
+        .collect();
+    if tables.is_empty() {
+        return Ok(());
+    }
+    let mut own = vec![false; dom.node_count()];
+    for &e in &tables {
+        let style = dom.attr(e, "style").unwrap_or("").to_lowercase();
+        own[e.index()] = style.contains("border-spacing");
+    }
+    // `not rule[0] or rule[0][0] == 0`: a sort key is never empty, so the user agent's.
+    let spacing: Vec<_> = (first.rules.iter())
+        .filter(|r| {
+            r.origin != Origin::UserAgent && r.decls.iter().any(|(k, _)| k == "border-spacing")
+        })
+        .collect();
+    // No such rule: no index to build, and nothing to charge.
+    if !spacing.is_empty() {
+        let index = DocIndex::new(dom);
+        index.spend(first.spent.work);
+        for r in spacing {
+            let Parsed::Ok { selector, .. } = parse_selector(&r.selector) else {
+                continue;
+            };
+            for e in select(&selector, dom, &index)? {
+                own[e.index()] = true;
+            }
+        }
+        first.spent.work = index.work();
+    }
+    for e in tables {
+        if own[e.index()] {
+            dom.set_attr(e, OWN_SPACING, Some("1"));
+        }
     }
     Ok(())
 }
@@ -493,6 +544,38 @@ mod tests {
         ));
     }
 
+    /// 10,000 tables under 1,000 `border-spacing` rules, each a class's (`table.cN`, 10 tables
+    /// each): the mark runs each rule's selector through the file's index and charges what it
+    /// walks on from the first cascade, 20,000 steps here. The bound of 3 steps a table fails if
+    /// the mark charged nothing, or if a rule's select walked the whole file (30 million steps).
+    #[test]
+    fn table_spacing_mark_charges_work_in_proportion_to_the_tables() {
+        let tables: String = (0..10_000)
+            .map(|i| {
+                format!(
+                    r#"<table class="c{}"><tr><td>t{i}</td></tr></table>"#,
+                    i % 1_000
+                )
+            })
+            .collect();
+        let page = format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>{tables}</body></html>"#
+        );
+        let css: String = (0..1_000)
+            .map(|k| format!("table.c{k} {{ border-spacing: {}px }}\n", k % 7))
+            .collect();
+        let (mut dom, mut first) = cascaded(&page, &css);
+        let before = first.spent.work;
+        mark_table_spacing(&mut dom, &mut first).unwrap();
+        let charged = first.spent.work - before;
+        assert!(charged > 0 && charged <= 3 * 10_000, "charged {charged}");
+        let marked = dom
+            .descendants()
+            .filter(|&e| dom.attr(e, OWN_SPACING) == Some("1"))
+            .count();
+        assert_eq!(marked, 10_000);
+    }
+
     fn first_of<'a>(dom: &'a Dom, tag: &str, name: &str) -> Option<&'a str> {
         let e = dom.descendants().find(|&e| dom.tag(e) == tag)?;
         dom.attr(e, name)
@@ -526,7 +609,7 @@ mod tests {
             .filter(|(k, _)| BOX_PROPS.contains(&k.as_str()))
             .map(|(_, d)| d.value.len())
             .max();
-        assert_eq!(longest, Some(6));
+        assert_eq!(longest, Some(7));
     }
 
     #[test]

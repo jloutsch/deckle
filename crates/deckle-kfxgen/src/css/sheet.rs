@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A stylesheet's text to the rules Calibre's Stylizer holds (`stylizer.py`
 //! `StylizerRules.__init__` and `flatten_rule`), with its imports inlined as Calibre reads a
-//! book's sheets (`base.py` `_parse_css`, css_parser's `resolveImports`).
+//! book's sheets (`base.py` `_parse_css`, kgcss's `resolve_imports`).
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -16,14 +16,22 @@ use cssparser::{
 use regex::{Captures, Regex};
 
 use super::budget::{Budget, TEXT_UNIT, decl_units};
-use super::media::{media_list_valid, media_ok};
+use super::media::media_ok;
 use super::selector::parse_list;
-use super::value::{abshref, declarations, import_key, rel_join};
-use super::{Decls, Error, Origin, Rule, Sheet};
+use super::value::{
+    AfterRule, MAX_NESTING, abshref, declarations, import_key, read_value, rel_join,
+};
+use super::{Decls, Error, Origin, PageRule, Rule, Sheet};
 
-/// How deep imports are followed: an `@import` in the eighth imported sheet down is dropped
-/// (DIVERGENCES.md, "Imports more than 8 deep").
-const MAX_IMPORT_DEPTH: usize = 8;
+/// How many sheets of an import cycle are followed, from the first sheet of the cycle: calibre
+/// 9.21 re-reads a sheet each time a cycle comes back to it, until Python's recursion limit
+/// stops it, which on `css_quirks` was 138 sheets (69 of each of two). The import that would
+/// make the 139th is dropped (DIVERGENCES.md, "Import cycles").
+const CYCLE_SHEETS: usize = 138;
+
+/// How deep a chain of imports is followed, cycles or not: an `@import` in the 256th imported
+/// sheet down is dropped (DIVERGENCES.md, "Imports more than 256 deep").
+const MAX_IMPORT_DEPTH: usize = 256;
 
 /// `preprocess.py` `CSSPreProcessor.MS_PAT`: a declaration of Microsoft Office's (`mso-`,
 /// `panose-`, `text-underline`, `tab-interval`) after the start of a line, a `;` or a `{`.
@@ -62,9 +70,10 @@ fn preprocess(text: &str) -> Cow<'_, str> {
 /// address is asked for once.
 ///
 /// Imported rules come before the sheet's own, nested ones first. An import whose media query
-/// Calibre rejects is skipped, an import more than [`MAX_IMPORT_DEPTH`] levels down is
-/// dropped, and an import whose chain comes back to a sheet already on it is dropped whole
-/// (DIVERGENCES.md, "Import cycles").
+/// Calibre rejects is skipped, an import of the sheet that holds it is dropped (kgcss's
+/// `import-loop`), an import cycle is followed until [`CYCLE_SHEETS`] sheets of it are on the
+/// chain, and an import more than [`MAX_IMPORT_DEPTH`] levels down is dropped (DIVERGENCES.md,
+/// "Import cycles").
 ///
 /// [`Error::TooLarge`] past [`deckle_limits::MAX_STYLE_RULES`] rules or
 /// [`deckle_limits::MAX_STYLE_DECLS`] declaration units, charged as they are read: this text
@@ -115,13 +124,11 @@ pub(crate) fn parse_sheet_in(
         out: Sheet::default(),
         index: first_index,
     };
+    // Import keys are relative to the top sheet, so its own is its file name.
+    let top = href.rsplit('/').next().unwrap_or(href);
     for key in &own.imports {
-        let mark = (r.out.rules.len(), r.out.font_face.len());
-        let mut path = Vec::new();
-        if r.visit(key, 1, &mut path)? == Visit::Cycle {
-            r.out.rules.truncate(mark.0);
-            r.out.font_face.truncate(mark.1);
-        }
+        let mut path = vec![top.to_owned()];
+        r.visit(key, 1, &mut path, None)?;
     }
     r.emit(own.items.into_iter().map(Cow::Owned), false, true)?;
     r.out.next_index = r.index;
@@ -130,7 +137,7 @@ pub(crate) fn parse_sheet_in(
 
 /// How a sheet's `url()`s are written: as they are ([`super::HTML_CSS`]), or book-absolute
 /// from the top sheet's `href`, an imported sheet's first made relative to the top sheet
-/// from its address `base` (css_parser's `resolveImports`).
+/// from its address `base` (kgcss's `resolve_imports`).
 #[derive(Clone, Copy)]
 enum Urls<'a> {
     Keep,
@@ -165,18 +172,12 @@ struct Parsed {
 
 #[derive(Clone)]
 enum Item {
-    /// A style rule: its selectors, as css_parser writes them, and the declarations they
+    /// A style rule: its selectors, as kgcss writes them, and the declarations they
     /// share.
     Style(Vec<String>, Arc<Decls>),
     FontFace(Decls),
-    Page(Decls),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Visit {
-    Done,
-    Missing,
-    Cycle,
+    /// An `@page` rule, and whether it is inside an `@media`.
+    Page(Decls, bool),
 }
 
 struct Resolver<'a> {
@@ -200,29 +201,35 @@ impl Resolver<'_> {
         }
     }
 
-    /// Follows the import of `key`, `depth` levels down, with `path` the sheets above it.
-    fn visit(&mut self, key: &str, depth: usize, path: &mut Vec<String>) -> Result<Visit, Error> {
+    /// Follows the import of `key`, `depth` levels down, with `path` the sheets above it, the
+    /// top sheet first, and `cycle` where on `path` the first sheet the chain came back to
+    /// is. Each import followed is charged, so a cycle that branches stops at the budget.
+    fn visit(
+        &mut self,
+        key: &str,
+        depth: usize,
+        path: &mut Vec<String>,
+        cycle: Option<usize>,
+    ) -> Result<(), Error> {
         self.charge(1, 0)?;
-        if path.iter().any(|p| p == key) {
-            return Ok(Visit::Cycle);
+        if path.last().is_some_and(|p| p == key) || depth > MAX_IMPORT_DEPTH {
+            return Ok(());
         }
-        if depth > MAX_IMPORT_DEPTH {
-            return Ok(Visit::Missing);
+        let cycle = cycle.or_else(|| path.iter().position(|p| p == key));
+        if cycle.is_some_and(|start| path.len() - start >= CYCLE_SHEETS) {
+            return Ok(());
         }
         let Some(parsed) = self.load(key)? else {
-            return Ok(Visit::Missing);
+            return Ok(());
         };
         path.push(key.to_owned());
         for next in &parsed.imports {
-            if self.visit(next, depth + 1, path)? == Visit::Cycle {
-                path.pop();
-                return Ok(Visit::Cycle);
-            }
+            self.visit(next, depth + 1, path, cycle)?;
         }
         path.pop();
         let again = parsed.emitted.replace(true);
         self.emit(parsed.items.iter().map(Cow::Borrowed), again, false)?;
-        Ok(Visit::Done)
+        Ok(())
     }
 
     fn load(&mut self, key: &str) -> Result<Option<Rc<Parsed>>, Error> {
@@ -254,9 +261,10 @@ impl Resolver<'_> {
     }
 
     /// Adds a sheet's items to the output: the top sheet's moved (`own`, the sheet whose
-    /// `@page` rules are kept), an imported one's copied. Items were charged when read; a
-    /// sheet imported `again` is charged again for its selectors and `@font-face` rules (the
-    /// declarations of a style rule are shared, not copied).
+    /// top-level `@page` rules are kept), an imported one's copied, without its top-level
+    /// `@page` rules. Items were charged when read; a sheet imported `again` is charged again
+    /// for its selectors and its `@font-face` and kept `@page` rules (the declarations of a
+    /// style rule are shared, not copied).
     fn emit<'p>(
         &mut self,
         items: impl Iterator<Item = Cow<'p, Item>>,
@@ -268,14 +276,16 @@ impl Resolver<'_> {
                 Item::Style(selectors, _) if again => {
                     self.charge(selectors.len(), selector_units(selectors))?;
                 }
-                Item::FontFace(decls) if again => {
+                Item::FontFace(decls) | Item::Page(decls, true) if again => {
                     let units = decls
                         .iter()
                         .map(|(k, d)| decl_units(k, d.value.len()))
                         .fold(0, usize::saturating_add);
                     self.charge(1, units)?;
                 }
-                Item::Page(_) if !own => {
+                // An imported sheet's own `@page` rules are dropped (`base.py` `_parse_css`
+                // drops them as it reads the sheet); those inside an `@media` stay.
+                Item::Page(_, false) if !own => {
                     self.index = self.index.saturating_add(1);
                     continue;
                 }
@@ -293,7 +303,7 @@ impl Resolver<'_> {
                     }
                 }
                 Item::FontFace(decls) => self.out.font_face.push(decls),
-                Item::Page(decls) => self.out.page.push(decls),
+                Item::Page(decls, nested) => self.out.page.push(PageRule { decls, nested }),
             }
             self.index = self.index.saturating_add(1);
         }
@@ -331,7 +341,7 @@ fn parse_text(text: &str, urls: Urls<'_>, budget: &Budget) -> Parsed {
     top.parsed
 }
 
-/// Where in a sheet the parser is: css_parser reads `@import` only before any other rule but
+/// Where in a sheet the parser is: kgcss reads `@import` only before any other rule but
 /// `@charset`, and `@namespace` only before style rules.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -363,11 +373,13 @@ impl TopParser<'_> {
     }
 
     /// A block's declarations, each charged as it is read.
-    fn declarations(&self, input: &mut Parser<'_, '_>) -> Decls {
+    fn declarations(&self, input: &mut Parser<'_, '_>, after_rule: AfterRule) -> Decls {
         let urls = self.urls;
         match urls {
-            Urls::Keep => declarations(input, Some(self.budget), None),
-            Urls::Book { .. } => declarations(input, Some(self.budget), Some(&|u| urls.map(u))),
+            Urls::Keep => declarations(input, Some(self.budget), None, after_rule),
+            Urls::Book { .. } => {
+                declarations(input, Some(self.budget), Some(&|u| urls.map(u)), after_rule)
+            }
         }
     }
 
@@ -380,13 +392,37 @@ impl TopParser<'_> {
         }
     }
 
-    /// A style rule's block.
+    /// A style rule's block: a rule nested in it ends its declarations.
     fn style_block(&mut self, selectors: Vec<String>, input: &mut Parser<'_, '_>) {
-        let decls = self.declarations(input);
+        let decls = self.declarations(input, AfterRule::Dropped);
         if !self.budget.over() {
             self.parsed
                 .items
                 .push(Item::Style(selectors, Arc::new(decls)));
+        }
+    }
+
+    /// An `@font-face` rule's block: `flatten_rule` ignores one of a single property (MS Word
+    /// writes them with only `font-family`).
+    fn font_face(&mut self, input: &mut Parser<'_, '_>) {
+        let decls = self.declarations(input, AfterRule::Kept);
+        self.at_rule((decls.len() > 1).then_some(Item::FontFace(decls)));
+    }
+
+    /// An `@page` rule's block; `nested` when it is inside an `@media`.
+    fn page(&mut self, input: &mut Parser<'_, '_>, nested: bool) {
+        let decls = self.declarations(input, AfterRule::Kept);
+        self.at_rule(Some(Item::Page(decls, nested)));
+    }
+
+    /// The rules of an `@media` that applies, `depth` levels of `@media` down.
+    fn media(&mut self, input: &mut Parser<'_, '_>, depth: usize) {
+        let mut inner = MediaParser { top: self, depth };
+        let mut rules = RuleBodyParser::new(input, &mut inner);
+        while rules.next().is_some() {
+            if rules.parser.top.budget.over() {
+                break;
+            }
         }
     }
 }
@@ -403,17 +439,21 @@ enum Prelude {
     Page,
 }
 
-/// Consumes the rest of a prelude and returns its text.
+/// Consumes the rest of a prelude and returns its text, without the CSS white space at either
+/// end (kgcss keeps an `@media` rule's query so).
 fn rest<'i>(input: &mut Parser<'i, '_>) -> &'i str {
     let start = input.position();
     while input.next().is_ok() {}
-    input.slice_from(start).trim()
+    input
+        .slice_from(start)
+        .trim_matches([' ', '\t', '\n', '\r', '\x0c'])
 }
 
 fn parse_at_prelude<'i>(
     name: &str,
     input: &mut Parser<'i, '_>,
     phase: &mut Phase,
+    budget: &Budget,
 ) -> Result<Prelude, ParseError<'i, ()>> {
     let name = name.to_ascii_lowercase();
     match name.as_str() {
@@ -425,6 +465,8 @@ fn parse_at_prelude<'i>(
                     .to_string(),
                 t => return Err(input.new_unexpected_token_error(t)),
             };
+            // kgcss leaves out the white space and comments before the media list.
+            input.skip_whitespace();
             Ok(Prelude::Import(href, rest(input).to_owned()))
         }
         "namespace" if *phase != Phase::Body => {
@@ -443,8 +485,7 @@ fn parse_at_prelude<'i>(
         }
         "media" => {
             *phase = Phase::Body;
-            let query = rest(input);
-            Ok(Prelude::Media(media_list_valid(query) && media_ok(query)))
+            Ok(Prelude::Media(media_applies(budget, rest(input))))
         }
         "font-face" => {
             *phase = Phase::Body;
@@ -460,10 +501,12 @@ fn parse_at_prelude<'i>(
     }
 }
 
-/// Whether an `@import`'s media list lets it apply: none (css_parser's `all`), or one
-/// css_parser reads and `media_ok` accepts.
-fn import_media_ok(media: &str) -> bool {
-    media.is_empty() || (media_list_valid(media) && media_ok(media))
+/// Whether the rules under a media list apply: the Stylizer's `media_ok` on the list as kgcss
+/// keeps it (an `@import`'s on the `@media` rule kgcss's `resolve_imports` wraps the imported
+/// rules in). The query is charged as it is read, a declaration unit for each [`TEXT_UNIT`]
+/// bytes: `media_ok` reads it once.
+fn media_applies(budget: &Budget, query: &str) -> bool {
+    budget.charge(0, query.len() / TEXT_UNIT) && media_ok(query)
 }
 
 impl<'i> AtRuleParser<'i> for TopParser<'_> {
@@ -476,13 +519,13 @@ impl<'i> AtRuleParser<'i> for TopParser<'_> {
         name: CowRcStr<'i>,
         input: &mut Parser<'i, 't>,
     ) -> Result<Prelude, ParseError<'i, ()>> {
-        parse_at_prelude(&name, input, &mut self.phase)
+        parse_at_prelude(&name, input, &mut self.phase, self.budget)
     }
 
     fn rule_without_block(&mut self, prelude: Prelude, _start: &ParserState) -> Result<(), ()> {
         match prelude {
             Prelude::Import(href, media) => {
-                if self.budget.charge(1, 0) && import_media_ok(&media) {
+                if self.budget.charge(1, 0) && media_applies(self.budget, &media) {
                     let href = match self.urls {
                         Urls::Book {
                             base: Some(base), ..
@@ -510,27 +553,17 @@ impl<'i> AtRuleParser<'i> for TopParser<'_> {
     ) -> Result<(), ParseError<'i, ()>> {
         match prelude {
             Prelude::Media(true) => {
-                let mut inner = MediaParser { top: self };
-                let mut rules = RuleBodyParser::new(input, &mut inner);
-                while rules.next().is_some() {
-                    if rules.parser.top.budget.over() {
-                        break;
-                    }
-                }
+                self.media(input, 1);
                 Ok(())
             }
             // The rules of a query Calibre rejects are not read.
             Prelude::Media(false) => Ok(()),
             Prelude::FontFace => {
-                let decls = self.declarations(input);
-                // `flatten_rule`: an `@font-face` of one property (MS Word writes them with
-                // only `font-family`) is ignored.
-                self.at_rule((decls.len() > 1).then_some(Item::FontFace(decls)));
+                self.font_face(input);
                 Ok(())
             }
             Prelude::Page => {
-                let decls = self.declarations(input);
-                self.at_rule(Some(Item::Page(decls)));
+                self.page(input, false);
                 Ok(())
             }
             Prelude::Import(..) | Prelude::Namespace(_) => Err(input.new_custom_error(())),
@@ -562,15 +595,26 @@ impl<'i> QualifiedRuleParser<'i> for TopParser<'_> {
     }
 }
 
-/// The rules inside an `@media` that applies: style rules and `@page`. css_parser drops an
-/// `@font-face` there; a nested `@media` holds nothing Calibre reads (`StylizerRules`
-/// flattens one level).
+/// The rules inside an `@media` that applies, as `applicable_rules` reads them: style rules,
+/// `@font-face` and `@page` rules, and the rules of an `@media` inside it that applies, as far
+/// as [`MAX_NESTING`] levels down (DIVERGENCES.md, "CSS nested past 32 levels"). The block is
+/// read as a block's contents, so a declaration there (`a: 1;`) is read and left out, as
+/// `StylizerRules` leaves out kgcss's nested declarations rule.
 struct MediaParser<'a, 'b> {
     top: &'a mut TopParser<'b>,
+    depth: usize,
+}
+
+/// A rule inside an `@media` that Calibre reads.
+enum Inner {
+    /// `@media`, and whether its rules apply.
+    Media(bool),
+    FontFace,
+    Page,
 }
 
 impl<'i> AtRuleParser<'i> for MediaParser<'_, '_> {
-    type Prelude = ();
+    type Prelude = Inner;
     type AtRule = ();
     type Error = ();
 
@@ -578,23 +622,32 @@ impl<'i> AtRuleParser<'i> for MediaParser<'_, '_> {
         &mut self,
         name: CowRcStr<'i>,
         input: &mut Parser<'i, 't>,
-    ) -> Result<(), ParseError<'i, ()>> {
-        if name.eq_ignore_ascii_case("page") {
-            rest(input);
-            Ok(())
-        } else {
-            Err(input.new_custom_error(()))
-        }
+    ) -> Result<Inner, ParseError<'i, ()>> {
+        let name = name.to_ascii_lowercase();
+        let inner = match name.as_str() {
+            "media" => Inner::Media(
+                self.depth < MAX_NESTING && media_applies(self.top.budget, rest(input)),
+            ),
+            "font-face" => Inner::FontFace,
+            "page" => Inner::Page,
+            _ => return Err(input.new_custom_error(())),
+        };
+        rest(input);
+        Ok(inner)
     }
 
     fn parse_block<'t>(
         &mut self,
-        _prelude: (),
+        prelude: Inner,
         _start: &ParserState,
         input: &mut Parser<'i, 't>,
     ) -> Result<(), ParseError<'i, ()>> {
-        let decls = self.top.declarations(input);
-        self.top.at_rule(Some(Item::Page(decls)));
+        match prelude {
+            Inner::Media(true) => self.top.media(input, self.depth + 1),
+            Inner::Media(false) => {}
+            Inner::FontFace => self.top.font_face(input),
+            Inner::Page => self.top.page(input, true),
+        }
         Ok(())
     }
 }
@@ -625,11 +678,27 @@ impl<'i> QualifiedRuleParser<'i> for MediaParser<'_, '_> {
 impl<'i> cssparser::DeclarationParser<'i> for MediaParser<'_, '_> {
     type Declaration = ();
     type Error = ();
+
+    /// A declaration directly in the `@media` block is read, to tell it from a rule, and left
+    /// out.
+    fn parse_value<'t>(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i, 't>,
+        _start: &ParserState,
+    ) -> Result<(), ParseError<'i, ()>> {
+        let start = input.position();
+        read_value(input, name.starts_with("--")).map_err(|()| input.new_custom_error(()))?;
+        self.top
+            .budget
+            .charge(0, decl_units(&name, input.slice_from(start).len()));
+        Ok(())
+    }
 }
 
 impl<'i> RuleBodyItemParser<'i, (), ()> for MediaParser<'_, '_> {
     fn parse_declarations(&self) -> bool {
-        false
+        true
     }
     fn parse_qualified(&self) -> bool {
         true

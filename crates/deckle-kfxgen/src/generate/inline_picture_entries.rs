@@ -15,8 +15,6 @@ use super::styles::too_many_styles;
 use super::writing;
 use super::{GenerateError, Generator, measure, model_err, py, st, sym};
 
-use GenerateError::Unsupported;
-
 /// A picture among a paragraph's words: `_inline_pictures`' (offset, (resource, alt, size,
 /// extra)), with its id (:6683) and its paragraph's size (:7835) once the chunks are made.
 pub(crate) struct InlinePicture {
@@ -91,12 +89,13 @@ fn inline_valign_symbol(va: &str) -> Option<&'static str> {
 static VALIGN_LENGTH: LazyLock<Regex> =
     LazyLock::new(|| crate::fixed_regex(r"\A([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|pt|em|rem|%)?\n?\z"));
 
-/// `float(text)` of a number a regex matched, which may be in other than ASCII digits.
-/// The patterns' `\d` is any decimal digit; Rust reads only ASCII ones, so a number in other
-/// digits, which `float()` reads, is refused.
+/// `float(text)` of a number a regex matched, which may be in other than ASCII digits: the
+/// patterns' `\d` is any decimal digit, and `float()` reads them all (`py_float`). 400 digits
+/// are infinite, as in Python.
 pub(crate) fn number_of(text: &str) -> Result<f64, GenerateError> {
-    text.parse()
-        .map_err(|_| Unsupported("a picture size in other than ASCII digits"))
+    // Every caller's text matched `[-+]?(?:\d+(?:\.\d+)?|\.\d+)`, which `float()` reads; the
+    // error is for a pattern that someday lets through more.
+    py::py_float(text).ok_or_else(|| model_err(format!("a picture size of {text:?}: not a number")))
 }
 
 /// `f"{x:g}"`, which kfxgen writes as a decimal: a finite one.

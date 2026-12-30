@@ -168,6 +168,14 @@ fn with_flags(flags: Vec<PyValue>) -> Result<(), GenerateError> {
 #[test]
 fn a_direction_flag_of_another_shape_is_a_model_error() {
     let keys = |k: &str, v: &str| PyValue::Tuple(vec![PyValue::Tuple(vec![s(k), s(v)])]);
+    let layer = |k: &str, v: PyValue| {
+        let keys = PyValue::Tuple(vec![PyValue::Tuple(vec![s(k), v])]);
+        pair(
+            "bidi",
+            PyValue::Tuple(vec![PyValue::Int(0), PyValue::Int(1), keys]),
+        )
+    };
+    let sides = |side: &str, v: PyValue| PyValue::Tuple(vec![PyValue::Tuple(vec![s(side), v])]);
     for flag in [
         pair("bidi", PyValue::Int(1)),
         pair(
@@ -183,6 +191,19 @@ fn a_direction_flag_of_another_shape_is_a_model_error() {
             PyValue::Tuple(vec![PyValue::Int(0), PyValue::Int(1), keys("dir", "rtl")]),
         ),
         pair("lang", PyValue::Int(1)),
+        // A border or padding (#859) that isn't `((side, value), ...)` of a side kfxgen knows.
+        layer("border", PyValue::Int(1)),
+        layer("border", PyValue::Tuple(vec![s("bottom")])),
+        layer(
+            "border",
+            sides(
+                "middle",
+                PyValue::Tuple(vec![s("solid"), PyValue::Float(0.45), PyValue::None]),
+            ),
+        ),
+        layer("border", sides("bottom", s("solid"))),
+        layer("padding", sides("top", s("1em"))),
+        layer("padding", sides("inside", PyValue::Float(1.0))),
     ] {
         match with_flags(vec![flag.clone()]) {
             Err(GenerateError::Model(m)) => assert!(m.contains(".spans"), "{flag:?}: {m}"),

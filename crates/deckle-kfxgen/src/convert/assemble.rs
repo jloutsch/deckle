@@ -523,14 +523,8 @@ fn plan(
             r
         };
         if is_file_name_label(c.title, &items[c.si].href) {
-            // `_retitle_from_heading`: a file name is never printed; a chapter opening with a
-            // heading is named after it.
-            ch.set("_omit_title_heading", PyValue::Bool(true));
             let first = (!r.is_empty()).then(|| flat.get(items, r.start)).flatten();
-            if let Some(heading) = first.and_then(heading_title) {
-                ch.set("title", PyValue::Str(heading));
-                ch.set("_from_spine", PyValue::Bool(true));
-            }
+            retitle_from_heading(&mut ch, first);
         }
         ch.set("toc_level", PyValue::Int(c.level as i64));
         let mut subs: Vec<PyValue> = Vec::new();
@@ -560,8 +554,12 @@ fn plan(
     }
 
     // Files past the furthest one an entry reaches: back matter the book left out of its
-    // contents, named by file and never printed or listed.
+    // contents, named by file and never printed or listed, but for a notes file an entry
+    // names at a note (`_place_tail_file`).
     let last_si = coords.iter().map(|c| c.si).max().unwrap_or(0);
+    // The first entry naming each file, made once (kfxgen looks through every entry for each
+    // file).
+    let mut first_naming: Option<HashMap<String, usize>> = None;
     for (si, item) in items.iter().enumerate().skip(last_si + 1) {
         if !shows_something(&item.text, cover_href) {
             continue;
@@ -578,12 +576,63 @@ fn plan(
         let r = flat.offset[si]..flat.file_end(items, si);
         if let Some(mut ch) = mk(&title, &r) {
             flag_nav(&mut ch, &r);
-            ch.set("_omit_from_toc", PyValue::Bool(true));
-            ch.set("_omit_title_heading", PyValue::Bool(true));
+            let naming = first_naming.get_or_insert_with(|| {
+                let mut out = HashMap::new();
+                for (i, e) in entries.iter().enumerate() {
+                    out.entry(normalize(&e.href)).or_insert(i);
+                }
+                out
+            });
+            let first = (!r.is_empty()).then(|| flat.get(items, r.start)).flatten();
+            place_tail_file(&mut ch, first, naming.get(&norm).copied(), entries);
             chapters.push((ch, r));
         }
     }
     Ok(Some(chapters))
+}
+
+/// `_retitle_from_heading`: a file name is never printed; a chapter opening with a heading is
+/// named after it.
+fn retitle_from_heading(ch: &mut Chapter, first: Option<&Block>) {
+    ch.set("_omit_title_heading", PyValue::Bool(true));
+    if let Some(heading) = first.and_then(heading_title) {
+        ch.set("title", PyValue::Str(heading));
+        ch.set("_from_spine", PyValue::Bool(true));
+    }
+}
+
+/// `_place_tail_file` (kfxgen f76bcee, #860): a file past the last contents entry is back
+/// matter the book left out of its contents, never printed or listed, unless it opens with a
+/// heading and an entry names it, which can only be one passed over as pointing at a note:
+/// calibre's own contents lists a notes file only by its notes' links. Then it is listed, by
+/// the first such entry's label when the entry after it is nested under it ("Endnotes" over
+/// "Note 2"), its own heading printing; else by its heading. `named` is the first entry
+/// naming the file.
+fn place_tail_file(
+    ch: &mut Chapter,
+    first: Option<&Block>,
+    named: Option<usize>,
+    entries: &[TocEntry],
+) {
+    let heading = first.is_some_and(|b| truthy(b.get("heading")));
+    let Some((n, entry)) = named
+        .filter(|_| heading)
+        .and_then(|n| Some((n, entries.get(n)?)))
+    else {
+        ch.set("_omit_from_toc", PyValue::Bool(true));
+        ch.set("_omit_title_heading", PyValue::Bool(true));
+        return;
+    };
+    if entries
+        .get(n + 1)
+        .is_some_and(|next| next.level > entry.level)
+    {
+        ch.set("title", PyValue::Str(entry.title.clone()));
+        // The page's own heading prints, as for any entry over a heading.
+        ch.set("_omit_title_heading", PyValue::Bool(true));
+    } else {
+        retitle_from_heading(ch, first);
+    }
 }
 
 /// The blocks moved into the chapters planned: the ranges are in order and do not overlap

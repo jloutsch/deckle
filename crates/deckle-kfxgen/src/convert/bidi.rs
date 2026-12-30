@@ -8,6 +8,7 @@
 
 use crate::dom::{Dom, NodeId};
 use crate::generate::py::{self, Strong, bidi_strong};
+use crate::pyvalue::PyValue;
 
 /// The namespace of the `xml:` prefix.
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
@@ -68,29 +69,49 @@ fn read_inside(dom: &Dom, child: NodeId) -> bool {
         && dom.attr(child, "dir").is_none_or(str::is_empty)
 }
 
-/// `_inline_bidi(elem, css)`'s dict: an inline element's own direction, unicode-bidi and
-/// language, each only where the element sets it.
-#[derive(Debug, Default, PartialEq, Eq)]
+/// `_inline_layer(elem, css)`'s dict: an inline element's own direction, unicode-bidi and
+/// language (`_inline_bidi`), each only where the element sets it, and its border with the
+/// padding inside it (kfxgen #859), each `tuple(sorted(d.items()))`.
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct InlineBidi {
     pub direction: Option<&'static str>,
     pub unicode_bidi: Option<&'static str>,
     pub lang: Option<String>,
+    /// `((side, (style, pt, colour)), ...)`, the sides sorted.
+    pub border: Option<PyValue>,
+    /// `((side, ems or ("%", n)), ...)`, the sides sorted; `()` for none. Set with `border`.
+    pub padding: Option<PyValue>,
 }
 
 impl InlineBidi {
     /// The (key, value) pairs `make_bidi_flag` takes.
-    pub(crate) fn keys(&self) -> Vec<(&str, &str)> {
+    pub(crate) fn keys(&self) -> Vec<(&'static str, PyValue)> {
+        let text = |s: &str| PyValue::Str(s.to_owned());
         let mut keys = Vec::new();
         if let Some(d) = self.direction {
-            keys.push(("direction", d));
+            keys.push(("direction", text(d)));
         }
         if let Some(b) = self.unicode_bidi {
-            keys.push(("unicode_bidi", b));
+            keys.push(("unicode_bidi", text(b)));
         }
         if let Some(l) = &self.lang {
-            keys.push(("lang", l.as_str()));
+            keys.push(("lang", text(l)));
+        }
+        if let Some(b) = &self.border {
+            keys.push(("border", b.clone()));
+        }
+        if let Some(p) = &self.padding {
+            keys.push(("padding", p.clone()));
         }
         keys
+    }
+
+    /// `keys.keys() - {"lang"}`: a key that makes the element a run of its own.
+    pub(crate) fn makes_a_run(&self) -> bool {
+        self.direction.is_some()
+            || self.unicode_bidi.is_some()
+            || self.border.is_some()
+            || self.padding.is_some()
     }
 }
 

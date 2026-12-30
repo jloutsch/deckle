@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The package as Calibre presents it to kfxgen (phase 2 plan Task 3): the book view against the
-//! `cascade/<book>/oeb.json` dumps, Calibre 9.18's own view recorded inside a kfxgen run
+//! `cascade/<book>/oeb.json` dumps, Calibre 9.21's own view recorded inside a kfxgen run
 //! ([`check_oeb`], run on `read_book` by `book.rs` and `corpus_cascade.rs`), and `oeb_view` on
 //! hand-made packages.
 
@@ -73,10 +73,10 @@ fn oeb_json(oeb: &Oeb) -> Value {
 }
 
 #[test]
-fn the_dumps_are_from_calibre_9_18() {
+fn the_dumps_are_from_calibre_9_21() {
     crate::support::check_tools(&fixtures::kfxgen("cascade")).unwrap();
     let tools = std::fs::read_to_string(fixtures::kfxgen("cascade/TOOLS")).unwrap();
-    assert!(tools.contains("(calibre 9.18.0)"), "{tools}");
+    assert!(tools.contains("(calibre 9.21.0)"), "{tools}");
     let mut found: Vec<String> = std::fs::read_dir(fixtures::kfxgen("cascade"))
         .unwrap()
         .map(|e| e.unwrap())
