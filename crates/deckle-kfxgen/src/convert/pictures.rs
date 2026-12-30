@@ -222,8 +222,8 @@ const INLINE_VALIGNS: [&str; 8] = [
 
 /// `_img_inline_extras(elem, style_resolver)`, given the element's resolved style:
 /// `h=…;va=…;ml=…;mr=…;c=…` (each when it applies), or None, the height and vertical-align
-/// in ex written in em ([`ex_as_em`], 3b4340d). kfxgen raises where `parse_css_length` does on
-/// a side margin.
+/// in ex written in em ([`ex_as_em`], 3b4340d). kfxgen raises where `parse_css_length` does
+/// on a side margin.
 pub(crate) fn img_inline_extras(
     dom: &Dom,
     elem: NodeId,

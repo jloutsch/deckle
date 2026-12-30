@@ -135,7 +135,8 @@ pub(crate) fn is_stylesheet(href: &str, written: &str) -> bool {
     OEB_STYLES.contains(&media_type(href, written).as_str())
 }
 
-/// `calibre.guess_type` for the extensions a book holds (asked of Calibre 9.21.0, every extension in the table).
+/// `calibre.guess_type` for the extensions a book holds (asked of Calibre 9.21.0, every
+/// extension in the table).
 fn guess_type(href: &str) -> Option<&'static str> {
     let ext = splitext(href)
         .1

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The tokens of a selector, from calibre 9.18's `css_selectors/parser.py` (`tokenize` and
-//! `TokenStream`; calibre 9.21 no longer runs it) with identifiers and id selectors as CSS Syntax 3 (and kgcss) reads them.
+//! `TokenStream`; calibre 9.21 no longer runs it) with identifiers and id selectors as CSS
+//! Syntax 3 (and kgcss) reads them.
 
 use super::Fail;
 

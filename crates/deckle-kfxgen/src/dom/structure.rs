@@ -21,7 +21,8 @@ use crate::epub::package::{abshref, urlnormalize};
 /// The style of the mark before a chapter (`detect_chapters`' `page_break_after`).
 const MARK_STYLE: &str = "display: block; page-break-after: always";
 
-/// The words of the default `chapter` expression, `\b(chapter|book|section|part|prolog|prologue|epilogue)\b`.
+/// The words of the default `chapter` expression,
+/// `\b(chapter|book|section|part|prolog|prologue|epilogue)\b`.
 const WORDS: [&str; 7] = [
     "chapter", "book", "section", "part", "prolog", "prologue", "epilogue",
 ];
@@ -421,7 +422,8 @@ impl Texts {
     }
 
     /// The default `chapter` expression of `plumber.py` (calibre 9.21), in document order:
-    /// `//*[((name()='h1' or name()='h2') and re:test(., '\b(chapter|book|section|part|prolog|prologue|epilogue)\b', 'i')) or @class = 'chapter']`.
+    /// `//*[((name()='h1' or name()='h2') and re:test(., '\b(chapter|book|section|part|prolog|
+    /// prologue|epilogue)\b', 'i')) or @class = 'chapter']`.
     /// `name()` is the qualified name, so `H1` is not a heading (the tree keeps no prefixes:
     /// any namespace counts, `DIVERGENCES.md`); `re:test` is lxml's, Python's `re.search`
     /// with `re.I`; `@class` is compared whole.
@@ -544,8 +546,8 @@ fn fold_prefix(text: &str, word: &str) -> Option<usize> {
 }
 
 /// The parts of `urllib.parse.urlparse(href)` `create_toc_from_links` reads; `None` where it
-/// raises ValueError (calibre 9.21.0's Python 3.14.10, probed; the kfxgen venv's Python 3.13.18 gives the same
-/// answers on the same 22 hrefs, but kfxgen runs under calibre's Python).
+/// raises ValueError (calibre 9.21.0's Python 3.14.10, probed; the kfxgen venv's Python 3.13.18
+/// gives the same answers on the same 22 hrefs, but kfxgen runs under calibre's Python).
 struct UrlParts {
     scheme: String,
     path: String,

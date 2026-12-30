@@ -86,7 +86,8 @@ pub fn remove_fake_margins(namer: &mut ClassNamer, docs: &mut [(&Dom, &mut Flat)
         }
     }
 
-    // Whether `.name` is a rule of the stylesheet (`selector_map`, built from the style rules kgcss reads): looked up once.
+    // Whether `.name` is a rule of the stylesheet (`selector_map`, built from the style rules
+    // kgcss reads): looked up once.
     let mut is_rule: HashMap<u32, bool> = HashMap::new();
     let mut edited: HashSet<u32> = HashSet::new();
     for (_, elems) in &levels {
