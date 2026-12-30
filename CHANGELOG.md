@@ -37,8 +37,8 @@
   tables keep the space between their cells; a picture set as a block inside a paragraph, or
   floated by a box round it, sits where the book puts it; full-width code lines are boxes of
   their own; borders round words in a sentence show; no contents label prints over a first
-  paragraph the book sets as its title; and a notes file the book's contents names only at its
-  notes is listed in the contents.
+  paragraph the book sets as its title; and a notes page that opens with a heading, which the
+  book's contents reaches only through its notes' links, now appears in the contents.
 - **The paper and the Inbox without Previewer.** They get a Kindle copy when a Kindle is set up;
   a home with only a Kobo, PocketBook, reMarkable, email or export folder gets what it got
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under

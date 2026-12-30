@@ -1,8 +1,8 @@
 deckle-kfxgen
 
 This crate is a Rust port of kfxgen (https://github.com/jloutsch/kfxgen) at commit
-8402740f5a41f13eef89e53a3e30bc7623d3dbd9 (v5.26.0). The dump hook in tools/ref/kfxgen_hook runs inside
-kfxgen and is covered by this notice too.
+8402740f5a41f13eef89e53a3e30bc7623d3dbd9 (v5.26.0). The dump hook in tools/ref/kfxgen_hook
+runs inside kfxgen and is covered by this notice too.
 
     kfxgen
     Copyright (C) 2025-2026 Justin Loutsch
