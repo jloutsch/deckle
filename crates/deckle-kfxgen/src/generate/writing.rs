@@ -270,8 +270,11 @@ impl Bidi {
                     });
                     let run_box = bidi.run_box();
                     run_box.border = border;
-                    run_box.unwritable = infinite
-                        .then(|| format!("{at}: a run's border, (style, a finite width, colour)"));
+                    if infinite {
+                        run_box.unwritable = Some(format!(
+                            "{at}: a run's border, (style, a finite width, colour)"
+                        ));
+                    }
                 }
                 "padding" => {
                     let padding = read_padding(Some(&sides(v)?), at)?;
@@ -1274,7 +1277,37 @@ pub(crate) fn build_tcy_fragments(
 
 #[cfg(test)]
 mod tests {
-    use super::{Run, place_event, place_events_sorted};
+    use super::{Bidi, Run, place_event, place_events_sorted};
+    use crate::pyvalue::PyValue;
+
+    /// A flag listing `padding` before `border` keeps the padding's error when the border is
+    /// finite: the border arm sets an error only for an infinite width, never clears one.
+    #[test]
+    fn a_finite_border_after_an_infinite_padding_keeps_the_padding_error() {
+        let list = |v: Vec<PyValue>| PyValue::List(v);
+        let pair = |k: &str, v: PyValue| list(vec![PyValue::Str(k.into()), v]);
+        let padding = pair(
+            "padding",
+            list(vec![pair("left", PyValue::Float(f64::INFINITY))]),
+        );
+        let border = pair(
+            "border",
+            list(vec![pair(
+                "left",
+                list(vec![
+                    PyValue::Str("solid".into()),
+                    PyValue::Float(1.0),
+                    PyValue::None,
+                ]),
+            )]),
+        );
+        let bidi = Bidi::read_keys(&list(vec![padding, border]), "at").unwrap();
+        let unwritable = bidi.run_box.as_ref().and_then(|b| b.unwritable.as_deref());
+        assert_eq!(
+            unwritable,
+            Some("at: a run's padding, (side, a finite number)")
+        );
+    }
 
     /// Readings run into a text in one pass are those spliced in one at a time.
     #[test]

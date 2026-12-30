@@ -263,8 +263,9 @@ fn mark_vertical_margins(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Erro
     let mut horizontal = vec![false; n];
     let elements: Vec<NodeId> = dom.subtree(body).filter(|&e| !dom.is_comment(e)).collect();
     // Not charged: their words are fixed, the 8 names of `BOX_PROPS` and values only from
-    // html.css (none longer than 7 bytes, `ua_box_values_are_short`: fieldset's `0.625em`), so at most 270 bytes of
-    // text per element, linear in the elements `MAX_DOM_NODES` already bounds.
+    // html.css (none longer than 7 bytes, `ua_box_values_are_short`: fieldset's `0.625em`), so
+    // at most 270 bytes of text per element, linear in the elements `MAX_DOM_NODES` already
+    // bounds.
     let mut marks: Vec<(NodeId, &str, String)> = Vec::new();
     for e in elements {
         if e != body {
@@ -324,21 +325,26 @@ fn mark_table_spacing(dom: &mut Dom, first: &mut Cascaded) -> Result<(), Error> 
         let style = dom.attr(e, "style").unwrap_or("").to_lowercase();
         own[e.index()] = style.contains("border-spacing");
     }
-    let index = DocIndex::new(dom);
-    index.spend(first.spent.work);
-    for r in &first.rules {
-        // `not rule[0] or rule[0][0] == 0`: a sort key is never empty, so the user agent's.
-        if r.origin == Origin::UserAgent || !r.decls.iter().any(|(k, _)| k == "border-spacing") {
-            continue;
+    // `not rule[0] or rule[0][0] == 0`: a sort key is never empty, so the user agent's.
+    let spacing: Vec<_> = (first.rules.iter())
+        .filter(|r| {
+            r.origin != Origin::UserAgent && r.decls.iter().any(|(k, _)| k == "border-spacing")
+        })
+        .collect();
+    // No such rule: no index to build, and nothing to charge.
+    if !spacing.is_empty() {
+        let index = DocIndex::new(dom);
+        index.spend(first.spent.work);
+        for r in spacing {
+            let Parsed::Ok { selector, .. } = parse_selector(&r.selector) else {
+                continue;
+            };
+            for e in select(&selector, dom, &index)? {
+                own[e.index()] = true;
+            }
         }
-        let Parsed::Ok { selector, .. } = parse_selector(&r.selector) else {
-            continue;
-        };
-        for e in select(&selector, dom, &index)? {
-            own[e.index()] = true;
-        }
+        first.spent.work = index.work();
     }
-    first.spent.work = index.work();
     for e in tables {
         if own[e.index()] {
             dom.set_attr(e, OWN_SPACING, Some("1"));
