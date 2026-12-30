@@ -41,7 +41,7 @@ pub fn sources() -> Vec<String> {
 #[test]
 fn resolver_matches_the_dump_for_every_element() {
     let names = sources();
-    assert_eq!(names.len(), 68, "the source fixtures");
+    assert_eq!(names.len(), 69, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = ResolverCounts::default();
     for name in &names {
@@ -68,8 +68,8 @@ fn resolver_matches_the_dump_for_every_element() {
     );
     // Far below the budget: an ordinary book reads no value of TEXT_UNIT bytes many times.
     assert!(most.0 < MAX_CASCADE_DECLS / 1000, "{most:?}");
-    assert_eq!(files, 229 - SKIP.len());
-    assert_eq!(elements + link_rows, 5081);
+    assert_eq!(files, 233 - SKIP.len());
+    assert_eq!(elements + link_rows, 15260);
 }
 
 /// What [`compare_resolver`] compared.
@@ -172,7 +172,16 @@ pub(crate) fn compare_resolver(
             "{name} {nnn}: a row per element"
         );
         assert_eq!(links, 2, "{name} {nnn}: the flattener's two links");
-        if budget.charged() > counts.most.0 {
+        // wide_inline_blocks' last page is 10,000 inline-blocks made to be large (kfxgen #855):
+        // about a unit for each element.
+        let large = (name, nnn.as_str()) == ("wide_inline_blocks", "003");
+        if large {
+            assert!(
+                budget.charged() < 2 * seen,
+                "{name} {nnn}: {}",
+                budget.charged()
+            );
+        } else if budget.charged() > counts.most.0 {
             counts.most = (budget.charged(), format!("{name} {nnn}"));
         }
         counts.files += 1;

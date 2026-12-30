@@ -416,6 +416,11 @@ pub(super) fn draws_as_block(local: &str, display: &str) -> bool {
     if is_table_part(local) || local == "table" {
         return false;
     }
+    is_block_display(display)
+}
+
+/// `display in _BLOCK_DISPLAYS`.
+pub(super) fn is_block_display(display: &str) -> bool {
     matches!(
         display,
         "block"

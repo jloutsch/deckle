@@ -40,6 +40,7 @@ pub use nesting::flatten_deep_nesting;
 pub(crate) use tables::table_is_native_alone;
 #[cfg(test)]
 pub(crate) use walk::BLOCKS_MADE;
+pub(in crate::convert) use walk::shows_words;
 pub use walk::{InlineSpans, Renamed, inline_blocks_as_spans, rename_by_display};
 
 use super::inline::Walk;

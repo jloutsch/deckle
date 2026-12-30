@@ -19,6 +19,7 @@
 //! the deepest); the HTML parser stops at a node budget linear in the input, comments counted.
 
 mod clean;
+mod moved;
 mod parse;
 mod structure;
 mod write;
@@ -33,6 +34,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use deckle_limits::MAX_DEPTH;
+use moved::{Moved, Moves, Role};
 
 /// The XHTML namespace.
 pub(crate) const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
@@ -138,6 +140,8 @@ pub struct Dom {
     root: NodeId,
     names: Vec<Box<str>>,
     name_ids: BTreeMap<Box<str>, Name>,
+    /// The nodes moved for one extraction ([`Dom::move_first`]).
+    moves: Moves,
 }
 
 impl Dom {
@@ -148,6 +152,7 @@ impl Dom {
             root: NodeId(0),
             names: Vec::new(),
             name_ids: BTreeMap::new(),
+            moves: Moves::default(),
         };
         dom.intern("");
         dom.root = dom.alloc(tag, ns, Vec::new());
@@ -345,11 +350,78 @@ impl Dom {
     /// The parent element; None for the root and for a removed node. An element marked
     /// [`Dom::pass_over`] is passed over: its parent is given in its place.
     pub fn parent(&self, n: NodeId) -> Option<NodeId> {
-        let mut p = self.el(n).parent;
+        let mut p = self.up(n);
         while let Some(q) = p.filter(|&q| self.el(q).passed.get()) {
-            p = self.el(q).parent;
+            p = self.up(q);
         }
         p
+    }
+
+    /// The parent element, a move under way followed ([`Dom::move_first`]): the moved node's
+    /// is the element it moved into.
+    fn up(&self, n: NodeId) -> Option<NodeId> {
+        match self.moves.role(n) {
+            Some(Role::Node(i)) => self.moves.get(i).map(|m| m.into),
+            _ => self.el(n).parent,
+        }
+    }
+
+    /// `n`'s index among its parent's child nodes and among its child elements, a move under
+    /// way followed: the moved node is the first of its new parent's, those after it in its
+    /// old parent's one sooner, and its new parent's others one later.
+    fn place(&self, n: NodeId) -> (u32, u32) {
+        let e = self.el(n);
+        let own = (e.pos, e.epos);
+        let Some(p) = e.parent else {
+            return own;
+        };
+        if let Some(Role::Node(_)) = self.moves.role(n) {
+            return (0, 0);
+        }
+        match self.moves.role(p) {
+            Some(Role::From(i)) => match self.moves.get(i) {
+                // The moved node is an element before it.
+                Some(m) if e.pos > m.pos => (e.pos - 1, e.epos - 1),
+                _ => own,
+            },
+            Some(Role::Into(_)) => (e.pos + 1, e.epos + 1),
+            _ => own,
+        }
+    }
+
+    /// Moves `n` for one extraction to be `into`'s first child, `tail` its tail there and
+    /// `into`'s text empty, as kfxgen cbdec7b's `_initial_into_box` moves a floated initial
+    /// into the box after it (lxml takes the node's tail with it): every reader of the tree
+    /// sees the moved tree ([`Dom::parent`] and [`Dom::ancestors`], [`Dom::children`] and the
+    /// walks over them, the siblings and indexes, [`Dom::text`] and [`Dom::tail`],
+    /// [`Dom::path`]) until [`Dom::put_back`]. Through a shared tree, as [`Dom::walk_as_span`].
+    /// False, and nothing moved, when `n` has no parent or `n`, its parent or `into` is in a
+    /// move under way already.
+    pub(crate) fn move_first(&self, n: NodeId, into: NodeId, tail: String) -> bool {
+        let Some(from) = self.up(n) else {
+            return false;
+        };
+        let pos = self.place(n).0;
+        let from_children = (self.children(from).iter().copied())
+            .filter(|&c| c != n)
+            .collect();
+        let into_children = std::iter::once(n)
+            .chain(self.children(into).iter().copied())
+            .collect();
+        self.moves.start(Moved {
+            node: n,
+            from,
+            into,
+            pos,
+            from_children,
+            into_children,
+            tail,
+        })
+    }
+
+    /// Ends [`Dom::move_first`]'s move of `n`: the tree is as it was.
+    pub(crate) fn put_back(&self, n: NodeId) {
+        self.moves.end(n);
     }
 
     /// Marks `n` as unwrapped while it is still in the tree, or clears the mark. kfxgen
@@ -408,18 +480,30 @@ impl Dom {
 
     /// lxml's `iterancestors()`: the parent, its parent, and so on up to the root.
     pub fn ancestors(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-        std::iter::successors(self.el(n).parent, |&p| self.el(p).parent)
+        std::iter::successors(self.up(n), |&p| self.up(p))
     }
 
     /// The child nodes, comments included, in order: lxml's `list(elem)`.
     pub fn children(&self, n: NodeId) -> &[NodeId] {
+        match self.moves.role(n) {
+            Some(Role::From(i)) => {
+                if let Some(m) = self.moves.get(i) {
+                    return &m.from_children;
+                }
+            }
+            Some(Role::Into(i)) => {
+                if let Some(m) = self.moves.get(i) {
+                    return &m.into_children;
+                }
+            }
+            _ => {}
+        }
         &self.el(n).children
     }
 
     /// The child elements, comments left out, in order.
     pub(crate) fn child_elements(&self, n: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + '_ {
-        self.el(n)
-            .children
+        self.children(n)
             .iter()
             .copied()
             .filter(|&c| !self.el(c).comment)
@@ -427,8 +511,8 @@ impl Dom {
 
     /// How many child elements `n` has, comments left out.
     pub(crate) fn element_count(&self, n: NodeId) -> usize {
-        self.el(n).children.last().map_or(0, |&c| {
-            self.el(c).epos as usize + usize::from(!self.el(c).comment)
+        self.children(n).last().map_or(0, |&c| {
+            self.place(c).1 as usize + usize::from(!self.el(c).comment)
         })
     }
 
@@ -436,18 +520,18 @@ impl Dom {
     /// tail (probed in calibre 9.21: `<!--c-->` alone is empty,
     /// `<!--c-->t` and `<!--c--> ` are not).
     pub(crate) fn is_empty(&self, n: NodeId) -> bool {
-        let e = self.el(n);
-        e.text.is_empty()
-            && e.children
+        self.text(n).is_empty()
+            && self
+                .children(n)
                 .iter()
-                .all(|&c| self.el(c).comment && self.el(c).tail.is_empty())
+                .all(|&c| self.el(c).comment && self.tail(c).is_empty())
     }
 
     /// The element's index among its parent's child elements, comments left out; 0 for the
     /// root and for a removed element.
     pub fn index_in_parent(&self, n: NodeId) -> usize {
         match self.el(n).parent {
-            Some(_) => self.el(n).epos as usize,
+            Some(_) => self.place(n).1 as usize,
             None => 0,
         }
     }
@@ -456,7 +540,7 @@ impl Dom {
     /// counted; 0 for the root and for a removed node.
     pub(crate) fn node_index(&self, n: NodeId) -> usize {
         match self.el(n).parent {
-            Some(_) => self.el(n).pos as usize,
+            Some(_) => self.place(n).0 as usize,
             None => 0,
         }
     }
@@ -464,19 +548,16 @@ impl Dom {
     /// The child node of the same parent just before `n`, a comment or an element: lxml's
     /// `getprevious()`.
     pub fn prev_sibling(&self, n: NodeId) -> Option<NodeId> {
-        let p = self.el(n).parent?;
-        let i = (self.el(n).pos as usize).checked_sub(1)?;
-        self.el(p).children.get(i).copied()
+        let p = self.up(n)?;
+        let i = (self.place(n).0 as usize).checked_sub(1)?;
+        self.children(p).get(i).copied()
     }
 
     /// The child node of the same parent just after `n`, a comment or an element: lxml's
     /// `getnext()`.
     pub fn next_sibling(&self, n: NodeId) -> Option<NodeId> {
-        let p = self.el(n).parent?;
-        self.el(p)
-            .children
-            .get(self.el(n).pos as usize + 1)
-            .copied()
+        let p = self.up(n)?;
+        self.children(p).get(self.place(n).0 as usize + 1).copied()
     }
 
     /// The element of the same parent just before `n`, comments passed over.
@@ -499,11 +580,20 @@ impl Dom {
 
     /// lxml's `text`: the text before the first child node; a comment's own text.
     pub fn text(&self, n: NodeId) -> &str {
-        &self.el(n).text
+        match self.moves.role(n) {
+            // `box.text = None`: it is the moved node's tail now.
+            Some(Role::Into(_)) => "",
+            _ => &self.el(n).text,
+        }
     }
 
     /// lxml's `tail`: the text after the node, before its next sibling.
     pub fn tail(&self, n: NodeId) -> &str {
+        if let Some(Role::Node(i)) = self.moves.role(n)
+            && let Some(m) = self.moves.get(i)
+        {
+            return &m.tail;
+        }
         &self.el(n).tail
     }
 
@@ -677,8 +767,8 @@ impl Dom {
     pub fn path(&self, n: NodeId) -> Vec<u32> {
         let mut path = Vec::new();
         let mut at = n;
-        while let Some(p) = self.el(at).parent {
-            path.push(self.el(at).epos);
+        while let Some(p) = self.up(at) {
+            path.push(self.place(at).1);
             at = p;
         }
         path.reverse();
@@ -701,7 +791,7 @@ impl Dom {
         let mut stack = vec![n];
         std::iter::from_fn(move || {
             let m = stack.pop()?;
-            stack.extend(self.el(m).children.iter().rev());
+            stack.extend(self.children(m).iter().rev());
             Some(m)
         })
     }
@@ -723,9 +813,8 @@ impl Dom {
         // (node, entering): an element's text and children on entering, its tail on leaving.
         let mut stack = vec![(n, true)];
         while let Some((m, entering)) = stack.pop() {
-            let e = self.el(m);
-            if !entering || e.comment {
-                out.push_str(&e.tail);
+            if !entering || self.el(m).comment {
+                out.push_str(self.tail(m));
                 continue;
             }
             if m != n {
@@ -734,8 +823,8 @@ impl Dom {
                     continue;
                 }
             }
-            out.push_str(&e.text);
-            stack.extend(e.children.iter().rev().map(|&c| (c, true)));
+            out.push_str(self.text(m));
+            stack.extend(self.children(m).iter().rev().map(|&c| (c, true)));
         }
         out
     }
@@ -761,16 +850,15 @@ impl Dom {
         let mut len = 0usize;
         let mut stack = vec![(n, true)];
         while let Some((m, entering)) = stack.pop() {
-            let e = self.el(m);
-            if !entering || e.comment {
-                len = len.saturating_add(e.tail.len());
+            if !entering || self.el(m).comment {
+                len = len.saturating_add(self.tail(m).len());
                 continue;
             }
-            len = len.saturating_add(e.text.len());
+            len = len.saturating_add(self.text(m).len());
             if m != n {
                 stack.push((m, false));
             }
-            stack.extend(e.children.iter().rev().map(|&c| (c, true)));
+            stack.extend(self.children(m).iter().rev().map(|&c| (c, true)));
         }
         len
     }

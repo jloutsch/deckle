@@ -419,6 +419,33 @@ impl<'a> Resolver<'a> {
         out
     }
 
+    /// Forgets what the walks up the ancestors kept for `n`, and the values `resolve` kept for
+    /// it, so they are worked out again through the parents it has then: kfxgen's helpers read
+    /// the ancestors on each call, and a node moved for one extraction (`Dom::move_first`,
+    /// kfxgen's `_initial_into_box`) takes its new parent's style. Its font size and the fill
+    /// behind it stay, as kfxgen's `sizes` and `fills` keep them.
+    pub(crate) fn forget(&self, n: NodeId) {
+        let i = n.index();
+        for memo in
+            self.inherited
+                .iter()
+                .chain([&self.line_height, &self.colour, &self.lang, &self.quotes])
+        {
+            if let Some(m) = memo.get(i) {
+                m.set(Memo::Unknown);
+            }
+        }
+        if let Some(d) = self.decoration.get(i) {
+            d.set(0);
+        }
+        if let Some(kept) = self.kept.borrow_mut().get_mut(i % KEPT)
+            && kept.as_ref().is_some_and(|(m, _)| *m == n)
+        {
+            *kept = None;
+        }
+        self.styles.forget(n);
+    }
+
     /// `{}`: a style with no values, as kfxgen hands `compute_block_style({})`.
     pub(crate) fn no_style(&self) -> Resolved<'a> {
         Resolved::new(self.budget)

@@ -43,6 +43,9 @@ pub(crate) struct BlockStyle {
     pub typography: Typography,
     /// The characters of the initial a paragraph opens on (#240).
     pub drop_cap: Option<i64>,
+    /// `drop_cap_alone` (kfxgen cbdec7b, #855): a split paragraph's piece drops its initial
+    /// even when nothing follows it, and is sized as its paragraph, not as its one run.
+    pub drop_cap_alone: bool,
 }
 
 pub(crate) fn number(v: &PyValue) -> Option<f64> {
@@ -78,6 +81,7 @@ pub(crate) fn read_block_style(
         bidi: None,
         typography: Typography::default(),
         drop_cap: None,
+        drop_cap_alone: false,
     };
     for (k, v) in pairs {
         let key = k
@@ -122,6 +126,7 @@ pub(crate) fn read_block_style(
             "bold" => bs.bold = true,
             "italic" => bs.italic = true,
             "drop_cap" => bs.drop_cap = Some(v.as_int().ok_or_else(|| err("an int"))?),
+            "drop_cap_alone" => bs.drop_cap_alone = true,
             _ => return Err(Unsupported("a block style")),
         }
     }
@@ -262,7 +267,9 @@ impl Sizes {
     }
 
     /// `_block_font_size` (:7201): a page kfxgen sizes keeps its size; any other block takes
-    /// the size of a span holding all its text, else its CSS size (#375 review).
+    /// the size of a span holding all its text, else its CSS size (#375 review). A piece
+    /// marked `drop_cap_alone` takes its CSS size: a lone drop cap is sized to its lines
+    /// (kfxgen cbdec7b).
     pub(crate) fn block_font_size(&self, chapter_fs: f64, chunk: &Chunk) -> f64 {
         if chapter_fs != 1.0 {
             return chapter_fs;
@@ -274,8 +281,9 @@ impl Sizes {
             .filter(|&(_, n)| n > 0)
             .map(|(px, _)| px)
             .collect();
+        let alone = chunk.style.as_ref().is_some_and(|b| b.drop_cap_alone);
         match sizes[..] {
-            [px] => self.rem(Some(px)),
+            [px] if !alone => self.rem(Some(px)),
             _ => self.rem(chunk.style.as_ref().and_then(|b| b.font_size)),
         }
     }

@@ -91,10 +91,11 @@ const FIXTURES: &[&str] = &[
     "vertical_contents",
     "vertical_in_horizontal_763",
     "vertical_pictures_761",
+    "wide_inline_blocks",
 ];
 
 /// The sources recorded on a second pass (with `keep_nav_listings`): both passes are compared.
-const TWO_PASSES: &[&str] = &["listing_rerun", "refused_selector"];
+const TWO_PASSES: &[&str] = &["listing_rerun", "refused_selector", "wide_inline_blocks"];
 
 fn blocks_py(blocks: &[Block]) -> PyValue {
     PyValue::List(blocks.iter().map(Block::to_py).collect())
@@ -1328,7 +1329,7 @@ fn typed_markers_follow_kfxgen_s_rules() {
 }
 
 /// The walk's blocks of `body` styled by `css`, before spacing.
-fn before_spacing(body: &str, css: &str) -> Vec<Block> {
+pub(crate) fn before_spacing(body: &str, css: &str) -> Vec<Block> {
     let file = page(body, css);
     let budget = TextBudget::new();
     let resolver = Resolver::new(&file, &DEFAULT_PROFILE, &budget);

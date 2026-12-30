@@ -233,7 +233,8 @@ pub(crate) fn on_page(argb: i64) -> i64 {
 
 /// `_drop_cap` (:7213): (lines, characters) for a paragraph opening on a drop cap, or None.
 /// Kindle Previewer's lines follow the initial's size against the main text; below 1.5 it
-/// makes none (#240).
+/// makes none (#240). None when no text follows the initial, unless the block is marked
+/// `drop_cap_alone`, a split paragraph's piece (kfxgen cbdec7b).
 pub(crate) fn drop_cap(sizes: &Sizes, chunk: &Chunk) -> Result<Option<(i64, i64)>, GenerateError> {
     let Some(n) = chunk
         .style
@@ -246,7 +247,8 @@ pub(crate) fn drop_cap(sizes: &Sizes, chunk: &Chunk) -> Result<Option<(i64, i64)
     // `text[n:]`, counting from the end for a negative `n`.
     let len = py::len(&chunk.text) as i64;
     let from = if n < 0 { (len + n).max(0) } else { n.min(len) };
-    if py::strip(py::skip(&chunk.text, from as usize)).is_empty() {
+    let alone = chunk.style.as_ref().is_some_and(|b| b.drop_cap_alone);
+    if py::strip(py::skip(&chunk.text, from as usize)).is_empty() && !alone {
         return Ok(None);
     }
     let mut px = None;

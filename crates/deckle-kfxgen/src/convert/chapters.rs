@@ -665,7 +665,10 @@ fn is_calibre_inline_toc(dom: &Dom) -> bool {
 
 /// `_file_writing_mode`'s mode before its check: the first element named `body` (the root
 /// itself if none), its resolved `writing-mode`, stripped and lower-cased.
-fn file_writing_mode(dom: &Dom, resolver: &Resolver) -> Result<String, ItemError> {
+pub(in crate::convert) fn file_writing_mode(
+    dom: &Dom,
+    resolver: &Resolver,
+) -> Result<String, ItemError> {
     let body: NodeId = dom
         .descendants()
         .find(|&n| dom.tag(n) == "body")

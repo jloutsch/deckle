@@ -837,10 +837,20 @@ The picture tokens and the initial (`src/convert/pictures.rs`, `initial.rs`, at 
   `RecursionError`. kfxgen resolves every element below the body there; the port leaves out
   an `<img>` and a tag `_draws_as_block` refuses whatever its display, as neither is renamed
   and the fill behind each is the same when the walk asks.
-- A comment (or processing instruction) among the words before such a picture adds only its
-  tail to them: kfxgen 987304d calls `itertext()` on it, which lxml refuses (`ValueError`,
-  "Input object is not an XML element"), and leaves the spine item out. The port converts the
-  file, with the reading kfxgen gives it from cbdec7b.
+- An inline element set `inline-block` at half the line's width or more looks through its
+  siblings for words beside it, up to a line break or a block on each side, and through what
+  each sibling holds (`_has_words_beside`, kfxgen cbdec7b), as kfxgen does. The port stops at
+  the first word or picture (kfxgen joins all the words, then strips them, so the result is
+  the same), and charges a unit of the file's style text budget for each sibling and each
+  element below one looked at, and the white space it reads. Siblings are read by the wide
+  element nearest on each side, so a paragraph of many costs units in proportion to them
+  (the fixture `wide_inline_blocks` holds 10,000); wide elements nested in each other with
+  no words read each level below once for each above it, so many such levels round many
+  empty elements are refused where kfxgen makes the book. Smallest input: 252 nested
+  `<span>`s in a `<p>`, each holding an empty `<span class="w">` (`.w { display:
+  inline-block; width: 60% }`) and, below the first level, 14 empty `<span>`s, through the
+  renaming (13 charge 481,422 of the 500,000 units). That kfxgen makes this book is worked
+  out (it has no such budget), not run.
 - A picture not alone in a floated parent looks up through its ancestors for a floated element
   holding nothing else a reader sees (`_float_wrapper`, kfxgen 840c590), and at each looks
   through what is below it for words or a drawn element, as kfxgen does. The port stops each

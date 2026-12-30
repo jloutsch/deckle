@@ -84,6 +84,14 @@ And for kfxgen 840c590:
   wrapper round an empty paragraph, one round a non-breaking space, one holding words, one
   holding two pictures, and the first again in a link.
 
+And for kfxgen cbdec7b:
+
+- inline_borders.epub (cbdec7b): borders and the padding inside them on words in a sentence.
+- wide_inline_blocks.epub (cbdec7b): inline-blocks half the line wide or more, each a block
+  of its own: code lines, a floated initial moved into the first line, words beside a line,
+  a vertical-rl page that keeps them inline, 10,000 sibling inline-blocks in one paragraph;
+  its first page lists the others, so kfxgen converts it again with the listing kept.
+
 No <math> anywhere. Fixed zip dates and fonts saved without a new timestamp: the same script
 with the same Pillow and fontTools makes the same bytes.
 """
@@ -1219,8 +1227,9 @@ def block_span_pictures(out):
     """Pictures in spans drawn as blocks inside a paragraph, round which kfxgen 987304d splits
     it (kfxgen #851): words on both sides, a raised initial and a drop cap repeated on each
     piece of words, a paragraph opening with the picture, two left whole (a link and a floated
-    span), and a blockquote, split as a paragraph is. A comment before the span is not here:
-    kfxgen 987304d leaves that file out."""
+    span), a blockquote, split as a paragraph is, and a comment before the span, which adds
+    only its tail to the words before it (kfxgen 987304d raised on it and left the file out;
+    cbdec7b reads it)."""
     img = '<img src="a.png" alt="A"/>'
     pics = page(
         "Pictures",
@@ -1232,6 +1241,7 @@ def block_span_pictures(out):
         f'<p>x <a href="#y" class="c">{img}</a> y</p>\n'
         f'<p>x <span class="fl">{img}</span> y</p>\n'
         f'<blockquote>q <span class="c">{img}</span> r</blockquote>\n'
+        f'<p>a <!-- c --><span class="c">{img}</span> b</p>\n'
         '<p id="y">The end.</p>',
     )
     css = CSS + (
@@ -1322,6 +1332,85 @@ def inline_borders(out):
     )
 
 
+def wide_inline_blocks(out):
+    """Inline-blocks half the line wide or more, which kfxgen cbdec7b writes as blocks of their
+    own (kfxgen #855): Linux Voice's code lines, a 60% span between words (kept inline) and
+    before a line break (its own block), a floated initial before the lines (moved into the
+    first, with and without normal white space in the lines: only normal repeats the drop on
+    the next; the lines are nowrap, as the port's generator writes no preformatted text yet),
+    a comment before a line, a 96% line between words, a paragraph's own floated first letter
+    before a line, a link of 96% (kept inline), and an initial alone before a picture span
+    (written dropped). The first page lists the others, so the book is converted
+    again with its listing kept; a vertical-rl page keeps its 96% lines inline; a last page
+    holds a paragraph of 10,000 sibling inline-blocks between two 60% spans (each looks
+    through all of them for words beside it) and 100 60% spans side by side."""
+    img = '<img src="a.png" alt="A"/>'
+    opening = page(
+        "Opening",
+        "<h1>Wide Inline Blocks</h1>\n<p>By Fixture Author</p>\n"
+        '<div class="toc"><p><a href="lines.xhtml">Lines</a></p>'
+        '<p><a href="vertical.xhtml">Vertical</a></p>'
+        '<p><a href="many.xhtml">Many</a></p></div>',
+    )
+    normal = ' style="white-space: normal"'
+    lines = page(
+        "Lines",
+        "<h1>Lines</h1>\n"
+        '<p><code class="code">line 1</code><code class="code">line 2</code></p>\n'
+        '<p>a <span class="h">half</span> b</p>\n'
+        '<p><span class="h">half</span><br/>after</p>\n'
+        '<p><span class="cap">O</span><code class="code">nce</code>'
+        '<code class="code">more</code></p>\n'
+        f'<p><span class="cap">O</span> <code class="code"{normal}>nce</code>'
+        f'<code class="code"{normal}>more</code></p>\n'
+        '<p><!-- c --><code class="code">x</code></p>\n'
+        '<p>type <code class="code">x = 1</code> then press Enter.</p>\n'
+        '<p class="dc">Once a <code class="code">x = 1</code> b</p>\n'
+        '<p><a class="w96" href="#e">link</a> words</p>\n'
+        f'<p><span class="cap">O</span><span class="pic">{img}</span>nce a</p>\n'
+        '<p id="e">The end.</p>',
+    )
+    vertical = page(
+        "縦書き",
+        '<h1>縦書き</h1>\n<p><code class="code">一行目</code><code class="code">二行目</code></p>',
+        lang="ja",
+        body_attrs=' class="vrl"',
+    )
+    siblings = "".join('<span class="ib">w</span> ' for _ in range(10_000))
+    side_by_side = "".join(f'<span class="h">{i}</span>' for i in range(100))
+    many = page(
+        "Many",
+        "<h1>Many</h1>\n"
+        f'<p><span class="h">first</span> {siblings}<span class="h">last</span></p>\n'
+        f"<p>{side_by_side}</p>",
+    )
+    css = CSS + (
+        # nowrap, not Linux Voice's pre: the port's generator writes no preformatted text yet.
+        "code.code { display: inline-block; width: 96%; background: #eee; white-space: nowrap;"
+        " font-size: 0.8em }\n"
+        ".h { display: inline-block; width: 60% }\n"
+        ".w96 { display: inline-block; width: 96% }\n"
+        ".cap { float: left; font-size: 3em }\n"
+        ".dc::first-letter { float: left; font-size: 3em }\n"
+        ".pic { display: block }\n"
+        ".ib { display: inline-block }\n"
+        ".vrl { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl }\n"
+    )
+    book(
+        out,
+        "wide_inline_blocks",
+        "Wide Inline Blocks",
+        [
+            ("opening", "Opening", opening),
+            ("lines", "Lines", lines),
+            ("vertical", "Vertical", vertical),
+            ("many", "Many", many),
+        ],
+        files=[("a.png", png(40, 30, rgb=(200, 40, 40)))],
+        css=css,
+    )
+
+
 def main(out):
     out = Path(out)
     for build in (
@@ -1347,6 +1436,7 @@ def main(out):
         block_span_pictures,
         wrapper_floats,
         inline_borders,
+        wide_inline_blocks,
     ):
         build(out)
 

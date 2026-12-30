@@ -277,6 +277,25 @@ impl<'a> Styles<'a> {
         at
     }
 
+    /// Forgets where `_get` found `n`'s values, so each is looked for again through the
+    /// parents it has then: calibre's `Style._get` reads them up the tree on each call, and a
+    /// node moved for one extraction (`Dom::move_first`) has another parent. The sizes kept
+    /// (`font-size`, `width`, `height`, `line-height`) stay, as calibre keeps each element's.
+    pub(crate) fn forget(&self, n: NodeId) {
+        for slots in self.found.borrow_mut().values_mut() {
+            match slots {
+                Sources::Every(all) => {
+                    if let Some(at) = all.get_mut(n.index()) {
+                        *at = UNKNOWN;
+                    }
+                }
+                Sources::Some(map) => {
+                    map.remove(&(n.index() as u32));
+                }
+            }
+        }
+    }
+
     /// How many answers of `_get` are kept, over all properties.
     #[cfg(test)]
     fn kept(&self) -> usize {

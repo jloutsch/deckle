@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! A paragraph's initial (#240): kfxgen's `_initial`, `_with_initial`, `_first_letter_length`,
-//! `_is_float_left` and `_leading_float` (`converter.py`, at kfxgen `ad38ec8`). The block walk
+//! `_is_float_left` and `_leading_float` (`converter.py`, at kfxgen `ad38ec8`), and
+//! `_initial_into_box` and `_has_content` (kfxgen cbdec7b, #855). The block walk
 //! calls [`initial`] with a leaf paragraph's normalized text and spans.
 //!
 //! Lengths are in code points, as Python's. Hostile input: `_leading_float` is a loop with a
@@ -14,11 +15,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::ItemError;
+use super::blocks::shows_words;
 use super::inline::{emphasis_of, text_of, words};
 use super::inline_style::{
     BLACK, FLAG_BOLD, FLAG_ITALIC, Flag, Flags, SIZE_FLAG, Span, TYPOGRAPHY_FLAGS, make_size_flag,
 };
 use super::resolver::{Resolved, Resolver};
+use crate::css::TEXT_UNIT;
 use crate::dom::{Dom, NodeId};
 use crate::generate::py;
 use crate::pyvalue::PyValue;
@@ -223,6 +226,120 @@ pub fn initial(
         return Ok((spans, Some(py::len(&letters))));
     }
     Ok((spans, None))
+}
+
+/// `_has_content(elem)` of one of a paragraph's children: text in it (its `itertext()`, not
+/// its tail), or an `<img>`, `<svg>`, `<hr>` or `<table>` in it; false for a comment. A unit
+/// for each node read, and the white space read, are charged.
+fn has_content(dom: &Dom, resolver: &Resolver, n: NodeId) -> Result<bool, ItemError> {
+    if dom.is_comment(n) {
+        return Ok(false);
+    }
+    for d in dom.subtree(n) {
+        crate::cancel::check()?;
+        resolver.charge(TEXT_UNIT)?;
+        if !dom.is_comment(d)
+            && (matches!(dom.tag(d), "img" | "svg" | "hr" | "table")
+                || shows_words(resolver, dom.text(d))?)
+        {
+            return Ok(true);
+        }
+        if d != n && shows_words(resolver, dom.tail(d))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `_initial_into_box(holder, box, style_resolver, renamed)` (kfxgen cbdec7b, #855): a `<p>`'s
+/// lone floated initial (`<span class="dropcap">O</span>`) moved into the line-wide box after
+/// it, as its first child, so it is that box's initial; the moved node, or None where it stays.
+/// It moves when the `<p>`'s own text is white space, exactly one child before `boxed` is a
+/// `<br>` or has content, no tail before `boxed` holds words, that child's own text holds words
+/// and it is floated left, and `boxed` is set `inline-block`. Its tail there is one space when
+/// any white space was between them (in the tails from it to `boxed`, or in an element after it
+/// that shows nothing), then `boxed`'s text; `boxed`'s text is none. The move is
+/// [`Dom::move_first`]'s, until [`Dom::put_back`]; the resolver forgets what it kept for the
+/// moved node and each node below it, so their style is read through their new parents, as
+/// kfxgen reads it ([`Resolver::forget`]), a unit charged for each. Each node read before
+/// `boxed`, and the white space read, are charged.
+pub(crate) fn initial_into_box(
+    dom: &Dom,
+    resolver: &Resolver,
+    holder: NodeId,
+    boxed: NodeId,
+) -> Result<Option<NodeId>, ItemError> {
+    if dom.tag(holder) != "p" || shows_words(resolver, dom.text(holder))? {
+        return Ok(None);
+    }
+    let before: Vec<NodeId> = (dom.children(holder).iter().copied())
+        .take_while(|&c| c != boxed)
+        .collect();
+    let mut caps = Vec::new();
+    for &c in &before {
+        resolver.charge(TEXT_UNIT)?;
+        if !dom.is_comment(c) && (dom.tag(c) == "br" || has_content(dom, resolver, c)?) {
+            caps.push(c);
+        }
+    }
+    let [cap] = caps[..] else {
+        return Ok(None);
+    };
+    for &c in &before {
+        if shows_words(resolver, dom.tail(c))? {
+            return Ok(None);
+        }
+    }
+    let shown = dom.itertext(cap);
+    resolver.charge(shown.len())?;
+    if !shows_words(resolver, &shown)? {
+        return Ok(None);
+    }
+    let float = match resolver.resolve(cap)? {
+        Some(css) => css.get("float")?.cloned(),
+        None => None,
+    };
+    if !is_float_left(float.as_ref()) {
+        return Ok(None);
+    }
+    let display = match resolver.resolve(boxed)? {
+        Some(css) => py::strip(&text_of(css.get("display")?)).to_lowercase(),
+        None => String::new(),
+    };
+    if display != "inline-block" {
+        return Ok(None);
+    }
+    // White space between them stays one space, as kfxgen's main writes it; white space in an
+    // empty element between them counts too.
+    let after = before.iter().skip_while(|&&c| c != cap);
+    let mut gap = false;
+    for (i, &c) in after.enumerate() {
+        resolver.charge(TEXT_UNIT)?;
+        gap = !dom.tail(c).is_empty() || (i > 0 && dom.itertext_len(c) > 0);
+        if gap {
+            break;
+        }
+    }
+    let text = dom.text(boxed);
+    let mut tail = String::with_capacity(text.len() + 1);
+    if gap {
+        tail.push(' ');
+    }
+    tail.push_str(text);
+    resolver.charge(tail.len())?;
+    // Charged before the move, so a move made is always handed back to be put back.
+    for _ in dom.subtree(cap) {
+        resolver.charge(TEXT_UNIT)?;
+    }
+    if !dom.move_first(cap, boxed, tail) {
+        // INFALLIBLE: a paragraph has one first box, its initial is a child of no other
+        // paragraph, and neither is a box: no node of the move is in another.
+        return Ok(None);
+    }
+    for d in dom.subtree(cap) {
+        resolver.forget(d);
+    }
+    Ok(Some(cap))
 }
 
 #[cfg(test)]

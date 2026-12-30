@@ -9,8 +9,8 @@ use deckle_kfx::fixtures;
 use deckle_kfxgen::book::{Book, read_book};
 use deckle_kfxgen::convert::{
     ConvertOptions, Error, ItemError, Resolver, Segment, Serials, TextBudget, Walk, convert,
-    css_background_image, flatten_deep_nesting, initial, inline_blocks_as_spans,
-    normalize_runs_with_anchors,
+    css_background_image, flatten_deep_nesting, initial, normalize_runs_with_anchors,
+    rename_by_display,
 };
 use deckle_kfxgen::css::DEFAULT_PROFILE;
 use deckle_kfxgen::dom::NodeId;
@@ -96,7 +96,7 @@ fn counter(s: &mut Serials, kind: usize) -> &mut i64 {
 #[test]
 fn runs_match_the_dump_for_every_paragraph() {
     let names = sources();
-    assert_eq!(names.len(), 68, "the source fixtures");
+    assert_eq!(names.len(), 69, "the source fixtures");
     let mut failures = Vec::new();
     let mut counts = InlineCounts::default();
     for name in &names {
@@ -123,8 +123,8 @@ fn runs_match_the_dump_for_every_paragraph() {
         failures[..failures.len().min(80)].join("\n"),
         failures.len()
     );
-    assert_eq!(files, 233);
-    assert_eq!(calls + skipped, 2306);
+    assert_eq!(files, 241);
+    assert_eq!(calls + skipped, 2552);
 }
 
 /// What [`compare_inline`] compared, and the serial counters it moved.
@@ -166,8 +166,9 @@ pub(crate) fn compare_inline(
             let resolver = Resolver::new(file, &DEFAULT_PROFILE, &budget);
             let mut walk = Walk::new(file, &resolver, &mut serials);
             // kfxgen walked these inside its extraction, its blocks drawn inline named
-            // `span` (62ea586).
-            let _spans = inline_blocks_as_spans(&walk).unwrap();
+            // `span` (62ea586), its picture spans and line-wide boxes named `div` and a
+            // floated initial moved into its box (987304d, cbdec7b).
+            let _renamed = rename_by_display(&walk).unwrap();
             for record in records {
                 let [path, segs, normalized] = record.as_list().unwrap() else {
                     panic!("{name} {nnn}: a record of other than three items");

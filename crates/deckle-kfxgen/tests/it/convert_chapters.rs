@@ -84,7 +84,7 @@ fn items_of(record: &PyValue) -> Vec<SpineItem> {
 #[test]
 fn assembly_matches_the_dump() {
     let names = sources();
-    assert_eq!(names.len(), 68, "the source fixtures");
+    assert_eq!(names.len(), 69, "the source fixtures");
     let mut failures = Vec::new();
     let mut chapters = 0;
     for name in &names {
@@ -121,7 +121,10 @@ fn the_per_file_loop_feeds_assembly_what_python_fed_it() {
         eprintln!("{f}");
     }
     assert!(failures.is_empty(), "{} differences", failures.len());
-    assert_eq!(second_passes, 2, "listing_rerun and refused_selector");
+    assert_eq!(
+        second_passes, 3,
+        "listing_rerun, refused_selector and wide_inline_blocks"
+    );
 }
 
 /// The per-file loop over `book`, source `name`, on each pass recorded, against the files and
@@ -826,7 +829,7 @@ const FINAL_FIRST: [&str; 5] = [
 #[test]
 fn final_chapters_match_every_model() {
     let mut names = sources();
-    assert_eq!(names.len(), 68, "the source fixtures");
+    assert_eq!(names.len(), 69, "the source fixtures");
     names.sort_by_key(|n| !FINAL_FIRST.contains(&n.as_str()));
     let (mut failures, mut chapters, mut reruns) = (Vec::new(), 0, 0);
     for name in &names {
@@ -860,7 +863,10 @@ fn final_chapters_match_every_model() {
         eprintln!("{f}");
     }
     assert!(failures.is_empty(), "{} differences", failures.len());
-    assert_eq!(reruns, 2, "listing_rerun and refused_selector");
+    assert_eq!(
+        reruns, 3,
+        "listing_rerun, refused_selector and wide_inline_blocks"
+    );
     assert!(chapters > 150, "{chapters} chapters compared");
 }
 
