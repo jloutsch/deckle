@@ -1,6 +1,6 @@
 # Where the port differs from kfxgen
 
-Deliberate differences between `deckle-kfxgen` and kfxgen `77a0698`, each with why. Line
+Deliberate differences between `deckle-kfxgen` and kfxgen `973a52e`, each with why. Line
 citations are at `4b81651`, an earlier pin, unless a section names another commit.
 
 ## Unicode version of Python's character classes
