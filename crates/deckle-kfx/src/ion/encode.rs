@@ -19,17 +19,13 @@ fn unsigned_int(value: u128) -> Vec<u8> {
     bytes[start..].to_vec()
 }
 
-/// Sign-and-magnitude Int: keep one leading zero byte when the top bit is set.
+/// Sign-and-magnitude Int: a zero byte goes in front of a magnitude whose top bit is set, the
+/// sign's bit (`i128::MIN`'s magnitude fills all 16 bytes and needs a 17th).
 fn signed_int(value: i128) -> Vec<u8> {
-    let bytes = value.unsigned_abs().to_be_bytes();
-    let mut start = 0;
-    while start < bytes.len() && bytes[start] == 0 {
-        if start + 1 < bytes.len() && bytes[start + 1] & 0x80 != 0 {
-            break;
-        }
-        start += 1;
+    let mut data = unsigned_int(value.unsigned_abs());
+    if data.first().is_some_and(|b| b & 0x80 != 0) {
+        data.insert(0, 0);
     }
-    let mut data = bytes[start..].to_vec();
     if value < 0 {
         if data.is_empty() {
             data.push(0);
@@ -104,7 +100,8 @@ impl<'s> Encoder<'s> {
                 self.framed(sig, &unsigned_int(i.unsigned_abs().into()), out);
             }
             Value::Float(f) => {
-                if *f == 0.0 {
+                // Only +0 has the empty form; -0 keeps its sign in 8 bytes.
+                if f.to_bits() == 0 {
                     self.framed(4, &[], out);
                 } else {
                     self.framed(4, &f.to_be_bytes(), out);

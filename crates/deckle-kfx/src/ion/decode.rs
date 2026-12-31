@@ -98,16 +98,31 @@ fn unsigned_int(data: &[u8]) -> Result<u128, IonError> {
         .fold(0u128, |acc, b| (acc << 8) | u128::from(*b)))
 }
 
-/// Sign-and-magnitude Int (high bit of first byte is the sign).
+/// Sign-and-magnitude Int (high bit of first byte is the sign). Leading zero bytes are skipped:
+/// the encoder writes one before a magnitude using the sign's bit, as `i128::MIN`'s does.
 fn signed_int(data: &[u8]) -> Result<i128, IonError> {
-    if data.is_empty() {
+    let Some((&first, rest)) = data.split_first() else {
         return Ok(0);
+    };
+    let negative = first & 0x80 != 0;
+    let mut magnitude = vec![first & 0x7f];
+    magnitude.extend_from_slice(rest);
+    let start = magnitude
+        .iter()
+        .position(|b| *b != 0)
+        .unwrap_or(magnitude.len());
+    let m = unsigned_int(&magnitude[start..])?;
+    let too_large = || IonError::Malformed("integer exceeds i128".into());
+    if negative {
+        0i128.checked_sub_unsigned(m).ok_or_else(too_large)
+    } else {
+        i128::try_from(m).map_err(|_| too_large())
     }
-    let negative = data[0] & 0x80 != 0;
-    let mut first = vec![data[0] & 0x7f];
-    first.extend_from_slice(&data[1..]);
-    let m = unsigned_int(&first)? as i128;
-    Ok(if negative { -m } else { m })
+}
+
+/// A number too large for the field it is read into: refused, not cut to its low bits.
+fn out_of_range(what: &str) -> IonError {
+    IonError::Malformed(format!("{what} out of range"))
 }
 
 /// How many Ion values may be decoded from one file (one KPF, one KFX container): each value,
@@ -256,6 +271,8 @@ impl<'s> Decoder<'s> {
         }
 
         // null of any type
+        // shortcut: a typed null reads as plain null and is written back as 0x0F, as kfxlib does
+        // (the same value, other bytes); give `Value` a typed null if a file needs them kept.
         if flag == NULL_FLAG && signature != 0 {
             return Ok(Some(Value::Null));
         }
@@ -315,6 +332,8 @@ impl<'s> Decoder<'s> {
             }
             4 => match body.len() {
                 0 => Value::Float(0.0),
+                // shortcut: widened exactly and written back in 8 bytes, as kfxlib does; keep the
+                // width in `Value` if a file needs its 4 bytes kept.
                 4 => Value::Float(f64::from(f32::from_be_bytes(body.try_into().unwrap()))),
                 8 => Value::Float(f64::from_be_bytes(body.try_into().unwrap())),
                 n => return Err(IonError::Malformed(format!("float length {n}"))),
@@ -327,7 +346,8 @@ impl<'s> Decoder<'s> {
                     })
                 } else {
                     let mut c = Cursor::new(body);
-                    let exponent = var_int(&mut c, false)?.unwrap_or(0) as i32;
+                    let exponent = i32::try_from(var_int(&mut c, false)?.unwrap_or(0))
+                        .map_err(|_| out_of_range("decimal exponent"))?;
                     let coefficient = signed_int(c.rest())?;
                     Value::Decimal(Decimal {
                         coefficient,
@@ -336,7 +356,9 @@ impl<'s> Decoder<'s> {
                 }
             }
             6 => Value::Timestamp(self.timestamp(body)?),
-            7 => Value::Symbol(self.symbol(unsigned_int(body)? as u64)?),
+            7 => Value::Symbol(self.symbol(
+                u64::try_from(unsigned_int(body)?).map_err(|_| out_of_range("symbol id"))?,
+            )?),
             8 => Value::String(String::from_utf8(body.to_vec()).map_err(|_| IonError::Utf8)?),
             9 => Value::Clob(body.to_vec()),
             10 => Value::Blob(body.to_vec()),
@@ -396,11 +418,16 @@ impl<'s> Decoder<'s> {
 
     fn timestamp(&self, body: &[u8]) -> Result<Timestamp, IonError> {
         let mut c = Cursor::new(body);
-        let offset_minutes = var_int(&mut c, true)?.map(|v| v as i32);
-        let year = var_uint(&mut c)? as u32;
+        let offset_minutes = var_int(&mut c, true)?
+            .map(|v| i32::try_from(v).map_err(|_| out_of_range("timestamp offset")))
+            .transpose()?;
+        let field = |c: &mut Cursor| {
+            u32::try_from(var_uint(c)?).map_err(|_| out_of_range("timestamp field"))
+        };
+        let year = field(&mut c)?;
         let next = |c: &mut Cursor| -> Result<Option<u32>, IonError> {
             if c.remaining() > 0 {
-                Ok(Some(var_uint(c)? as u32))
+                Ok(Some(field(c)?))
             } else {
                 Ok(None)
             }
@@ -411,7 +438,8 @@ impl<'s> Decoder<'s> {
         let minute = next(&mut c)?;
         let second = next(&mut c)?;
         let fraction = if c.remaining() > 0 {
-            let exponent = var_int(&mut c, false)?.unwrap_or(0) as i32;
+            let exponent = i32::try_from(var_int(&mut c, false)?.unwrap_or(0))
+                .map_err(|_| out_of_range("timestamp fraction exponent"))?;
             let coefficient = signed_int(c.rest())?;
             if coefficient == 0 && exponent > -1 {
                 None
@@ -421,7 +449,8 @@ impl<'s> Decoder<'s> {
         } else {
             None
         };
-        // Offsets are only meaningful at minute precision or finer.
+        // Offsets are only meaningful at minute precision or finer. kfxlib drops a date's the
+        // same way, so its offset byte is written back as unknown (0xC0): the same Ion value.
         let offset_minutes = if hour.is_some() { offset_minutes } else { None };
         Ok(Timestamp {
             offset_minutes,

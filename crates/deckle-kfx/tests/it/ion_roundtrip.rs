@@ -126,3 +126,43 @@ fn every_i64_roundtrips() {
         assert_eq!(decode_single(&bytes, &st).unwrap(), Value::Int(n), "{n}");
     }
 }
+
+/// -0.0 was written in the empty form, which reads back as +0.0. Only +0.0 has it now.
+#[test]
+fn negative_zero_float_roundtrips() {
+    let st = SymbolTable::yj_default();
+    let bytes = encode_single(&Value::Float(-0.0), &st).unwrap();
+    let Value::Float(f) = decode_single(&bytes, &st).unwrap() else {
+        panic!("not a float")
+    };
+    assert_eq!(f.to_bits(), (-0.0f64).to_bits());
+    assert_eq!(encode_single(&Value::Float(0.0), &st).unwrap()[4..], [0x40]);
+}
+
+/// `i128::MIN`'s magnitude fills all 16 bytes, its top bit the sign's: it read back as 0. The
+/// same sign-and-magnitude form holds a timestamp's fraction.
+#[test]
+fn every_i128_coefficient_roundtrips() {
+    use deckle_kfx::ion::{Decimal, Timestamp};
+    let st = SymbolTable::yj_default();
+    let rt = |v: Value| {
+        let bytes = encode_single(&v, &st).unwrap();
+        assert_eq!(decode_single(&bytes, &st).unwrap(), v);
+    };
+    for coefficient in [i128::MIN, i128::MIN + 1, -128, -1, 1, 127, 128, i128::MAX] {
+        rt(Value::Decimal(Decimal {
+            coefficient,
+            exponent: -2,
+        }));
+        rt(Value::Timestamp(Timestamp {
+            offset_minutes: Some(0),
+            year: 2026,
+            month: Some(12),
+            day: Some(31),
+            hour: Some(1),
+            minute: Some(2),
+            second: Some(3),
+            fraction: Some((-40, coefficient)),
+        }));
+    }
+}
