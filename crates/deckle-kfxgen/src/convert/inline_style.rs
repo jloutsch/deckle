@@ -861,15 +861,21 @@ pub fn ex_as_em(value: &str) -> Cow<'_, str> {
     Cow::Owned(format!("{mag}em"))
 }
 
-/// `number(text)`: `text` as a finite float, or None (b6d1fa5). A pattern such as `[\d.]+`
-/// lets through "1.2.3" and ".", and 400 digits read as infinity.
+/// `MAX_NUMBER` (77a0698, #867): the largest CSS number read, far past any page, as the
+/// picture size limit. A finite 1e308 overflowed once kfxgen multiplied it.
+pub(crate) const MAX_NUMBER: f64 = 1e9;
+
+/// `number(text)`: `text` as a float of at most [`MAX_NUMBER`] either way, or None (b6d1fa5,
+/// 77a0698). A pattern such as `[\d.]+` lets through "1.2.3" and ".", and 400 digits read as
+/// infinity.
 pub(crate) fn number(text: &str) -> Option<f64> {
     py::py_float(text).and_then(number_of)
 }
 
-/// `number(x)` of a float: `x` when finite.
-fn number_of(x: f64) -> Option<f64> {
-    x.is_finite().then_some(x)
+/// `number(x)` of a float: `x` when at most [`MAX_NUMBER`] either way; never infinity or NaN,
+/// which compare false.
+pub(crate) fn number_of(x: f64) -> Option<f64> {
+    (x.abs() <= MAX_NUMBER).then_some(x)
 }
 
 /// `parse_vertical_align`: "super", "sub", "text-top", "text-bottom" or None. A length
@@ -1575,10 +1581,8 @@ mod tests {
         }
         assert_eq!(css_letter_spacing("2\u{131}n"), None);
         assert_eq!(css_letter_spacing(&format!("{big}px")), None);
-        // 1e307 cm is 1e308 mm, still finite: written out to four places.
-        let (mag, unit) = parse_css_length(&format!("{e307}cm"), false).unwrap();
-        assert_eq!((mag.len(), unit), (309, "$316"));
-        assert!(mag.starts_with("10000000000000000109790636294404554174"));
+        // 1e307 cm is 1e308 mm, past `MAX_NUMBER` (kfxgen 77a0698, #867).
+        assert_eq!(parse_css_length(&format!("{e307}cm"), false), None);
         // A colour part of two points or none, or past a float: no colour.
         for colour in [
             "rgba(0,0,0,1.2.3)".to_owned(),

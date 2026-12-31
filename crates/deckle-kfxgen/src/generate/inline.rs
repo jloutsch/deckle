@@ -838,7 +838,7 @@ pub(crate) fn entry_runs(
         }
         // A language alone is a flag of the run's (#710's P01); its keys are written as they
         // are, not against the paragraph's (:7912).
-        let bidi = layer.bidi_keys()?;
+        let bidi = layer.bidi_keys();
         let (start, len, mut flags) = (layer.start, layer.len, layer.flags);
         if flags.is_empty() && bidi.is_empty() {
             continue;

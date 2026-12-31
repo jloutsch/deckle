@@ -82,14 +82,6 @@ const BORDER_TOO_LARGE: Raised = Raised {
     exception: "OverflowError",
     note: "_table_block: a border attribute too large to convert to float",
 };
-const SPACING_DIGITS: Raised = Raised {
-    exception: "ValueError",
-    note: "_table_spacing: int() of a cellspacing attribute of more than 4300 digits",
-};
-const SPACING_TOO_LARGE: Raised = Raised {
-    exception: "OverflowError",
-    note: "_table_spacing: a cellspacing attribute too large to convert to float",
-};
 /// `_OWN_SPACING`: on a table whose own `border-spacing` the book sets (`marks.rs`, #850).
 const OWN_SPACING: &str = "data-kfxgen-own-spacing";
 const NO_ALIGN: Raised = Raised {
@@ -518,12 +510,12 @@ fn spacing_part(part: &str) -> Option<(&str, &str)> {
 /// table's own `border-spacing` (`st.get`). Its `cellspacing` attribute (digits of any script,
 /// white space round them) wins where there is no `border-spacing` or only calibre's own
 /// `2px` (no [`OWN_SPACING`] mark); else one or two lengths in px, pt or em, one used both
-/// ways. `int()` raises past 4,300 digits, and its product with 0.45 past a float.
+/// ways. A number past `MAX_NUMBER`, in either, is no spacing (77a0698).
 fn table_spacing(
     dom: &Dom,
     table: NodeId,
     declared: Option<&str>,
-) -> Result<Option<[(f64, &'static str); 2]>, Raised> {
+) -> Option<[(f64, &'static str); 2]> {
     // `re.fullmatch(r"\s*(\d+)\s*", table.get("cellspacing") or "")`.
     let cellspacing = dom.attr(table, "cellspacing").and_then(|v| {
         let v = py::strip(v);
@@ -535,51 +527,31 @@ fn table_spacing(
     if let Some(digits) = cellspacing
         && (declared.is_none() || ua)
     {
-        if digits.chars().count() > 4300 {
-            return Err(SPACING_DIGITS);
-        }
-        let ascii: String = digits
-            .chars()
-            .filter_map(|c| py::digit_value(c).map(|d| char::from(b'0' + d as u8)))
-            .collect();
-        // Correctly rounded, as Python converts an int to a float, which raises past the
-        // largest float; Rust's parse gives infinity there.
-        let px: f64 = ascii.parse().unwrap_or(f64::INFINITY);
-        if px.is_infinite() {
-            return Err(SPACING_TOO_LARGE);
-        }
+        // `_number(m.group(1))`: None past `MAX_NUMBER` (77a0698).
+        let px = number(digits)?;
         let n = (px * 0.45, "$318");
-        return Ok(Some([n, n]));
+        return Some([n, n]);
     }
-    let Some(declared) = declared else {
-        return Ok(None);
-    };
+    let declared = declared?;
     let mut out: Vec<(f64, &'static str)> = Vec::new();
     for part in declared.split(py::is_space).filter(|p| !p.is_empty()) {
         let part = part.to_lowercase();
-        let Some((number, unit)) = spacing_part(&part) else {
-            return Ok(None);
-        };
-        // INFALLIBLE: `spacing_part` gives digits with at most one point between them, which
-        // `float()` reads.
-        let Some(n) = py::py_float(number) else {
-            return Ok(None);
-        };
+        let (number, unit) = spacing_part(&part)?;
+        // `_number(m.group(1))`: None past `MAX_NUMBER` (77a0698).
+        let n = crate::convert::inline_style::number(number)?;
         let unit = if unit.is_empty() && n == 0.0 {
             "px"
         } else {
             unit
         };
-        let Some((factor, symbol)) = spacing_unit(unit) else {
-            return Ok(None);
-        };
+        let (factor, symbol) = spacing_unit(unit)?;
         out.push((n * factor, symbol));
     }
-    Ok(match out[..] {
+    match out[..] {
         [one] => Some([one, one]),
         [horizontal, vertical] => Some([horizontal, vertical]),
         _ => None,
-    })
+    }
 }
 
 /// `_cell_padding(css)`: a cell's padding per side, or None when it is the default on every
@@ -1926,7 +1898,7 @@ impl Walker<'_, '_, '_, '_> {
             ),
             None => (false, None),
         };
-        let spacing = match table_spacing(dom, table, declared)? {
+        let spacing = match table_spacing(dom, table, declared) {
             Some(pair) => PyValue::Tuple(
                 pair.iter()
                     .map(|&(n, unit)| PyValue::Tuple(vec![PyValue::Float(n), s(unit)]))
@@ -2261,7 +2233,8 @@ mod tests {
             (Some("1.2.3%"), None),
             (Some("..%"), None),
             (Some(&big), None),
-            (Some(&e308), Some(1e308)),
+            // Past `MAX_NUMBER` since kfxgen 77a0698 (#867).
+            (Some(&e308), None),
             (Some("\u{661}.\u{662}%"), Some(1.2)),
         ];
         for (value, want) in cases {

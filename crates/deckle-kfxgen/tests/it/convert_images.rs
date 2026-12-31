@@ -1446,14 +1446,12 @@ fn a_picture_sized_in_ex_is_sized_in_em() {
     // Rounded to four places, a tiny one keeps its sign.
     assert_eq!(convert::ex_as_em("-0.0001ex"), "-0em");
     assert_eq!(convert::ex_as_em("0.00005ex"), "0em");
-    // 400 digits read as infinity: no number, so as it is. 1e307 is written out whole.
+    // 400 digits read as infinity, and 1e307 ex is past `MAX_NUMBER` in em (kfxgen 77a0698,
+    // #867): no number, so as it is.
     let huge = format!("{}ex", "9".repeat(400));
     assert_eq!(convert::ex_as_em(&huge), huge);
     let big = format!("1{}ex", "0".repeat(307));
-    let big = convert::ex_as_em(&big);
-    assert_eq!(big.len(), 309);
-    assert!(big.starts_with("43999999999999998886406552067604189040718445828546"));
-    assert!(big.ends_with("em"));
+    assert_eq!(convert::ex_as_em(&big), big);
 
     let dir = tempfile::tempdir().unwrap();
     let png = encode(&picture(20, 26), ImageFormat::Png);

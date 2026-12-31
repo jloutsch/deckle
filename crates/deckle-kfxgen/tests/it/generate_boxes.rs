@@ -205,3 +205,32 @@ fn an_empty_list_item_round_a_picture_is_no_list_entry() {
     assert_eq!(entries(Some(no_value_no_n())), none + 1);
     assert_eq!(entries(Some(PyValue::Dict(vec![]))), none);
 }
+
+/// A number Ion can't write reaches the generator only from a hand-made model since kfxgen
+/// 77a0698 (#867), whose readers cap each CSS number. There it is left out with its entry
+/// (`_drop_unwritable_numbers`), and the book is made with one warning saying how many: a
+/// box's infinite or NaN top padding (`$52`), and its infinite border width (`$93`). Each of
+/// these four books was byte-identical to kfxgen 77a0698's from the same arguments (run once,
+/// 2026-12-30, the model loaded and edited in Python: its JSON can't hold infinity).
+#[test]
+fn an_infinite_or_nan_number_in_a_hand_made_model_is_left_out() {
+    let s = |v: &str| PyValue::Str(v.to_owned());
+    for (top, border, dropped) in [
+        (f64::INFINITY, 1.0, 1),
+        (f64::NAN, 1.0, 1),
+        (1.0, f64::INFINITY, 1),
+        (f64::INFINITY, f64::INFINITY, 2),
+    ] {
+        let mut model = load_model(&deckle_kfx::fixtures::kfxgen("models/boxes")).unwrap();
+        let chapter = item(entry(&mut model.args, "chapters"), 1);
+        let the_box = entry(item(entry(chapter, "blocks"), 2), "box");
+        let padding = PyValue::Dict(vec![(s("top"), PyValue::Float(top))]);
+        set_key(the_box, "padding", padding);
+        let side = PyValue::Tuple(vec![s("solid"), PyValue::Float(border), PyValue::None]);
+        let sides = ["top", "right", "bottom", "left"].map(|k| (s(k), side.clone()));
+        set_key(the_box, "border", PyValue::Dict(sides.to_vec()));
+        let out = generate(&model).unwrap();
+        let want = format!("  kfxgen: left out {dropped} infinite or NaN numbers (#867)");
+        assert_eq!(out.warnings, [want], "{top} {border}");
+    }
+}

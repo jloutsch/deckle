@@ -553,8 +553,27 @@ pub(crate) fn repr_float(x: f64) -> String {
     }
 }
 
-/// `Decimal(text)` for the decimal text kfxgen writes: `"0.5"`, `"2.0"`, `"1e-05"`.
+/// The decimal kfxgen writes for an infinite or NaN number (`IonDecimal("inf")`), which kfxlib
+/// can't serialize: held until `skeleton::drop_unwritable_numbers` takes out the entry holding
+/// it, as kfxgen 77a0698 does (#867). No other decimal is a zero with this exponent:
+/// [`decimal`] writes every zero with exponent 0.
+pub(crate) const UNWRITABLE: Decimal = Decimal {
+    coefficient: 0,
+    exponent: i32::MIN,
+};
+
+/// `Decimal(text)` for the decimal text kfxgen writes: `"0.5"`, `"2.0"`, `"1e-05"`; "inf",
+/// "-inf" and "NaN", which `format!` and `f"{x:.6g}"` give a non-finite float, are
+/// [`UNWRITABLE`].
 pub(crate) fn decimal(text: &str) -> Decimal {
+    if matches!(
+        text.trim_start_matches(['+', '-'])
+            .to_ascii_lowercase()
+            .as_str(),
+        "inf" | "infinity" | "nan"
+    ) {
+        return UNWRITABLE;
+    }
     let (mantissa, exponent) = match text.split_once(['e', 'E']) {
         Some((m, e)) => (m, e.parse::<i32>().unwrap_or(0)),
         None => (text, 0),

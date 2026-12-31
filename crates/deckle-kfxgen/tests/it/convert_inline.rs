@@ -975,8 +975,8 @@ fn pictures_in_text_are_kfxgens() {
                     "<IMG^OEBPS/a.png^<|",
                     "<IMG^OEBPS/a.png^^h=\u{661}\u{660}^^h=\u{661}\u{660}<|",
                     "<IMG^OEBPS/a.png^^w=1000px^^h=50%<|",
-                    "<IMG^OEBPS/a.png^^^^va=-99999999999999999999em;\
-                     ml=99999999999999999999999999999em<|",
+                    // A margin past `MAX_NUMBER` is none (kfxgen 77a0698, #867).
+                    "<IMG^OEBPS/a.png^^^^va=-99999999999999999999em<|",
                     "<IMG^OEBPS/a.png^^^^va=+0.5%;ml=1in<|",
                     "<IMG^OEBPS/a.png^^^^va=0<|",
                     "<IMG^OEBPS/a.png^^w=\u{661}\u{660}px<|",
@@ -1398,9 +1398,9 @@ fn what_kfxgen_raised_on_in_pictures_and_initials_is_no_length() {
 
 /// A span's own margins (#781) where the recorded `span_margins` doesn't go: parts with no
 /// words (no-break spaces, a line break, a picture) passed over to the first and last with
-/// words, a zero-width joiner counted as a word, a floated span's left alone, nested spans in
-/// one unit summed past a float to "inf" (the generator refuses it, as kfxgen's raises), and a
-/// cell's own margin left to the cell, here one inside a paragraph. Expected values from reading kfxgen 3641f3d's
+/// words, a zero-width joiner counted as a word, a floated span's left alone, nested spans'
+/// margins of 308 digits read as none (past `MAX_NUMBER`, kfxgen 77a0698's `css_run_margin`),
+/// and a cell's own margin left to the cell, here one inside a paragraph. Expected values from reading kfxgen 3641f3d's
 /// `_with_span_margins` (`str.strip()` and `IMG_TOKEN_RE.search` checked in Python 3.15 on
 /// these characters); not run through its `_walk_inline` (no lxml here).
 #[test]
@@ -1439,7 +1439,7 @@ fn span_margins_go_on_the_first_and_last_words() {
         ],
         vec!["a |".into(), "12|".into(), " b|".into()],
         vec!["a |".into(), "34|".into(), " b|".into()],
-        vec!["a |".into(), "x|run-margin-left=(inf,$308)".into()],
+        vec!["a |".into(), "x|".into()],
         vec!["x|".into(), " |".into(), "y|".into(), " |".into()],
         vec!["y|".into()],
     ];

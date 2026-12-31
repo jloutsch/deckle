@@ -258,12 +258,15 @@ pub(crate) fn column_widths_152(widths: Option<&ColumnWidths>) -> Option<Value> 
 /// `_padding_values` (:2071): top and bottom in lh, em / 1.2; left and right in %, em x 3.125
 /// (2.5 in a vertical book, #754, 0bc705d :2094) over the table's width; a percentage p is
 /// p x 32 (40) / 100 em and p %.
-/// None where kfxgen's `quantize` raises (`py::quantize_milli`).
+/// A width that is 0 at 3 places is none, as 0% is (kfxgen #872). None where kfxgen's
+/// `quantize` raises (`py::quantize_milli`).
 pub(crate) fn padding_values(
     padding: &Padding,
     table_width: Option<f64>,
 ) -> Option<Vec<(&'static str, Value)>> {
-    let frac = table_width.filter(|&w| w != 0.0).map_or(1.0, |w| w / 100.0);
+    let frac = table_width
+        .filter(|&w| py::round(w, 3) != 0.0)
+        .map_or(1.0, |w| w / 100.0);
     let mut out = Vec::new();
     for (side, value) in padding {
         let (em, pct) = match *value {
@@ -386,4 +389,35 @@ pub(crate) fn build_cell_style_157(g: &mut Generator, name: &str, s: &CellStyle)
         v.insert("$70", Value::Int(fill));
     }
     Value::Struct(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use deckle_kfx::ion::Value;
+
+    use super::padding_values;
+    use crate::generate::tables::Pad;
+
+    /// A cell's 1em left padding as kfxgen fb1ea0a writes it (#872, run 2026-12-30): a table
+    /// width that is 0 at 3 places is none, so 1e-30% and 0.0004% give 3.125%; 0.0005% rounds
+    /// to 0.001 and divides.
+    #[test]
+    fn a_table_width_0_at_3_places_is_no_width() {
+        for (width, want) in [
+            (1e-30, (3125, -3)),
+            (0.0004, (3125, -3)),
+            (0.0005, (625, 3)),
+            (0.001, (3125, 2)),
+        ] {
+            let got = padding_values(&vec![("left".to_owned(), Pad::Em(1.0))], Some(width));
+            let got = got.unwrap();
+            let [("$53", Value::Struct(m))] = &got[..] else {
+                panic!("{width}: {got:?}")
+            };
+            let Some(Value::Decimal(d)) = m.get("$307") else {
+                panic!("{width}: {m:?}")
+            };
+            assert_eq!((d.coefficient, d.exponent), want, "{width}");
+        }
+    }
 }

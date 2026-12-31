@@ -25,7 +25,7 @@ use regex::Regex;
 
 use super::block_style::StyleError;
 use super::inline_style::{
-    Raised, Typography, css_font_size, css_rgb, css_typography, is_transparent,
+    Raised, Typography, css_font_size, css_rgb, css_typography, is_transparent, number, number_of,
 };
 use crate::book::File;
 use crate::css::{self, Profile, Styles, TEXT_UNIT, Units, Value};
@@ -880,10 +880,15 @@ impl<'a> Resolver<'a> {
         if value == "normal" {
             return Ok(Some(1.2));
         }
-        if let Some(v) = py::py_float(&value) {
+        // Past `MAX_NUMBER`, a unitless number or "inf" matches nothing below (77a0698).
+        if let Some(v) = number(&value) {
             return Ok(Some(py::round(v, 4)));
         }
-        if !FONT_SIZE_RE.is_match(&value.replace(' ', "")) || own == 0.0 {
+        let squeezed = value.replace(' ', "");
+        let Some(m) = FONT_SIZE_RE.captures(&squeezed) else {
+            return Ok(None);
+        };
+        if own == 0.0 || number(&m[1]).is_none() {
             return Ok(None);
         }
         let px = self.size_length_px(a, &value)?;
@@ -1134,7 +1139,7 @@ fn keyword_table(profile: &Profile) -> Vec<(String, f64)> {
 }
 
 /// `_css_size_px`: a font-size value in CSS px against the `inherited` size, or the inherited
-/// size when there is none or kfxgen can't read it; `root_px` is the root's, for rem.
+/// size when there is none, kfxgen can't read it or it comes past `MAX_NUMBER` px; `root_px` is the root's, for rem.
 fn css_size_px(value: Option<&str>, inherited: f64, root_px: f64) -> f64 {
     let value = py::strip(value.unwrap_or_default()).to_lowercase();
     if let Some(&(_, px)) = FONT_KEYWORD_PX.iter().find(|(k, _)| *k == value) {
@@ -1150,20 +1155,24 @@ fn css_size_px(value: Option<&str>, inherited: f64, root_px: f64) -> f64 {
     let Some(m) = FONT_SIZE_RE.captures(&squeezed) else {
         return inherited;
     };
-    // `[0-9]*\.?[0-9]+` always reads as a float.
-    let n = py::py_float(&m[1]).unwrap_or(0.0);
-    if n <= 0.0 {
+    let Some(n) = number(&m[1]).filter(|&n| n > 0.0) else {
         return inherited;
-    }
-    match &m[2] {
+    };
+    let size = match &m[2] {
         "em" => n * inherited,
         "ex" | "ch" => n * inherited / 2.0,
         "%" => n * inherited / 100.0,
         "rem" => n * root_px,
         unit => match FONT_UNIT_PX.iter().find(|(u, _)| *u == unit) {
             Some(&(_, per)) => n * per,
-            None => inherited,
+            None => return inherited,
         },
+    };
+    // Nested sizes multiply: one past `MAX_NUMBER` px overflowed later (77a0698).
+    if number_of(size).is_none() {
+        inherited
+    } else {
+        size
     }
 }
 

@@ -17,7 +17,7 @@ use super::walk::{Walker, unit_percent};
 use super::{Field, s};
 use crate::convert::ItemError;
 use crate::convert::inline::{own_anchor_ids, text_of};
-use crate::convert::inline_style::{css_rgb, is_transparent, parse_css_length};
+use crate::convert::inline_style::{css_rgb, is_transparent, number, number_of, parse_css_length};
 use crate::convert::resolver::Resolved;
 use crate::dom::NodeId;
 use crate::generate::py;
@@ -71,10 +71,11 @@ pub(super) fn css_border(css: Option<&Resolved>) -> Result<Option<Vec<BorderSide
         if matches!(kind.as_str(), "none" | "hidden") || is_transparent(&colour)? {
             continue;
         }
+        // `_number(width)`: None past `MAX_NUMBER`, or NaN (77a0698).
         let pt = match get(1) {
-            PyValue::Float(f) => Some(*f),
-            PyValue::Int(i) => Some(*i as f64),
-            PyValue::Str(v) => py::py_float(v),
+            PyValue::Float(f) => number_of(*f),
+            PyValue::Int(i) => number_of(*i as f64),
+            PyValue::Str(v) => number(v),
             _ => None,
         };
         let pt = match pt {
@@ -86,7 +87,6 @@ pub(super) fn css_border(css: Option<&Resolved>) -> Result<Option<Vec<BorderSide
                 _ => continue,
             },
         };
-        // False for NaN, as Python's: such a side is drawn.
         if pt <= 0.0 {
             continue;
         }
@@ -541,7 +541,8 @@ pub(super) mod tests {
                     ("border-widths", widths("2ex")),
                 ],
                 None,
-                "{'border': {'top': ('solid', (0.88, 'em'), None)}}",
+                // A NaN width is no number since kfxgen 77a0698 (#867): the side isn't drawn.
+                "{}",
             ),
             (
                 vec![
@@ -581,7 +582,8 @@ pub(super) mod tests {
                     ("height", s("1e2px")),
                 ],
                 None,
-                "{'width': (1e+44, '%'), 'align': 'centre'}",
+                // Past `MAX_NUMBER` since kfxgen 77a0698 (#867): no width.
+                "{}",
             ),
             (
                 vec![

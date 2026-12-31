@@ -43,7 +43,9 @@
   so in a book: elements marked `hidden`, `<template>` and a closed `<dialog>` no longer show;
   `<figure>` has its side margins; `<mark>` text is black on yellow; `<article>`, `<section>`,
   `<nav>`, `<aside>` and the other HTML5 block elements start a new line; and a `<fieldset>` has
-  its border.
+  its border. A CSS size, margin, border or cell spacing larger than a billion is read as none,
+  as kfxgen does since its #867, so a book holding one converts where it stopped before; so
+  does a table whose width is under 0.0005% and whose cells have side padding (kfxgen #872).
 - **The paper and the Inbox without Previewer.** They get a Kindle copy when a Kindle is set up;
   a home with only a Kobo, PocketBook, reMarkable, email or export folder gets what it got
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under

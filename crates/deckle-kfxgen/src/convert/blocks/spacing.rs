@@ -1729,7 +1729,8 @@ mod tests {
         assert_eq!(em(".", 1.0), "None");
         assert_eq!(em("1.2.3px", 1.0), "None");
         assert_eq!(em("1.2 0.3px", 1.0), "None");
-        assert_eq!(em(&format!("1{}px", "0".repeat(308)), 1.0), "3.75e+306");
+        // Past `MAX_NUMBER` since kfxgen 77a0698 (#867).
+        assert_eq!(em(&format!("1{}px", "0".repeat(308)), 1.0), "None");
     }
 
     /// kfxgen 3641f3d's `_hidden_rule_em` (b6d1fa5): a length that is no finite number is 0.
@@ -1750,7 +1751,8 @@ mod tests {
             assert_eq!(three(&top, ""), "(0.22499999999999998, 0.0, 0.0)");
         }
         let e308 = format!("1{}em", "0".repeat(308));
-        assert_eq!(three(&e308, ""), "(6e+307, 0.0, 0.0)");
+        // Past `MAX_NUMBER` since kfxgen 77a0698 (#867).
+        assert_eq!(three(&e308, ""), "(0.22499999999999998, 0.0, 0.0)");
     }
 
     #[test]
