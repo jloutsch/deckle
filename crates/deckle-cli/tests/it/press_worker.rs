@@ -200,8 +200,22 @@ fn status(f: &Fixture) -> Option<press::PressStatus> {
     )
     .ok()
 }
-// Published status can become visible before the publisher drops its directory handles.
-// Windows deliberately denies rename during that interval; wait for that operation only.
+/// The request's status in the journal's last commit, read from its file: a running supervisor
+/// holds the journal's lock, and a shared status may be unwritable.
+fn committed_status(f: &Fixture) -> Option<press::PressStatus> {
+    let snapshot: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(f.root.join("journal/journal.json")).ok()?).ok()?;
+    let data: serde_json::Value = serde_json::from_str(snapshot["payload"].as_str()?).ok()?;
+    let id = f.request.request_id.to_string();
+    let entry = data["entries"]
+        .as_array()?
+        .iter()
+        .find(|e| e["request"]["request_id"].as_str() == Some(id.as_str()))?;
+    serde_json::from_value(entry["status"].clone()).ok()
+}
+// Published status can become visible before the publisher drops its directory handles, and the
+// supervisor's timer keeps scanning the folder. Windows denies the rename while a handle is open:
+// error 32 for the folder itself, 5 (access denied) for something inside it. Wait for those only.
 fn rename_after_shared_operations(from: &Path, to: &Path) -> std::io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -209,7 +223,7 @@ fn rename_after_shared_operations(from: &Path, to: &Path) -> std::io::Result<()>
             Ok(()) => return Ok(()),
             Err(error)
                 if cfg!(windows)
-                    && error.raw_os_error() == Some(32)
+                    && matches!(error.raw_os_error(), Some(5 | 32))
                     && Instant::now() < deadline =>
             {
                 std::thread::sleep(Duration::from_millis(20));
@@ -1563,20 +1577,38 @@ fn regression_inaccessible_and_corrupt_intent_recovery_releases_global_lock() {
         }
         assert!(press::recover_result(&mut j, &lease, lease.deadline).is_err());
         drop(j);
+        assert!(
+            committed_status(&f).is_some_and(|s| s.error_code.is_none()),
+            "the journal file must be readable, and not yet fenced"
+        );
         f.options.clock =
             Arc::new(move || lease.deadline + deckle_digest::chrono::Duration::seconds(1));
         f.options.launch = Arc::new(|_| panic!("expired intent must not launch"));
         let mut supervisor = PressSupervisor::with_options(f.options.clone());
-        for _ in 0..10 {
-            let _ = supervisor.tick(std::slice::from_ref(&f.cfg), Utc::now());
+        // Wait for the fence (a slow step can take longer than any fixed wait), then for a free
+        // lock: each step holds it a moment to look for new work, so ticks stop once fenced.
+        let free = || {
+            let lock = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&f.options.run_lock)
+                .unwrap();
+            lock.try_lock().is_ok()
+        };
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let fenced = committed_status(&f)
+                .is_some_and(|s| s.error_code == Some(press::PressErrorCode::TimedOut));
+            if !fenced {
+                let _ = supervisor.tick(std::slice::from_ref(&f.cfg), Utc::now());
+            } else if free() {
+                break;
+            }
+            assert!(
+                Instant::now() < end,
+                "{failure} retained global lock (fenced: {fenced})"
+            );
             std::thread::sleep(Duration::from_millis(25));
         }
-        let lock = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&f.options.run_lock)
-            .unwrap();
-        assert!(lock.try_lock().is_ok(), "{failure} retained global lock");
-        drop(lock);
         drop(supervisor);
         std::fs::set_permissions(&f.binding.root, std::fs::Permissions::from_mode(0o700)).unwrap();
         let j = press::PressJournal::open(&f.root.join("journal")).unwrap();
