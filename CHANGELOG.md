@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A hostile KPF can no longer crash or stall the KFX conversion.** A KPF whose shared
+  structures name each other in a chain thousands deep crashed Deckle; one past 128 levels is
+  now refused with a message saying so. A KPF of many fragments without a content features list
+  took time growing with the square of its size (16,000 fragments: 23 seconds); it now takes a
+  fraction of a second. A KPF saying its language is "ja-zh" whose EPUB gives another original
+  language, such as "ja", no longer crashes the conversion.
 - **A log of a send, for testing.** Start the app with `DECKLE_EVENT_LOG` set to a file path and
   each step of each book is appended there with its time and any error. Off unless set. The
   lines hold book titles and file paths.

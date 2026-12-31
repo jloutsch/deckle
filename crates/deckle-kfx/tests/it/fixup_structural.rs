@@ -159,3 +159,85 @@ fn floats_become_decimals_with_six_significant_digits() {
         }
     );
 }
+
+/// The KPF's `language` metadata set to `language`.
+fn with_kpf_language(book: &mut Book, language: &str) {
+    let md = book.fragments.get_single_mut(&Sym::new("$490")).unwrap();
+    for cat in md
+        .value
+        .as_struct_mut()
+        .unwrap()
+        .get_mut("$491")
+        .unwrap()
+        .as_list_mut()
+        .unwrap()
+    {
+        for kv in cat
+            .as_struct_mut()
+            .unwrap()
+            .get_mut("$258")
+            .unwrap()
+            .as_list_mut()
+            .unwrap()
+        {
+            let kv = kv.as_struct_mut().unwrap();
+            if kv.get("$492").and_then(Value::as_str) == Some("language") {
+                kv.insert("$307", Value::string(language));
+            }
+        }
+    }
+}
+
+/// kfxlib drops the `ja-` of a `ja-zh` language once the EPUB's original language is back in.
+/// The check read the KPF's language and the cut the restored one: an original language of
+/// "ja" in a KPF saying "ja-zh" panicked.
+#[test]
+fn a_ja_zh_language_is_cut_only_when_the_restored_language_is_ja_zh() {
+    use deckle_kfx::source_epub::SourceEpub;
+    let language = |kpf_language: &str, original: &str| {
+        let kpf = read_kpf(&deckle_kfx::fixtures::path("deckle-mini.kpf")).unwrap();
+        let mut book = Book::from_kpf(kpf, "CR!TEST");
+        with_kpf_language(&mut book, kpf_language);
+        book.source_epub = Some(SourceEpub {
+            original_language: Some(original.into()),
+            ..Default::default()
+        });
+        fix_structural(&mut book).unwrap();
+        book.title_metadata("language")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    assert_eq!(language("ja-zh=Hant", "ja").as_deref(), Some("ja"));
+    assert_eq!(language("en", "ja-zh=Hant").as_deref(), Some("zh-Hant"));
+    assert_eq!(
+        language("ja-zh=Hant", "JA-ZH=Hans").as_deref(),
+        Some("ZH-Hans")
+    );
+}
+
+/// Whether the book has an illustrated layout was looked up for every struct field, a scan of
+/// the fragments each time: 16,000 fragments of 50 fields took 22.6 s.
+#[test]
+fn the_illustrated_layout_is_looked_up_once_not_per_field() {
+    use deckle_kfx::fragment::Fragment;
+    use deckle_kfx::ion::Struct;
+    let kpf = read_kpf(&deckle_kfx::fixtures::path("deckle-mini.kpf")).unwrap();
+    let mut book = Book::from_kpf(kpf, "CR!TEST");
+    // Without the content features the lookup scanned every fragment and found nothing.
+    book.fragments.retain(|f| f.ftype.as_str() != "$585");
+    for i in 0..6_000 {
+        let mut s = Struct::new();
+        for k in 0..50 {
+            s.0.push((Sym::new(&format!("f{k}")), Value::Int(k)));
+        }
+        book.fragments.push(Fragment::new(
+            "$259",
+            Some(&format!("many_fields_{i}")),
+            Value::Struct(s),
+        ));
+    }
+    let start = std::time::Instant::now();
+    fix_structural(&mut book).unwrap();
+    // Debug build, 6,000 fragments: 0.2 s with the lookup made once, 23 s without.
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}

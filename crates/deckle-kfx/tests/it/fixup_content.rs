@@ -102,3 +102,78 @@ fn a_structure_referenced_once_is_copied_in() {
         Some(&Value::List(vec![Value::String("hello".into())]))
     );
 }
+
+/// `$608` structures that each name the next one twice: every level doubles the copies (twenty
+/// levels of a few bytes each made 8.4 million values). Seventeen levels over 4 KB of text would
+/// copy 512 MB; they are refused at the value limit.
+#[test]
+fn chained_structures_that_double_are_refused_at_the_value_limit() {
+    use deckle_kfx::fragment::Fragment;
+    use deckle_kfx::ion::{IonError, Struct, Value};
+    let kpf = read_kpf(&deckle_kfx::fixtures::path("deckle-mini.kpf")).unwrap();
+    let mut book = Book::from_kpf(kpf, "container");
+    let refs = |to: &str, n: usize| {
+        let mut s = Struct::new();
+        s.0.push((
+            Sym::new("$146"),
+            Value::List(vec![Value::Symbol(Sym::new(to)); n]),
+        ));
+        Value::Struct(s)
+    };
+    for i in 0..17 {
+        let next = format!("s{}", i + 1);
+        book.fragments.push(Fragment::new(
+            "$608",
+            Some(&format!("s{i}")),
+            refs(&next, 2),
+        ));
+    }
+    book.fragments.push(Fragment::new(
+        "$608",
+        Some("s17"),
+        Value::String("x".repeat(4096)),
+    ));
+    book.fragments
+        .push(Fragment::new("$259", Some("top"), refs("s0", 1)));
+    let err = fix_structural(&mut book).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            deckle_kfx::fixup::FixupError::Ion(IonError::TooManyValues { .. })
+        ),
+        "{err}"
+    );
+}
+
+/// `$608` structures that each name the next one once cost little, but each copy nests a level
+/// deeper: past the Ion depth limit the book is refused, before the fix-up's recursion runs out
+/// of stack.
+#[test]
+fn chained_structures_nested_past_the_depth_limit_are_refused() {
+    use deckle_kfx::fragment::Fragment;
+    use deckle_kfx::ion::{IonError, Struct, Value};
+    let kpf = read_kpf(&deckle_kfx::fixtures::path("deckle-mini.kpf")).unwrap();
+    let mut book = Book::from_kpf(kpf, "container");
+    let refs = |to: &str| {
+        let mut s = Struct::new();
+        s.0.push((
+            Sym::new("$146"),
+            Value::List(vec![Value::Symbol(Sym::new(to))]),
+        ));
+        Value::Struct(s)
+    };
+    for i in 0..200 {
+        book.fragments.push(Fragment::new(
+            "$608",
+            Some(&format!("s{i}")),
+            refs(&format!("s{}", i + 1)),
+        ));
+    }
+    book.fragments
+        .push(Fragment::new("$259", Some("top"), refs("s0")));
+    let err = fix_structural(&mut book).unwrap_err();
+    assert!(
+        matches!(err, deckle_kfx::fixup::FixupError::Ion(IonError::TooDeep)),
+        "{err}"
+    );
+}

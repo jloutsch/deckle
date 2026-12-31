@@ -275,7 +275,9 @@ about 2.6 GB of working memory (about 3.8 GB of the app's).
 | PDF: a page rendered as a picture (a larger one renders smaller) | 100 megapixels |
 | A picture in a book, a cover or a web photo (not comic pages) | 100 megapixels |
 | KFX, KPF: symbols in the symbol table | 1,000,000 |
-| KFX, KPF: values decoded from the file (paragraphs, styles, positions…), and a value for each 64 bytes of a name repeated in it | 5,000,000 (about 1.6 GB of decoded tree at the limit). This bounds what the decoder builds; copies the conversion makes of parts of it afterwards are not counted yet (jloutsch/deckle#79) |
+| KFX, KPF: values decoded from the file (paragraphs, styles, positions…), and a value for each 64 bytes of a name repeated in it | 5,000,000 (about 1.6 GB of decoded tree at the limit) |
+| KPF: values copied in where the book's text names a shared structure, counted the same way | 5,000,000 more |
+| KFX, KPF: values nested inside one another, shared structures copied in included | 128 levels (the one Kindle Previewer KPF tested nests 13 to 16) |
 | KFX, KPF: positions and page ranges, all together | one a character of the book's text, one an element |
 
 Comic pages have no pixel limit of their own: one page decodes to at most 512 MiB, and fitting
