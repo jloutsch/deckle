@@ -503,11 +503,11 @@ fn an_opf_nested_too_deep_is_too_large() {
     assert!(matches!(refusal, Refusal::TooLarge { .. }), "{refusal:?}");
 }
 
-/// A refusal in the converter's own words (here a cell's padding of 1em in a table of width
-/// 1e-30%, about 3e30% of the table, which kfxgen can't quantize in 28 digits) says one plain
-/// sentence; the words go in the last warning.
+/// A cell's padding in a table of width 1e-30% converts since kfxgen #872: the width is 0 at
+/// 3 places, so none. Before, 1em came to about 3e32% of the table, which kfxgen couldn't round
+/// in 28 digits, and the book failed in both.
 #[test]
-fn the_converters_own_words_go_in_a_warning() {
+fn a_cells_padding_in_a_table_of_a_tiny_width_converts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
     let width = format!("0.{}1%", "0".repeat(29));
@@ -515,16 +515,5 @@ fn the_converters_own_words_go_in_a_warning() {
         r#"<p>a</p><table width="{width}"><tr><td style="padding-left: 1em">x</td><td>y</td></tr></table>"#
     );
     book_of_pages(&path, &[("a.xhtml", &page)], &[]);
-    let got = epub_to_kfx(&path, &ConvertOptions::default())
-        .map(drop)
-        .unwrap_err();
-    assert_eq!(
-        got.refusal.to_string(),
-        "this book could not be converted by the built-in converter"
-    );
-    let last = got.warnings.last().unwrap();
-    assert!(
-        last.starts_with("  the built-in converter could not convert this book: model: "),
-        "{last}"
-    );
+    epub_to_kfx(&path, &ConvertOptions::default()).unwrap();
 }

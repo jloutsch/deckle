@@ -441,6 +441,18 @@ mod tests {
         assert_eq!(got[got.len() - 1], "  and 5 more warnings");
     }
 
+    /// A refusal in the converter's own words says one plain sentence; the words go in the
+    /// last warning. No EPUB reaches a model error since kfxgen #872, so it is made here.
+    #[test]
+    fn the_converters_own_words_go_in_a_warning() {
+        let got = failure(GenerateError::Model("a cell's padding".into()), vec![]);
+        assert_eq!(got.refusal.to_string(), COULD_NOT);
+        assert_eq!(
+            got.warnings,
+            ["  the built-in converter could not convert this book: model: a cell's padding"]
+        );
+    }
+
     /// Line breaks, tabs and line and paragraph separators become spaces; other control
     /// characters, bidi controls and invisible format characters U+FFFD.
     #[test]
