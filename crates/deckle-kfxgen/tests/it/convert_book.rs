@@ -188,7 +188,7 @@ fn converted(name: &str) -> (std::path::PathBuf, Converted) {
 #[test]
 fn convert_matches_every_model() {
     let names = sources();
-    assert_eq!(names.len(), 71, "the source fixtures");
+    assert_eq!(names.len(), 72, "the source fixtures");
     let mut failures = Vec::new();
     for name in &names {
         let (path, got) = converted(name);
@@ -229,7 +229,7 @@ fn convert_then_generate_matches_expected_kfx() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     // transparent_pngs: its alpha pictures are pixel-identical, not byte-identical (libpng via Qt).
     assert_eq!(swapped, ["pictures_more", "transparent_pngs"]);
-    assert_eq!(identical, 71 - 2 - NOT_PORTED.len());
+    assert_eq!(identical, 72 - 2 - NOT_PORTED.len());
 }
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
@@ -624,7 +624,7 @@ fn tables_written_as_rows_do_not_copy_their_file_name() {
 }
 
 /// A PNG of `w` × `h` grey pixels.
-fn png(w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
     let img =
         image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([90, 90, 90])));
     let mut out = std::io::Cursor::new(Vec::new());

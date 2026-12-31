@@ -21,8 +21,7 @@ use GenerateError::Unsupported;
 const CHAPTER_UNPORTED: [(&str, &str); 1] = [("_is_cover", "a cover chapter in the arguments")];
 
 /// Block keys whose value, when true, takes kfxgen down a path not ported yet.
-const BLOCK_UNPORTED: [(&str, &str); 6] = [
-    ("preformatted", "preformatted text"),
+const BLOCK_UNPORTED: [(&str, &str); 5] = [
     ("float_wrapped", "floated pictures"),
     ("in_cell_paragraph", "tables"),
     ("table", "tables"),
@@ -208,6 +207,10 @@ pub(crate) struct Block {
     pub clear: Clear,
     /// A list item's line, set with no space above (#701).
     pub tight: bool,
+    /// `<pre>` text or `white-space: pre`: trimmed of ASCII spaces on its right only, never cut
+    /// at its picture lines, its pictures not floated in a frame (#202; :5984 and :6325 at
+    /// kfxgen 973a52e).
+    pub preformatted: bool,
     /// What a part cut before an empty line keeps after its words (#602, #626): never the
     /// model's.
     pub trailing: String,
@@ -247,6 +250,7 @@ impl Block {
             margin_below: 0.0,
             clear: None,
             tight: false,
+            preformatted: false,
             trailing: String::new(),
             picture_align: None,
             picture_block: false,
@@ -488,6 +492,7 @@ pub(crate) fn read_block(
         spans: read_spans(b.get("spans"), at)?,
         style: read_block_style(b.get("block_style"), at)?,
         tight: truthy(b.get("tight")),
+        preformatted: truthy(b.get("preformatted")),
         picture_align: match b.get("picture_align") {
             None | Some(PyValue::None) => None,
             Some(PyValue::Str(a)) => Some(a.clone()),

@@ -9,6 +9,10 @@ each a few kilobytes of hand-written markup, named for what it holds:
   a literal U+2028, astral characters before a link; shifts inside shifts (<sup> in <sup>,
   <sub> in a raised span), a not-bold span in bold text and in a heading, <sub>,
   line-through by <s>, <del> and CSS.
+- preformatted.epub: preformatted text whose edges kfxgen trims on the right only (#202): a
+  <pre> opening on a blank line, a white-space: pre paragraph opening on a line break, a line
+  break after a picture in <pre>; and a floated picture among the words of a <pre>, which
+  kfxgen does not wrap in a frame.
 - block_edges.epub: <pre> with spaces, tabs and blank lines; hidden elements (the hidden
   attribute, display: none, a hidden span in a paragraph); an <epub:switch> with a case and a
   default; page breaks before and after; clear after a float; a comment inside a paragraph,
@@ -278,6 +282,26 @@ def text_edges(out):
         "Text Edges",
         [("edges", "Edges", edges), ("shifts", "Shifts", shifts), ("controls", None, controls)],
         css=css,
+    )
+
+
+def preformatted(out):
+    edges = page(
+        "Edges",
+        "<h1>Preformatted edges</h1>\n"
+        "<pre>\n\nafter a blank first line</pre>\n"
+        '<p class="pre">\n  a paragraph kept as written</p>\n'
+        '<pre>words before <img src="p.png" alt=""/>\nthe next line</pre>\n'
+        '<pre>words <img class="fl" src="p.png" alt=""/> and more words</pre>\n'
+        "<p>A plain paragraph.</p>",
+    )
+    book(
+        out,
+        "preformatted",
+        "Preformatted",
+        [("edges", "Edges", edges)],
+        files=[("p.png", png(8, 6, rgb=(90, 90, 90)))],
+        css=CSS + ".pre { white-space: pre }\n.fl { float: left }\n",
     )
 
 
@@ -1469,6 +1493,7 @@ def main(out):
     out = Path(out)
     for build in (
         text_edges,
+        preformatted,
         block_edges,
         tables_more,
         pictures_more,

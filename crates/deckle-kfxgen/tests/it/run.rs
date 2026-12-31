@@ -213,29 +213,45 @@ fn math_is_unsupported_and_the_warnings_before_it_are_kept() {
     assert_eq!(got.warnings, said);
 }
 
-/// A book the generator refuses (`block_edges`' preformatted text, not ported yet) is
-/// `Unsupported`, named, with no file; the converter's warnings are kept.
+/// A book of one list item holding a picture among words, with `extra` in its manifest and
+/// spine too.
+fn picture_in_a_list_item(path: &Path, extra: &[(&str, &str, &[u8])]) {
+    let mut items = String::from(
+        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="p" href="p.png" media-type="image/png"/>"#,
+    );
+    let mut spine = vec!["c"];
+    for (id, kind, _) in extra {
+        items += &format!(r#"<item id="{id}" href="{id}" media-type="{kind}"/>"#);
+        spine.push(id);
+    }
+    let page = page_of(r#"<ul><li>a <img src="p.png" alt=""/> b</li></ul>"#);
+    let png = crate::convert_book::png(20, 20);
+    let mut files: Vec<(&str, &[u8])> = vec![("c.xhtml", page.as_bytes()), ("p.png", &png)];
+    files.extend(extra.iter().map(|(id, _, bytes)| (*id, *bytes)));
+    epub_named(path, "content.opf", &opf_of(&items, &spine), &files);
+}
+
+/// A book the generator refuses (a picture in a list item, not ported yet) is `Unsupported`,
+/// named, with no file.
 #[test]
 fn what_the_generator_refuses_is_unsupported_by_name() {
-    let path = fixtures::kfxgen("sources/block_edges.epub");
-    let opts = ConvertOptions {
-        disable_approximate_pages: true,
-        ..ConvertOptions::default()
-    };
-    let said = convert(&path, &opts).unwrap().warnings;
-    let got = epub_to_kfx(&path, &opts).map(drop).unwrap_err();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    picture_in_a_list_item(&path, &[]);
+    let got = epub_to_kfx(&path, &ConvertOptions::default())
+        .map(drop)
+        .unwrap_err();
     assert_eq!(
         got.refusal,
         Refusal::Unsupported {
-            feature: "preformatted text".to_owned(),
+            feature: "a picture in a list item".to_owned(),
             file: String::new()
         }
     );
     assert_eq!(
         got.refusal.to_string(),
-        "preformatted text cannot be converted"
+        "a picture in a list item cannot be converted"
     );
-    assert_eq!(got.warnings, said);
 }
 
 /// A book whose files show nothing.
@@ -429,29 +445,19 @@ fn file_names_reach_a_refusal_without_control_characters() {
 }
 
 /// The warnings said before the generator refuses a book are kept: a stylesheet listed in the
-/// spine, then preformatted text, which the generator does not write yet.
+/// spine, then a picture in a list item, which the generator does not write yet.
 #[test]
 fn the_warnings_before_a_generator_refusal_are_kept() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    let opf = opf_of(
-        r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="s" href="s.css" media-type="text/css"/>"#,
-        &["c", "s"],
-    );
-    let page = page_of("<pre>a\n  b</pre>");
-    epub_named(
-        &path,
-        "content.opf",
-        &opf,
-        &[("c.xhtml", page.as_bytes()), ("s.css", b"p {}")],
-    );
+    picture_in_a_list_item(&path, &[("s.css", "text/css", b"p {}")]);
     let got = epub_to_kfx(&path, &ConvertOptions::default())
         .map(drop)
         .unwrap_err();
     assert_eq!(
         got.refusal,
         Refusal::Unsupported {
-            feature: "preformatted text".to_owned(),
+            feature: "a picture in a list item".to_owned(),
             file: String::new()
         }
     );
