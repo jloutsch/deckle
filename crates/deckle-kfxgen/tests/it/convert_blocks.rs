@@ -75,6 +75,7 @@ const FIXTURES: &[&str] = &[
     "page_list",
     "pictures_more",
     "pictures_side_by_side_766",
+    "preformatted",
     "refused_selector",
     "rtl",
     "ruby",

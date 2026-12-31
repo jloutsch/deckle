@@ -91,14 +91,15 @@ fn floats(text: &str, m: &Captures, spans: &[Span]) -> bool {
         && picture_link(spans, py::len(&text[..whole.start()]) as i64).is_none()
 }
 
-/// `_floats_among_words` (:315): a paragraph holding words and a floated picture. A table
-/// cell's, a list item's and preformatted text never get here: with a picture they are
-/// Unsupported when read.
+/// `_floats_among_words` (:315): a paragraph holding words and a floated picture, not
+/// preformatted, which stays as it was. A table cell's and a list item's never get here: with
+/// a picture they are Unsupported when read.
 pub(crate) fn floats_among_words(block: &Block) -> bool {
     let text = &block.text;
-    IMG_TOKEN
-        .captures_iter(text)
-        .any(|m| floats(text, &m, &block.spans))
+    !block.preformatted
+        && IMG_TOKEN
+            .captures_iter(text)
+            .any(|m| floats(text, &m, &block.spans))
         && !py::strip(&IMG_TOKEN.replace_all(text, "")).is_empty()
 }
 

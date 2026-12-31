@@ -176,6 +176,7 @@ the macOS app's).
 | `comments_in_tree` | synthetic, the same script | comments where Calibre's steps count lxml's children: an empty `<b>` and a `<br>` holding one, one between the head's children, a rule inside one in `<style>`, a drop cap holding one, one before the children `:first-child` and `:nth-child(2)` pick, one beside an only element child (`:only-child`) and one before a `:first-of-type`, comments whose tails hold text |
 | `refused_selector` | synthetic, the same script | two vertical-rl files with the same margin rules, one also holding `::marker` rules Calibre refuses (no `data-kfxgen-v-*` marks there); an `align=" Center "` paragraph of class `TOC Dedication` |
 | `text_edges` | synthetic (`tools/ref/make_convert_epubs.py`) | paragraphs of only no-break spaces, U+001C in text (Calibre drops it), a tab in `<pre>`, a literal U+2028, astral characters before a link; shifts in shifts, a not-bold span in bold and in a heading, `<sub>`, line-through by `<s>`, `<del>` and CSS |
+| `preformatted` | synthetic, the same script | `<pre>` and `white-space: pre` text whose edges kfxgen trims on the right only (#202): a line break after a picture, opening blank lines; a floated picture among a `<pre>`'s words, which kfxgen leaves out of a frame |
 | `block_edges` | synthetic, the same script | `<pre>` with spaces, tabs and blank lines; hidden elements; an `<epub:switch>`; page breaks before and after; `clear` after a float; comments in and between paragraphs |
 | `tables_more` | synthetic, the same script | a rows-path table (a hidden row, loose text), a notes table, a row holding a table, a caption, colspan and rowspan, cells of paragraphs |
 | `pictures_more` | synthetic, the same script | a GIF, a CMYK JPEG, a 2,400 px PNG, an `<svg>` around an `<image>`, a page drawn by a CSS background picture |
@@ -228,9 +229,9 @@ ebook-convert in some border shorthands and is kept elsewhere (the names are in
 shorthand"); `rgb(0001, 0, 200)` is written `rgb(1, 0, 200)`; `1İn` is kept as written by
 `parse_style` (the lower-casing under 9.18.0 was not looked for again).
 
-The generator refuses three of these models, as it refuses any book needing a feature not ported
-yet (phase 3 plan, Decision 6): `block_edges`, `css_quirks` and `text_edges` (preformatted text).
-`tests/it/whole_book.rs` checks that each is refused naming that feature.
+The generator writes every one of these models; `tests/it/whole_book.rs` compares each with its
+`expected.kfx`. Until jloutsch/deckle#101 it refused `block_edges`, `css_quirks` and `text_edges`
+(preformatted text).
 
 `tests/it/convert_book.rs` converts every source with `convert::convert` and compares the
 result with its model (the whole argument tree; pictures kfxgen re-encoded by format, size and

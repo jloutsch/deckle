@@ -47,9 +47,13 @@ fn slice_spans(spans: &[Span], a: i64, b: i64) -> Vec<Span> {
 /// `_cut_after_picture_lines` (:535): the paragraph cut after each line holding only a
 /// picture when more follows, and at a line with words after an empty one, as Previewer ends
 /// an entry there (#565, #590, #593, #602). None when nothing cuts it, it has no words, or a
-/// picture in it has a float side. A preformatted paragraph is Unsupported when read.
+/// picture in it has a float side. Preformatted text stays one entry, picture lines and all, as
+/// Previewer keeps it (QA on #590).
 pub(crate) fn cut_after_picture_lines(block: &Block) -> Option<Vec<Block>> {
     let text = &block.text;
+    if block.preformatted {
+        return None;
+    }
     // Pictures alone on one line are one entry; on several, cut line by line, as Previewer
     // writes them: a line of two or more a paragraph of its own, a line of one a picture
     // (#762, QA's Q766 Z03, Z04; bd68f30).
@@ -297,6 +301,16 @@ fn inline_pictures(
     })
 }
 
+/// `s` trimmed of ASCII spaces, only on the right in preformatted text: its leading spaces are
+/// its indentation, and `strip()` would also take the no-break spaces that carry it (#202).
+fn trim(s: &str, preformatted: bool) -> &str {
+    if preformatted {
+        s.trim_end_matches(ASCII_SPACE)
+    } else {
+        s.trim_matches(ASCII_SPACE)
+    }
+}
+
 /// One of `_emit_text_chunks`' (:5454) pieces: text, or a picture the book holds and where its
 /// token starts, in characters.
 enum Piece {
@@ -305,10 +319,11 @@ enum Piece {
 }
 
 /// `_emit_text_chunks` (:5454): `para` cut at its pictures, each piece of words trimmed of
-/// ASCII spaces, none that is only spaces, the last keeping `trailing` (#602).
-fn emit_text_chunks(para: &str, trailing: &str, images: &Images) -> Vec<Piece> {
+/// ASCII spaces (on the right only in preformatted text), none that is only spaces, the last
+/// keeping `trailing` (#602).
+fn emit_text_chunks(para: &str, trailing: &str, preformatted: bool, images: &Images) -> Vec<Piece> {
     let words = |seg: &str| {
-        let seg = seg.trim_matches(ASCII_SPACE);
+        let seg = trim(seg, preformatted);
         (!py::strip(seg).is_empty()).then(|| seg.to_owned())
     };
     let mut out = Vec::new();
@@ -386,7 +401,7 @@ pub(crate) fn emit_entries(
     images: &Images,
     chunks: &mut Vec<Chunk>,
 ) -> Vec<String> {
-    let para = block.text.trim_matches(ASCII_SPACE);
+    let para = trim(&block.text, block.preformatted);
     if py::strip(para).is_empty() {
         return Vec::new();
     }
@@ -423,7 +438,7 @@ pub(crate) fn emit_entries(
             None => space_to_write(block, scene),
         }
     };
-    for piece in emit_text_chunks(&para, &block.trailing, images) {
+    for piece in emit_text_chunks(&para, &block.trailing, block.preformatted, images) {
         match piece {
             Piece::Picture(mut picture, at) => {
                 let (at_start, rest) = keys

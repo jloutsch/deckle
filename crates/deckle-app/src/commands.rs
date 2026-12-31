@@ -2745,13 +2745,15 @@ mod tests {
 
     /// As the command line says it: a book the built-in converter refused because Previewer
     /// wasn't there says Previewer could convert it, except under `native`, and only where
-    /// Previewer runs. (Preformatted text: math is written as text without Previewer now.)
+    /// Previewer runs. (An SVG picture: math is written as text without Previewer now, and
+    /// preformatted text converts.)
     #[test]
     fn a_refused_book_without_previewer_says_previewer_can_convert_it() {
         let tmp = tempfile::tempdir().unwrap();
         let book = book_with_body(
-            &tmp.path().join("code.epub"),
-            "<h1>One</h1><p>Code.</p><pre>let x = 1;\n  let y = 2;</pre>",
+            &tmp.path().join("svg.epub"),
+            "<h1>One</h1><p>Sums.</p><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" \
+             height=\"9\"><rect width=\"9\" height=\"9\"/></svg>",
         );
         let missing = tmp.path().join("no-previewer");
         for (word, hint) in [("previewer", true), ("auto", true), ("native", false)] {
@@ -2766,7 +2768,7 @@ mod tests {
             assert_eq!(last.status, "failed", "{word}");
             let e = last.error.unwrap();
             assert!(
-                e.starts_with("convert: ") && e.contains("preformatted"),
+                e.starts_with("convert: ") && e.contains("SVG pictures cannot be converted"),
                 "{word}: {e}"
             );
             assert_eq!(

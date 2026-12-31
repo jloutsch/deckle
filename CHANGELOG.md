@@ -27,7 +27,7 @@
   annotation, with fractions, powers, indexes and roots as `1/2`, `c^2`, `x_1` and `√(x)`) and
   a `data:` picture as its alt text, and the book's notes say how many places.
   With Previewer installed, Previewer makes those books. It refuses SVG pictures, `data:`
-  pictures in an SVG or a CSS background, WOFF2 fonts, preformatted text, some table layouts,
+  pictures in an SVG or a CSS background, WOFF2 fonts, some table layouts,
   list numbers too large, a book past its size limits and a book that takes over 300 seconds
   (up to twice that when it converts the book again with math as text), each with a message
   saying why ([books.md](docs/books.md#the-built-in-converter-beta)). Comics and fixed-layout
@@ -46,6 +46,9 @@
   its border. A CSS size, margin, border or cell spacing larger than a billion is read as none,
   as kfxgen does since its #867, so a book holding one converts where it stopped before; so
   does a table whose width is under 0.0005% and whose cells have side padding (kfxgen #872).
+- **Code listings with the built-in converter.** Text in `<pre>`, or set `white-space: pre`,
+  converts now, its indentation and blank lines kept as kfxgen writes them, where the book was
+  refused.
 - **The paper and the Inbox without Previewer.** They get a Kindle copy when a Kindle is set up;
   a home with only a Kobo, PocketBook, reMarkable, email or export folder gets what it got
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under

@@ -199,7 +199,6 @@ go to Previewer; with the built-in converter chosen on its own they are refused 
 - `data:` pictures in an SVG or a CSS background, always;
 - SVG pictures: an SVG file in the book, or a picture drawn with SVG shapes;
 - WOFF2 fonts;
-- preformatted text, such as code listings in `<pre>` (jloutsch/deckle#101);
 - pictures in table cells and list items (jloutsch/deckle#100), and CSS `clear` on a picture
   in vertical text;
 - some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
