@@ -244,3 +244,51 @@ fn lists_nested_128_deep_decode_and_129_are_refused() {
         Err(IonError::TooDeep)
     ));
 }
+
+/// Numbers past the field they are read into were cut to their low bits: symbol id 2^64 + 5
+/// read as `$5`, a decimal exponent of 2^32 as 0, a timestamp year of 2^32 as year 0. They are
+/// refused now.
+#[test]
+fn numbers_past_their_field_are_refused_not_cut() {
+    let st = st();
+    // symbol, 9-byte id 2^64 + 5
+    let symbol = hex("E0 01 00 EA 79 01 00 00 00 00 00 00 00 05");
+    // decimal 1 * 10^(2^32): VarInt exponent 10 00 00 00 80, coefficient 01
+    let decimal = hex("E0 01 00 EA 56 10 00 00 00 80 01");
+    // timestamp, offset +0, VarUInt year 2^32
+    let year = hex("E0 01 00 EA 66 80 10 00 00 00 80");
+    // timestamp at second precision, fraction exponent -(2^32)
+    let fraction = hex("E0 01 00 EA 6E 8E 80 0F E8 8C 9F 81 82 83 50 00 00 00 80 01");
+    for (name, data) in [
+        ("symbol", symbol),
+        ("decimal", decimal),
+        ("year", year),
+        ("fraction", fraction),
+    ] {
+        let e = decode_single(&data, &st).unwrap_err();
+        assert!(
+            matches!(&e, IonError::Malformed(m) if m.contains("out of range")),
+            "{name}: {e}"
+        );
+    }
+    // Id 5 on its own is the system symbol `version`.
+    let symbol = hex("E0 01 00 EA 71 05");
+    assert_eq!(decode_single(&symbol, &st).unwrap(), Value::sym("version"));
+}
+
+/// Ion writes a timestamp's hour and minute together. One with an hour and no minute was read,
+/// then written back without its hour or offset; it is refused now.
+#[test]
+fn a_timestamp_with_an_hour_and_no_minute_is_refused() {
+    let st = st();
+    // offset +0, 2026-10-10, hour 0, no minute
+    let data = hex("E0 01 00 EA 66 C0 86 E2 0A F6 80");
+    let e = decode_single(&data, &st).unwrap_err();
+    assert!(
+        matches!(&e, IonError::Malformed(m) if m.contains("hour without minute")),
+        "{e}"
+    );
+    // With its minute it reads.
+    let data = hex("E0 01 00 EA 67 C0 86 E2 0A F6 80 80");
+    assert!(decode_single(&data, &st).is_ok());
+}

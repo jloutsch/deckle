@@ -5,6 +5,7 @@ use super::{Book, FixupError, float_to_decimal};
 use crate::consts::{EID_REFERENCES, GENERIC_CREATOR_VERSIONS, format_symbol};
 use crate::fragment::Fragment;
 use crate::ion::{IonError, Struct, Sym, Value, ValueBudget};
+use deckle_limits::MAX_ION_DEPTH;
 
 fn kv(key: &str, value: Value) -> Value {
     let mut s = Struct::new();
@@ -46,7 +47,12 @@ pub fn fix_structural(book: &mut Book) -> Result<(), FixupError> {
 
     // 2. Per-fragment Ion fix-ups (everything but `$270`). The `$608` structures copied in
     // count against the same limit as the values decoded (GHSA-vmh5-733r-v936).
-    let copies = Copies::default();
+    let pass = Pass {
+        budget: ValueBudget::default(),
+        depth: Default::default(),
+        refused: Default::default(),
+        illustrated: book.is_illustrated_layout(),
+    };
     let n = book.fragments.len();
     for i in 0..n {
         let (ftype, fid) = {
@@ -57,9 +63,9 @@ pub fn fix_structural(book: &mut Book) -> Result<(), FixupError> {
             continue;
         }
         let value = std::mem::replace(&mut book.fragments.0[i].value, Value::Null);
-        let fixed = fix_ion(book, &copies, &ftype, fid.as_ref(), value, None);
+        let fixed = fix_ion(book, &pass, &ftype, fid.as_ref(), value, None);
         book.fragments.0[i].value = fixed;
-        if let Some(e) = copies.refused.take() {
+        if let Some(e) = pass.refused.take() {
             return Err(e.into());
         }
     }
@@ -101,17 +107,41 @@ pub fn fix_structural(book: &mut Book) -> Result<(), FixupError> {
     Ok(())
 }
 
-/// What the `$608` structures copied in have cost, and the error once they cost too much.
-#[derive(Default)]
-struct Copies {
+/// One pass of [`fix_ion`] over the fragments: what the `$608` structures copied in have cost,
+/// how deep the value being fixed is nested, and the error once either goes past its limit.
+struct Pass {
     budget: ValueBudget,
+    depth: std::cell::Cell<usize>,
     refused: std::cell::Cell<Option<IonError>>,
+    /// Read once, as kfxlib caches it: per struct field it was a scan of the fragments.
+    illustrated: bool,
 }
 
-/// Recursive port of kfxlib `kpf_fix_fragment._fix_ion_data`.
+/// Recursive port of kfxlib `kpf_fix_fragment._fix_ion_data`. Each `$608` copied in nests a
+/// level deeper; past [`MAX_ION_DEPTH`] (what the decoder accepts) the value is left as it is
+/// and the book refused, before the recursion runs out of stack.
 fn fix_ion(
     book: &mut Book,
-    copies: &Copies,
+    pass: &Pass,
+    ftype: &Sym,
+    fid: Option<&Sym>,
+    value: Value,
+    container: Option<&str>,
+) -> Value {
+    let depth = pass.depth.get();
+    if depth == MAX_ION_DEPTH {
+        pass.refused.set(Some(IonError::TooDeep));
+        return value;
+    }
+    pass.depth.set(depth + 1);
+    let fixed = fix_ion_in(book, pass, ftype, fid, value, container);
+    pass.depth.set(depth);
+    fixed
+}
+
+fn fix_ion_in(
+    book: &mut Book,
+    pass: &Pass,
     ftype: &Sym,
     fid: Option<&Sym>,
     value: Value,
@@ -120,12 +150,12 @@ fn fix_ion(
     match value {
         Value::Annotated { annots, value } => {
             if annots.len() == 1 && annots[0].as_str() == "$608" {
-                return fix_ion(book, copies, ftype, fid, *value, container);
+                return fix_ion(book, pass, ftype, fid, *value, container);
             }
             let annots = annots
                 .into_iter()
                 .map(
-                    |a| match fix_ion(book, copies, ftype, fid, Value::Symbol(a), None) {
+                    |a| match fix_ion(book, pass, ftype, fid, Value::Symbol(a), None) {
                         Value::Symbol(s) => s,
                         _ => unreachable!(),
                     },
@@ -133,7 +163,7 @@ fn fix_ion(
                 .collect();
             Value::Annotated {
                 annots,
-                value: Box::new(fix_ion(book, copies, ftype, fid, *value, container)),
+                value: Box::new(fix_ion(book, pass, ftype, fid, *value, container)),
             }
         }
         Value::List(items) => {
@@ -148,10 +178,10 @@ fn fix_ion(
                     && let Value::Symbol(s) = &item
                     && let Some(structure) = book.fragments.get(&Sym::new("$608"), Some(s))
                 {
-                    match copies.budget.charge_copy(&structure.value) {
+                    match pass.budget.charge_copy(&structure.value) {
                         Ok(()) => item = structure.value.clone(),
                         // Left as the reference; the fragment's caller refuses the book.
-                        Err(e) => copies.refused.set(Some(e)),
+                        Err(e) => pass.refused.set(Some(e)),
                     }
                 }
                 if (ftype.as_str() == "$609" && container == Some("contains_list_") && i == 1)
@@ -160,20 +190,20 @@ fn fix_ion(
                 {
                     item = symbol_id(book, item);
                 }
-                out.push(fix_ion(book, copies, ftype, fid, item, list_container));
+                out.push(fix_ion(book, pass, ftype, fid, item, list_container));
             }
             Value::List(out)
         }
         Value::SExp(items) => Value::SExp(
             items
                 .into_iter()
-                .map(|v| fix_ion(book, copies, ftype, fid, v, None))
+                .map(|v| fix_ion(book, pass, ftype, fid, v, None))
                 .collect(),
         ),
         Value::Struct(s) => {
             let mut out = Struct::new();
             for (fk, fv) in s.0 {
-                let mut fv = fix_ion(book, copies, ftype, fid, fv, Some(fk.as_str()));
+                let mut fv = fix_ion(book, pass, ftype, fid, fv, Some(fk.as_str()));
                 let mut fk = fk;
                 let key = fk.as_str();
                 if key == "$597" {
@@ -218,7 +248,7 @@ fn fix_ion(
                 {
                     continue;
                 }
-                if book.is_illustrated_layout()
+                if pass.illustrated
                     && ftype.as_str() == "$260"
                     && container == Some("$141")
                     && (key == "$67" || key == "$66")
@@ -287,10 +317,6 @@ fn fix_metadata(book: &mut Book) -> Result<(), FixupError> {
     let has_override_font = book.title_metadata("override_kindle_font").is_some();
     let has_cover = book.title_metadata("cover_image").is_some();
     let fixed_layout = book.is_fixed_layout();
-    let language_ja_zh = book
-        .title_metadata("language")
-        .and_then(Value::as_str)
-        .is_some_and(|l| l.to_lowercase().starts_with("ja-zh"));
     let (file_creator, creator_version) = (
         book.metadata_value("file_creator", "kindle_audit_metadata")
             .and_then(Value::as_str)
@@ -407,16 +433,18 @@ fn fix_metadata(book: &mut Book) -> Result<(), FixupError> {
                         list.push(kv("issue_date", Value::String(d.clone())));
                     }
                 }
-                if language_ja_zh {
-                    for m in list.iter_mut() {
-                        let Some(ms) = m.as_struct_mut() else {
-                            continue;
-                        };
-                        if ms.get("$492").and_then(Value::as_str) == Some("language")
-                            && let Some(Value::String(l)) = ms.get("$307").cloned()
-                        {
-                            ms.insert("$307", Value::String(l[3..].replace('=', "-")));
-                        }
+                // kfxlib tests the language as restored above, so the test and the cut read the
+                // same string; its first five bytes are then ASCII and the cut is on a boundary.
+                for m in list.iter_mut() {
+                    let Some(ms) = m.as_struct_mut() else {
+                        continue;
+                    };
+                    if ms.get("$492").and_then(Value::as_str) == Some("language")
+                        && let Some(Value::String(l)) = ms.get("$307")
+                        && l.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("ja-zh"))
+                    {
+                        let cut = l[3..].replace('=', "-");
+                        ms.insert("$307", Value::String(cut));
                     }
                 }
                 if !has_override_font {
