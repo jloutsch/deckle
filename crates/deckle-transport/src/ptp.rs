@@ -129,10 +129,10 @@ impl Container {
     }
 }
 
-/// PTP string: u8 count of UTF-16 code units including the terminator, then UTF-16LE.
 /// The most UTF-16 units a PTP string holds: its count byte also counts the terminator.
 pub const MAX_STRING_UNITS: usize = 254;
 
+/// PTP string: u8 count of UTF-16 code units including the terminator, then UTF-16LE.
 /// Longer strings than [`MAX_STRING_UNITS`] wrap the count byte; the session refuses names
 /// that long before encoding them.
 pub fn encode_string(s: &str) -> Vec<u8> {
