@@ -202,6 +202,7 @@ fn status(f: &Fixture) -> Option<press::PressStatus> {
 }
 /// The request's status in the journal's last commit, read from its file: a running supervisor
 /// holds the journal's lock, and a shared status may be unwritable.
+#[cfg(unix)]
 fn committed_status(f: &Fixture) -> Option<press::PressStatus> {
     let snapshot: serde_json::Value =
         serde_json::from_slice(&std::fs::read(f.root.join("journal/journal.json")).ok()?).ok()?;
