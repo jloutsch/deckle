@@ -348,6 +348,8 @@ impl<'s> Decoder<'s> {
                     let mut c = Cursor::new(body);
                     let exponent = i32::try_from(var_int(&mut c, false)?.unwrap_or(0))
                         .map_err(|_| out_of_range("decimal exponent"))?;
+                    // shortcut: a negative zero coefficient (-0d-2) reads as 0 and is written
+                    // back as +0, numerically equal; give `Decimal` a sign if a file needs it.
                     let coefficient = signed_int(c.rest())?;
                     Value::Decimal(Decimal {
                         coefficient,
@@ -436,6 +438,10 @@ impl<'s> Decoder<'s> {
         let day = next(&mut c)?;
         let hour = next(&mut c)?;
         let minute = next(&mut c)?;
+        // Ion writes a timestamp's hour and minute together; one without the other is not one.
+        if hour.is_some() && minute.is_none() {
+            return Err(IonError::Malformed("timestamp hour without minute".into()));
+        }
         let second = next(&mut c)?;
         let fraction = if c.remaining() > 0 {
             let exponent = i32::try_from(var_int(&mut c, false)?.unwrap_or(0))

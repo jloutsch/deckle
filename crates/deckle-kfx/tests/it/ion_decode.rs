@@ -275,3 +275,20 @@ fn numbers_past_their_field_are_refused_not_cut() {
     let symbol = hex("E0 01 00 EA 71 05");
     assert_eq!(decode_single(&symbol, &st).unwrap(), Value::sym("version"));
 }
+
+/// Ion writes a timestamp's hour and minute together. One with an hour and no minute was read,
+/// then written back without its hour or offset; it is refused now.
+#[test]
+fn a_timestamp_with_an_hour_and_no_minute_is_refused() {
+    let st = st();
+    // offset +0, 2026-10-10, hour 0, no minute
+    let data = hex("E0 01 00 EA 66 C0 86 E2 0A F6 80");
+    let e = decode_single(&data, &st).unwrap_err();
+    assert!(
+        matches!(&e, IonError::Malformed(m) if m.contains("hour without minute")),
+        "{e}"
+    );
+    // With its minute it reads.
+    let data = hex("E0 01 00 EA 67 C0 86 E2 0A F6 80 80");
+    assert!(decode_single(&data, &st).is_ok());
+}
