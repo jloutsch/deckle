@@ -648,11 +648,18 @@ mod tests {
         rebuild_if_dirty(store, previewer, Ok(KindleConverter::Previewer))
     }
 
-    /// [`build`] that waits for the build lock. After a Previewer fails to start, macOS can keep
-    /// the lock a moment past the failed build (likely the half-started child's files closing
-    /// late), and [`build`] would take that for someone else building and do nothing.
-    fn build_waiting(store: &Store, previewer: Option<&Path>) -> Result<Option<Built>, String> {
-        rebuild_waiting(store, previewer, Ok(KindleConverter::Previewer))
+    /// Waits up to 5 s for the build lock to be free after a failed build, then fails. Under
+    /// load the next [`build`] once found it busy and did nothing (#115; the cause is not
+    /// confirmed), and a lock a failed build keeps must still fail the test, not hang it.
+    fn wait_for_free_lock(store: &Store) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while build_lock(store, false).unwrap().is_none() {
+            assert!(
+                std::time::Instant::now() < end,
+                "build/.lock still held 5 s after a failed build"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     fn store() -> (tempfile::TempDir, Store) {
@@ -1020,7 +1027,8 @@ mod tests {
 
         // A recipe file that won't parse fails the build the same way.
         std::fs::write(store.dir.join("recipes/0123456789ab.json"), "{").unwrap();
-        let err = build_waiting(&store, None).unwrap_err();
+        wait_for_free_lock(&store);
+        let err = build(&store, None).unwrap_err();
         assert!(err.contains("0123456789ab.json"), "{err}");
         assert!(store.is_dirty());
     }
@@ -1033,7 +1041,10 @@ mod tests {
         assert_eq!(unbuilt(&store), (true, None));
         build(&store, Some(&unlaunchable(tmp.path()))).unwrap_err();
         assert!(unbuilt(&store).1.is_some());
-        build_waiting(&store, Some(&fake_pv())).unwrap().unwrap();
+        wait_for_free_lock(&store);
+        build(&store, Some(&fake_pv()))
+            .unwrap()
+            .expect("a due store with a free lock builds");
         assert_eq!(unbuilt(&store), (false, None));
         assert!(!error_path(&store).exists());
     }
