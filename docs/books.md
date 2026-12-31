@@ -238,9 +238,10 @@ about 2.6 GB of working memory (about 3.8 GB of the app's).
 | EPUB, KPF: the whole archive, unpacked | 1 GB |
 | Text produced by a file's own entities, however they are declared | 16 MiB |
 | Entities a file's DOCTYPE declares (at the limit, the slowest file to read takes 6 to 14 seconds) | 1,024 |
+| Attributes in one tag of an XML file (an EPUB's files, Word, OpenDocument, FictionBook, a feed and the like) | 10,000 |
 | EPUB to KFX: one document or XML file in the book (a chapter, the contents, the OPF, an XML item), before it is read | 16 MiB |
 | EPUB to KFX: all the documents and XML files a book reads, together, as their text comes to once read (at the limit: about 900 MB and 4 seconds) | 64 MiB per book |
-| EPUB to KFX: attributes in one tag, read as XML | 256 |
+| EPUB to KFX: attributes in one tag | 256 |
 | EPUB to KFX: elements and runs of text in one book file (read as HTML, attributes count too) | 500,000 |
 | EPUB to KFX: elements and attributes in all of a book's files together (every file is held until the book is styled; at the limit about 970 MB of working memory, up to 2.1 GB of the app's) | 2 million per book |
 | EPUB to KFX: text and styles copied or read while converting one book file (a table of about 125,000 one-word cells or 166,000 cells of any size, a paragraph of about a million characters inside 32 nested boxes, many note links in a file with a very long name), and in all of a book's files together | 32,000,000 bytes per file, 128,000,000 per book |

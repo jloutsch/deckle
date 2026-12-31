@@ -653,9 +653,13 @@ fn xml_attrs(dom: &mut Dom, n: &Node) -> Vec<Attr> {
 
 /// `html5_parse`: `data`, its characters XML does not allow dropped (`clean_xml_chars`), read
 /// with `html5ever` where Calibre uses `html5-parser` (DIVERGENCES.md, "XHTML that is not
-/// well-formed").
+/// well-formed"). A tag of more than [`MAX_TAG_ATTRIBUTES`] attributes is refused before
+/// ([`html_attributes_over`]).
 fn html_tree(data: &str) -> Result<Dom, Error> {
     let data: String = data.chars().filter(|&c| xml_char(c)).collect();
+    if html_attributes_over(data.as_bytes(), MAX_TAG_ATTRIBUTES) {
+        return Err(Error::TooManyAttributes(MAX_TAG_ATTRIBUTES));
+    }
     // Every node the input accounts for, and room for the elements the HTML algorithm adds,
     // up to the nodes a file's tree may hold.
     let budget = (data.len() + 1024).min(MAX_DOM_NODES);
@@ -689,6 +693,114 @@ fn html_tree(data: &str) -> Result<Dom, Error> {
         return Err(e);
     }
     sink.into_dom()
+}
+
+/// Whether a tag `html5ever` reads in `data` can have more than `max` attributes. It compares
+/// each attribute of a tag with the ones before it, so a tag's time grows with the square of
+/// its attributes (80,000: 12 s, release build), and the XML scan does not count a tag only
+/// HTML reads: one of attributes with no value, or one after `<script><x y="</script>`.
+///
+/// A tag is followed through `html5ever`'s tag states from every `<` and letter (and `</` and
+/// letter), all at once, keeping the most attributes counted in each state: so it does not
+/// matter whether the tokenizer is in text, a script or a comment there, and the work is one
+/// pass. It counts too many only where `html5ever` reads such a `<` as text (in a script, a
+/// style or a comment) and more than `max` words follow it before a `>`.
+fn html_attributes_over(data: &[u8], max: usize) -> bool {
+    // The tags being followed: each state one may be in, with the most attributes it has.
+    let mut tags: Vec<(TagState, usize)> = Vec::with_capacity(TagState::COUNT);
+    let mut next: Vec<(TagState, usize)> = Vec::with_capacity(TagState::COUNT);
+    // Where a tag opened by `<` or `</` and a letter has its name's next byte.
+    let mut opens = None;
+    let mut i = 0;
+    while i < data.len() {
+        if tags.is_empty() && opens.is_none() {
+            match data[i..].iter().position(|&b| b == b'<') {
+                Some(p) => i += p,
+                None => break,
+            }
+        }
+        if opens == Some(i) {
+            opens = None;
+            merge(&mut tags, TagState::Name, 0);
+        }
+        let b = data[i];
+        if b == b'<' {
+            let letter = |at: usize| data.get(at).is_some_and(u8::is_ascii_alphabetic);
+            if letter(i + 1) {
+                opens = Some(i + 2);
+            } else if data.get(i + 1) == Some(&b'/') && letter(i + 2) {
+                opens = Some(i + 3);
+            }
+        }
+        next.clear();
+        for &(state, count) in &tags {
+            if let Some((to, added)) = state.step(b) {
+                if count + added > max {
+                    return true;
+                }
+                merge(&mut next, to, count + added);
+            }
+        }
+        std::mem::swap(&mut tags, &mut next);
+        i += 1;
+    }
+    false
+}
+
+/// `state` among `tags` with `count` attributes, or its count raised to it.
+fn merge(tags: &mut Vec<(TagState, usize)>, state: TagState, count: usize) {
+    match tags.iter_mut().find(|(s, _)| *s == state) {
+        Some((_, c)) => *c = (*c).max(count),
+        None => tags.push((state, count)),
+    }
+}
+
+/// `html5ever`'s tokenizer states inside a tag, from its name to its `>`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TagState {
+    Name,
+    BeforeAttribute,
+    Attribute,
+    AfterAttribute,
+    BeforeValue,
+    DoubleQuoted,
+    SingleQuoted,
+    Unquoted,
+    AfterQuoted,
+    SelfClosing,
+}
+
+impl TagState {
+    const COUNT: usize = 10;
+
+    /// The state after the byte `b`, and 1 when `b` starts an attribute; None at the `>` that
+    /// ends the tag. A carriage return is a line break, as the tokenizer reads it.
+    fn step(self, b: u8) -> Option<(TagState, usize)> {
+        use TagState::*;
+        let space = matches!(b, b'\t' | b'\n' | b'\x0C' | b'\r' | b' ');
+        Some(match (self, b) {
+            (DoubleQuoted, b'"') | (SingleQuoted, b'\'') => (AfterQuoted, 0),
+            (DoubleQuoted | SingleQuoted, _) => (self, 0),
+            // The tokenizer reads `b` again in the state it moves to.
+            (AfterQuoted, _) if !space && b != b'/' && b != b'>' => return BeforeAttribute.step(b),
+            (SelfClosing, _) if b != b'>' => return BeforeAttribute.step(b),
+            (BeforeValue, _) if !space && !matches!(b, b'"' | b'\'' | b'>') => {
+                return Unquoted.step(b);
+            }
+            (_, b'>') => return None,
+            (Name | Unquoted | AfterQuoted, _) if space => (BeforeAttribute, 0),
+            (Attribute, _) if space => (AfterAttribute, 0),
+            (BeforeAttribute | AfterAttribute | BeforeValue, _) if space => (self, 0),
+            (Name | BeforeAttribute | Attribute | AfterAttribute | AfterQuoted, b'/') => {
+                (SelfClosing, 0)
+            }
+            (Attribute | AfterAttribute, b'=') => (BeforeValue, 0),
+            (BeforeValue, b'"') => (DoubleQuoted, 0),
+            (BeforeValue, b'\'') => (SingleQuoted, 0),
+            (BeforeAttribute | AfterAttribute, _) => (Attribute, 1),
+            (Name | Attribute | Unquoted | BeforeValue | AfterQuoted | SelfClosing, _) => (self, 0),
+        })
+    }
 }
 
 /// `speedup.c` `clean_xml_chars`: the characters it keeps.
@@ -1150,5 +1262,39 @@ impl TreeSink for Sink {
                     ..
                 }
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::html_attributes_over;
+
+    /// The most attributes `html_attributes_over` finds in a tag of `data`.
+    fn most(data: &str) -> usize {
+        (0..)
+            .find(|&max| !html_attributes_over(data.as_bytes(), max))
+            .unwrap()
+    }
+
+    #[test]
+    fn attributes_are_counted_as_html_reads_them() {
+        assert_eq!(most("<p a b=1 c='>' d=\">\"/>x</p>"), 4);
+        // After a quoted value or a `/`, a name starts another attribute.
+        assert_eq!(most(r#"<p a="1"b c/d>"#), 4);
+        assert_eq!(most("<p\r\na\tb\x0Cc>"), 3);
+        // An end tag's attributes are read too; `<` and a space, or a digit, opens no tag.
+        assert_eq!(most("</p a b>"), 2);
+        assert_eq!(most("a < b c d > e <1 f g>"), 0);
+        // Tags apart are counted apart.
+        assert_eq!(most("<p a b><q c></q></p>"), 2);
+    }
+
+    /// A tag hidden from one reading is counted in the other: in a quoted value it is a tag
+    /// once a script ends, and a tag in a comment or a script is counted though HTML reads
+    /// text there.
+    #[test]
+    fn a_tag_inside_another_reading_is_counted() {
+        assert_eq!(most(r#"<script><x y="</script><p a b c>"</script>"#), 3);
+        assert_eq!(most("<!-- <b c d e --> <p a>"), 4);
     }
 }

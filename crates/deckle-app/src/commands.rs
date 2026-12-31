@@ -1816,7 +1816,10 @@ pub fn run_books(
     );
     let key = profile.map(|p| p.key);
     let devices_file = state.devices_file.clone();
-    std::thread::spawn(move || {
+    // The CLI's stack (deckle-cli `main_with`): a debug build reads a page nested 256 levels
+    // deep with about 4 MiB, past the default 2 MiB (#116).
+    let books_thread = std::thread::Builder::new().stack_size(16 << 20);
+    let spawned = books_thread.spawn(move || {
         let firmware = run_books_with(
             &books,
             &target,
@@ -1837,7 +1840,9 @@ pub fn run_books(
         // Tauri sent `()` as null.
         events.emit("run-finished", serde_json::Value::Null);
     });
-    Ok(())
+    spawned
+        .map(drop)
+        .map_err(|e| format!("couldn't start the send: {e}"))
 }
 
 fn progress_json(e: &ProgressEvent) -> serde_json::Value {

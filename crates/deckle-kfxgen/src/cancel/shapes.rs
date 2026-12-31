@@ -201,18 +201,6 @@ fn tags_of_256_attributes(xml: bool, deadline: Option<Duration>) -> Outcome {
     read(&body, "", deadline)
 }
 
-/// One `<p>` of 80,000 attributes that the XML scan does not see, read as HTML: `html5ever`
-/// compares each attribute with the ones before it (DIVERGENCES.md, "Files too large to read").
-fn one_tag_of_80000_attributes(deadline: Option<Duration>) -> Outcome {
-    let attrs: String = (0..80_000).map(|i| format!(" a{i}=1")).collect();
-    let page = format!(
-        r#"<html><head><title>T</title></head><body><script><x y="</script><p{attrs}>"</script></body></html>"#
-    );
-    let dir = tempfile::tempdir().unwrap();
-    let path = epub(dir.path(), &[("a.xhtml".into(), page)], "", &[]);
-    run(deadline, || read_book(&path), book_timed_out)
-}
-
 /// 50,000 rules whose subject every `<span>` is, each asking for an ancestor none has, against
 /// 2,000 spans: about 100 million steps, the most one file may take.
 fn rules_50000(deadline: Option<Duration>) -> Outcome {
@@ -237,12 +225,6 @@ fn a_file_of_256_attribute_tags_read_as_html_stops() {
 #[test]
 fn a_file_of_256_attribute_tags_read_as_xml_stops() {
     stops(|d| tags_of_256_attributes(true, d));
-}
-
-#[test]
-fn a_tag_of_80000_attributes_read_as_html_stops() {
-    // Reading the file up to `html5ever` takes about 50 ms in a debug build.
-    stops_after(one_tag_of_80000_attributes, Duration::from_millis(500));
 }
 
 #[test]
@@ -701,7 +683,7 @@ fn a_box_of_many_paragraphs_stops_in_the_generator_loop_over_entries() {
 #[test]
 #[ignore = "a measurement, for a release build"]
 fn slow_shapes_without_a_deadline() {
-    let shapes: [(&str, Shape); 19] = [
+    let shapes: [(&str, Shape); 18] = [
         ("HTML at the file limit", html_at_the_file_limit),
         ("256-attribute tags as HTML", |d| {
             tags_of_256_attributes(false, d)
@@ -709,10 +691,6 @@ fn slow_shapes_without_a_deadline() {
         ("256-attribute tags as XML", |d| {
             tags_of_256_attributes(true, d)
         }),
-        (
-            "a tag of 80,000 attributes as HTML",
-            one_tag_of_80000_attributes,
-        ),
         ("50,000 rules", rules_50000),
         ("240,000 anchors", anchors_240000),
         (

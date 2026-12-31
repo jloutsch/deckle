@@ -102,6 +102,13 @@ pub const MAX_ENTITY_TEXT: u64 = 16 * MB;
 /// throughout, took 6 to 14 s (release build; 12 to 14 s on a loaded machine). XHTML 1.0's
 /// full set is 253.
 pub const MAX_ENTITY_DECLS: usize = 1_024;
+/// Every XML parse (`parse_xml`): the attributes of one start tag, refused in the scan before
+/// the file is parsed. `roxmltree` compares each attribute with the ones before it, so a tag's
+/// time grows with the square of its attributes: 100,000 took 8.7 s. At this limit a tag of
+/// about 100 KB takes 130 ms, so a file of them about 1.3 s a MB; 100,000 are refused in 1 ms
+/// (release build). The fixtures and the nine Gutenberg books have at most 12 in a tag (an ODT
+/// root's namespace declarations).
+pub const MAX_XML_ATTRIBUTES: usize = 10_000;
 
 /// EPUB to KFX: CSS rules for one book file, counting a rule for each selector of a list, each
 /// `@font-face` and `@page` read, and each `@import` read or followed; and, apart, the classes
@@ -276,13 +283,12 @@ pub const MAX_CONTENT_FILE_BYTES: u64 = 16 * MB;
 /// of words read as HTML peaked at 4.6 GB.
 pub const MAX_BOOK_CONTENT_BYTES: u64 = 64 * MB;
 
-/// EPUB to KFX: the attributes of one start tag read as XML, refused in the scan before the
-/// file is parsed (`parse_xml_limiting_attributes`): `roxmltree` compares each attribute
-/// with the ones before it, so a tag's time grows with the square of its attributes (80,000
-/// took 30 s). The nine Gutenberg books and the fixtures have at most 7 in a tag. A 31 MiB
-/// file of 256-attribute tags is refused by `MAX_BOOK_DOM_NODES` after 1.2 s at 685 MB.
-/// Known gap: a tag the XML scan does not see, read by `html5ever` in the HTML fallback, is
-/// not counted (80,000 attributes: 12 s).
+/// EPUB to KFX: the attributes of one start tag, refused before the file is parsed: read as
+/// XML in the scan (`parse_xml_limiting_attributes`), and read as HTML before `html5ever`
+/// runs. Both compare each attribute with the ones before it, so a tag's time grows with the
+/// square of its attributes (80,000 took 30 s as XML, 12 s as HTML). The nine Gutenberg books
+/// and the fixtures have at most 7 in a tag. A 31 MiB file of 256-attribute tags is refused by
+/// `MAX_BOOK_DOM_NODES` after 1.2 s at 685 MB.
 pub const MAX_TAG_ATTRIBUTES: usize = 256;
 
 /// EPUB to KFX: the warnings kept for one book, the last of them saying how many more there

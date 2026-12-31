@@ -72,8 +72,8 @@ fn four_at_once_give_the_bytes_of_one() {
 }
 
 /// The deepest file the reader reads (257 levels) converts when called from a test thread's
-/// 2 MiB of stack, in a debug build too, which needs far more: the work runs on a thread of
-/// its own.
+/// 2 MiB of stack. It is read as HTML, which takes little stack; the file read as XML that
+/// needs more is the next test's.
 #[test]
 fn a_file_at_the_readers_limit_converts_from_a_2_mib_thread() {
     let dir = tempfile::tempdir().unwrap();
@@ -92,6 +92,35 @@ fn a_file_at_the_readers_limit_converts_from_a_2_mib_thread() {
                 .to_owned()
         ])
     );
+}
+
+/// A file nested 256 levels deep, the most read as XML, converts when called from a 2 MiB
+/// thread (#116): `roxmltree` recurses about 15 KiB a level in a debug build, 3.9 MiB in all
+/// here. Nested spans, and the nested `<mrow>`s of math written as its text.
+#[test]
+fn a_file_at_the_xml_limit_converts_from_a_2_mib_thread() {
+    let spans = format!("<p>{}w{}</p>", "<span>".repeat(253), "</span>".repeat(253));
+    let math = format!(
+        r#"<p><math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mn>1</mn>{}<mi>x</mi>{}</mfrac></math></p>"#,
+        "<mrow>".repeat(250),
+        "</mrow>".repeat(250)
+    );
+    for body in [spans, math] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.epub");
+        book_of_pages(&path, &[("a.xhtml", &body)], &[("A", "a.xhtml")]);
+        let opts = ConvertOptions {
+            unsupported_as_text: true,
+            ..ConvertOptions::default()
+        };
+        let got = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || epub_to_kfx(&path, &opts).map(drop).map_err(|f| f.refusal))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(got, Ok(()));
+    }
 }
 
 /// The 300-level file is past the reader's limit.

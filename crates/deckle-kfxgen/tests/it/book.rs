@@ -726,27 +726,41 @@ fn a_tag_of_too_many_attributes_is_too_large() {
     read_book(file.path()).unwrap();
 }
 
-/// Known gap (DIVERGENCES.md, "Files too large to read"): a tag the XML scan does not see, read
-/// by `html5ever` in the HTML fallback, is not counted. Here the scan reads `y="…"` as one
-/// quoted value, while `html5ever` ends the script at `</script>` and reads a `<p>` of `N`
-/// attributes, comparing each with the ones before it: 80,000 took 18 s (release). This
-/// records the cost; run it with `--ignored --nocapture`.
+/// A tag only `html5ever` reads, which the XML scan does not count, is counted before it is
+/// read (#95): one after `<script><x y="</script>` (the scan reads `y="…"` as one quoted value,
+/// `html5ever` ends the script there and reads the `<p>`), and one of attributes with no value
+/// in a file that is not XML. Past `MAX_TAG_ATTRIBUTES` it is refused, 100,000 at once (12 s
+/// read, release build); one of exactly that many is read.
 #[test]
-#[ignore = "known gap: records the cost of a many-attribute tag read as HTML"]
-fn a_many_attribute_tag_read_as_html_is_a_known_gap() {
-    const N: usize = 20_000;
-    let attrs: String = (0..N).map(|i| format!(" a{i}=1")).collect();
-    let page = format!(
-        r#"<html><head><title>T</title></head><body><script><x y="</script><p{attrs}>"</script></body></html>"#
-    );
-    let file = epub_of(opf_with("").as_bytes(), &[("c.xhtml", page.as_bytes())]);
-    let start = std::time::Instant::now();
-    let got = read_book(file.path());
-    eprintln!(
-        "{N} attributes read as HTML: {:?}, {:?}",
-        start.elapsed(),
-        got.map(|_| ())
-    );
+fn a_tag_only_html_reads_is_held_to_the_attribute_limit() {
+    let max = deckle_limits::MAX_TAG_ATTRIBUTES;
+    let hidden = |n: usize| {
+        let attrs: String = (0..n).map(|i| format!(" a{i}=1")).collect();
+        format!(
+            r#"<html><head><title>T</title></head><body><script><x y="</script><p{attrs}>"</script></body></html>"#
+        )
+    };
+    let bare = |n: usize| {
+        let attrs: String = (0..n).map(|i| format!(" a{i}")).collect();
+        format!("<html><head><title>T</title></head><body><p{attrs}>x</p></body></html>")
+    };
+    for page in [
+        hidden(max + 1),
+        bare(max + 1),
+        hidden(100_000),
+        bare(100_000),
+    ] {
+        let file = epub_of(opf_with("").as_bytes(), &[("c.xhtml", page.as_bytes())]);
+        let what = too_large(&file);
+        assert_eq!(
+            what,
+            format!("c.xhtml: this file has a start tag of more than {max} attributes")
+        );
+    }
+    for page in [hidden(max), bare(max)] {
+        let file = epub_of(opf_with("").as_bytes(), &[("c.xhtml", page.as_bytes())]);
+        read_book(file.path()).unwrap();
+    }
 }
 
 /// The documents and XML files a book reads count against `MAX_BOOK_CONTENT_BYTES` together:
