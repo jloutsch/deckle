@@ -3266,3 +3266,31 @@ fn the_language_normalize_repairs_is_the_built_in_books_language() {
     let k = deckle_core::inspect::inspect_kfx(&r.kfx).unwrap();
     assert_eq!(k.info.language, "de-AT");
 }
+
+/// The app's send thread and the server's daemon thread take the CLI's 16 MiB (#116): a debug
+/// build reads a page nested 256 levels deep, the reader's limit, with about 4 MiB, and on the
+/// default 2 MiB it aborted in the inspect stage, before the converter's own thread.
+#[test]
+fn a_page_nested_256_deep_converts_on_the_apps_16_mib_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = format!(
+        "<p>{}deep{}</p>",
+        "<span>".repeat(253),
+        "</span>".repeat(253)
+    );
+    let epub = book_of(dir.path(), "deep.epub", &body);
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let kind = std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let opts = converter_opts(&out, KindleConverter::Native, no_previewer());
+            deckle_core::pipeline::prepare_with(&epub, &opts, &mut |_| {}, &mut no_fetch)
+                .expect("prepared")
+                .kind
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(kind, BookKind::Kfx);
+}

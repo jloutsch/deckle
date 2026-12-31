@@ -64,14 +64,25 @@ impl Serve {
         // `true` when the daemon stopped on a signal (or after its one tick), `false` (or a
         // dropped sender, on a panic) when it failed.
         let (done, daemon_done) = tokio::sync::oneshot::channel::<bool>();
-        let daemon = std::thread::spawn(move || {
-            let r = deckle_cli::run_daemon(deckle_cli::DAEMON_TICK);
-            if let Err(msg) = &r {
-                eprintln!("daemon off: {msg}");
+        // The CLI's stack (deckle-cli `main_with`): a debug build reads a page nested 256 levels
+        // deep with about 4 MiB, past the default 2 MiB (#116).
+        let daemon = std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let r = deckle_cli::run_daemon(deckle_cli::DAEMON_TICK);
+                if let Err(msg) = &r {
+                    eprintln!("daemon off: {msg}");
+                }
+                let _ = done.send(r.is_ok());
+                r
+            });
+        let daemon = match daemon {
+            Ok(daemon) => daemon,
+            Err(e) => {
+                eprintln!("daemon off: can't start its thread: {e}");
+                return ExitCode::FAILURE;
             }
-            let _ = done.send(r.is_ok());
-            r
-        });
+        };
         if let Some(cfg) = web {
             serve_web(cfg, daemon_done);
         }
