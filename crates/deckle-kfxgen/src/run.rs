@@ -15,9 +15,9 @@ use crate::convert::{self, ConvertOptions, cut, warn, warn_all};
 use crate::generate::{GenerateError, GenerateOutput, generate_owned};
 use crate::{book, cancel};
 
-/// The conversion thread's stack: a debug build's reader recurses about 10 KB a level of a
-/// file's nesting (`tests/it/deep_nesting.rs`), a release build's under 2 MiB in all. It is
-/// reserved, not used.
+/// The conversion thread's stack, so the caller's does not matter (#116): `roxmltree` recurses
+/// a level of a file's nesting at a time, and at the reader's limit (256 levels) a conversion
+/// took 3.9 MiB in a debug build, 183 KiB in a release build. It is reserved, not used.
 const STACK: usize = 64 << 20;
 
 /// [`Refusal::Invalid`]'s words for a panic inside the conversion.
