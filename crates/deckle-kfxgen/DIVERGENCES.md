@@ -462,15 +462,14 @@ the copies when they pass a bound:
   bytes of text"). Only nesting can pass it: a page in GBK or Latin-1, whose text grows as it
   is decoded, and a DTD entity named many times in one `<style>` or link, are read.
 
-Known gap: a tag the XML scan does not see is not counted when `html5ever` reads the file in the
-HTML fallback, and `html5ever` compares each attribute with the ones before it. A `<p>` of
-80,000 attributes after `<script><x y="</script>` (the scan reads one quoted value, `html5ever`
-ends the script and reads the `<p>`) takes 12 s in a release build; 80,000 in a plain tag took
-18 s before the scan counted them. `book::a_many_attribute_tag_read_as_html_is_a_known_gap`
-records the cost; the outcome note's "Before phase 4" lists the options. The conversion's time
-limit stops it ("Time for one book"): `html5ever` compares each attribute as it reads it, so
-the work spreads over the 64-byte pieces it is fed, and a check between pieces reads the
-deadline throughout.
+A tag the XML scan does not see is counted again before `html5ever` reads the file in the HTML
+fallback, which compares each attribute with the ones before it: a `<p>` of 80,000 attributes
+after `<script><x y="</script>` (the scan reads one quoted value, `html5ever` ends the script and
+reads the `<p>`) took 12 s in a release build, and a tag of attributes with no value has no `=`
+for the scan to count. The count follows `html5ever`'s tag states from every `<`
+and letter, so a `<` and a letter it reads as text (in a script, a style or a comment) followed
+by more than 256 words before a `>` is refused too, where Calibre reads the file.
+`book::a_tag_only_html_reads_is_held_to_the_attribute_limit` checks both shapes.
 
 ## Calibre steps the element tree leaves out
 

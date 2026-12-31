@@ -54,6 +54,11 @@
   before. On that Kindle copy the weather strip is a line a day instead of five columns. Under
   **Kindle Previewer when installed** with no Previewer, a book the built-in converter makes says
   so on its row: "made by the built-in converter (beta); Kindle Previewer is not installed".
+- **A tag with thousands of attributes is refused instead of stalling an import.** Reading one
+  tag took time that grew with the square of its attributes: 100,000 took about 9 seconds. A
+  tag of more than 10,000 in an XML file (an EPUB's files, Word, OpenDocument, FictionBook, a
+  feed) is now refused with "this file has a start tag of more than 10000 attributes", in a
+  millisecond. The built-in converter's limit of 256 now also covers a page it reads as HTML.
 
 ## 0.20.0 — browse by cover or list and open book tools from the inspector
 

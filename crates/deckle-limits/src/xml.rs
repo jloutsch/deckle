@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 
-use crate::{MAX_DEPTH, MAX_ENTITY_DECLS, MAX_ENTITY_TEXT};
+use crate::{MAX_DEPTH, MAX_ENTITY_DECLS, MAX_ENTITY_TEXT, MAX_XML_ATTRIBUTES};
 
 /// The deepest element nesting in `xml`, counted from tags alone; stops at `limit + 1`.
 ///
@@ -608,7 +608,8 @@ impl From<roxmltree::Error> for XmlError {
 /// [`MAX_DEPTH`] deep and defines no entity holding markup, and, when `options` allows a DTD,
 /// that the entities it defines make no more than [`MAX_ENTITY_TEXT`] of text where it names
 /// them ([`XmlError::EntityText`]) and declares no more than [`MAX_ENTITY_DECLS`]
-/// ([`XmlError::TooManyEntities`]). Every parse of file content goes through this.
+/// ([`XmlError::TooManyEntities`]), and that no start tag has more than [`MAX_XML_ATTRIBUTES`]
+/// attributes ([`XmlError::TooManyAttributes`]). Every parse of file content goes through this.
 ///
 /// Text that ends inside a comment, CDATA section, PI, quoted value or DOCTYPE, or whose
 /// DOCTYPE holds markup where none may stand, is refused with [`XmlError::Malformed`] before
@@ -619,12 +620,12 @@ pub fn parse_xml<'input>(
     text: &'input str,
     options: roxmltree::ParsingOptions<'input>,
 ) -> Result<roxmltree::Document<'input>, XmlError> {
-    parse_scanned(text, options, usize::MAX)
+    parse_scanned(text, options, MAX_XML_ATTRIBUTES)
 }
 
-/// [`parse_xml`], and in the same scan a start tag of more than `max_attributes` attributes is
-/// refused ([`XmlError::TooManyAttributes`]): `roxmltree` compares each attribute of a tag with
-/// the ones before it, so a tag's time grows with the square of its attributes (80,000 took
+/// [`parse_xml`], a start tag of more than `max_attributes` attributes refused in its place
+/// ([`XmlError::TooManyAttributes`]): `roxmltree` compares each attribute of a tag with the
+/// ones before it, so a tag's time grows with the square of its attributes (80,000 took
 /// 30 s). Each `=` outside a quoted value counts one, which is never fewer than the attributes
 /// `roxmltree` reads before it stops.
 pub fn parse_xml_limiting_attributes<'input>(
@@ -1649,9 +1650,24 @@ mod tests {
     fn a_tag_past_the_attribute_limit_is_refused_by_the_limiting_parse_only() {
         assert_eq!(limited(&tag(4, ""), 4), Ok(()));
         assert_eq!(limited(&tag(5, ""), 4), Err(XmlError::TooManyAttributes(4)));
-        // `parse_xml` is unchanged.
+        // `parse_xml` holds a tag to its own, higher limit.
         let five = tag(5, "");
         assert!(parse_xml(&five, roxmltree::ParsingOptions::default()).is_ok());
+    }
+
+    /// `parse_xml` reads a tag of `MAX_XML_ATTRIBUTES` attributes and refuses one more in the
+    /// scan, before `roxmltree` reads it; 100,000 too, at once (#95: 8.7 s parsed).
+    #[test]
+    fn parse_xml_refuses_a_tag_past_its_attribute_limit() {
+        let parse = |text: &str| parse_xml(text, roxmltree::ParsingOptions::default()).map(|_| ());
+        let refused = Err(XmlError::TooManyAttributes(MAX_XML_ATTRIBUTES));
+        assert_eq!(parse(&tag(MAX_XML_ATTRIBUTES, "")), Ok(()));
+        assert_eq!(parse(&tag(MAX_XML_ATTRIBUTES + 1, "")), refused);
+        let many = tag(100_000, "");
+        let start = std::time::Instant::now();
+        assert_eq!(parse(&many), refused);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
 
     #[test]
