@@ -648,6 +648,13 @@ mod tests {
         rebuild_if_dirty(store, previewer, Ok(KindleConverter::Previewer))
     }
 
+    /// [`build`] that waits for the build lock. After a Previewer fails to start, macOS can keep
+    /// the lock a moment past the failed build (likely the half-started child's files closing
+    /// late), and [`build`] would take that for someone else building and do nothing.
+    fn build_waiting(store: &Store, previewer: Option<&Path>) -> Result<Option<Built>, String> {
+        rebuild_waiting(store, previewer, Ok(KindleConverter::Previewer))
+    }
+
     fn store() -> (tempfile::TempDir, Store) {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::new(tmp.path().join("cookbook"));
@@ -1013,7 +1020,7 @@ mod tests {
 
         // A recipe file that won't parse fails the build the same way.
         std::fs::write(store.dir.join("recipes/0123456789ab.json"), "{").unwrap();
-        let err = build(&store, None).unwrap_err();
+        let err = build_waiting(&store, None).unwrap_err();
         assert!(err.contains("0123456789ab.json"), "{err}");
         assert!(store.is_dirty());
     }
@@ -1026,7 +1033,7 @@ mod tests {
         assert_eq!(unbuilt(&store), (true, None));
         build(&store, Some(&unlaunchable(tmp.path()))).unwrap_err();
         assert!(unbuilt(&store).1.is_some());
-        build(&store, Some(&fake_pv())).unwrap().unwrap();
+        build_waiting(&store, Some(&fake_pv())).unwrap().unwrap();
         assert_eq!(unbuilt(&store), (false, None));
         assert!(!error_path(&store).exists());
     }
