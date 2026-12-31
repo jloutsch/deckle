@@ -614,6 +614,19 @@ pub fn system_runner(exe: &Path, args: &[String]) -> Result<String, String> {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("{}: {e}", exe.display()))?;
+    // Read both pipes while waiting: calibredb blocks once it prints more than a pipe holds
+    // (about 64 KB) and would never exit (#30).
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_string(&mut s);
+            }
+            s
+        })
+    }
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
     let start = std::time::Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -629,13 +642,8 @@ pub fn system_runner(exe: &Path, args: &[String]) -> Result<String, String> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let (mut out, mut err) = (String::new(), String::new());
-    if let Some(mut o) = child.stdout.take() {
-        let _ = o.read_to_string(&mut out);
-    }
-    if let Some(mut e) = child.stderr.take() {
-        let _ = e.read_to_string(&mut err);
-    }
+    let out = out.join().unwrap_or_default();
+    let err = err.join().unwrap_or_default();
     if status.success() {
         Ok(out)
     } else {
@@ -979,6 +987,37 @@ mod tests {
     use super::*;
     use crate::calibre::fixture;
     use rusqlite::types::Value as V;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_runner_that_prints_more_than_a_pipe_holds_is_read_whole() {
+        // 40,000 lines is about 320 KB, past the 64 KB a pipe buffers: calibredb blocked on the
+        // write and was stopped at the timeout (#30).
+        let start = std::time::Instant::now();
+        let out = system_runner(
+            Path::new("/bin/sh"),
+            &[
+                "-c".into(),
+                "yes 1234567 | head -n 40000; echo err >&2".into(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(out.lines().count(), 40_000);
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            start.elapsed()
+        );
+        let e = system_runner(
+            Path::new("/bin/sh"),
+            &[
+                "-c".into(),
+                "yes 1234567 | head -n 40000 >&2; exit 1".into(),
+            ],
+        )
+        .unwrap_err();
+        assert_eq!(e.lines().count(), 40_000);
+    }
 
     fn rec(
         title: &str,

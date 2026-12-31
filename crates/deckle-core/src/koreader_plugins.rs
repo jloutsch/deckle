@@ -77,8 +77,10 @@ pub fn is_kobo(data: &Path) -> bool {
     data.ends_with(".adds/koreader")
 }
 
+/// Ignores case: readers' FAT storage and macOS volumes would let `ArchiveViewer.koplugin`
+/// replace `archiveviewer.koplugin`.
 pub fn is_builtin(name: &str) -> bool {
-    BUILTIN.contains(&name)
+    BUILTIN.iter().any(|b| b.eq_ignore_ascii_case(name))
 }
 
 /// KOReader's folder on a reader's drive (or a copy of one): the first of [`DATA_DIRS`] there
@@ -978,6 +980,19 @@ mod tests {
         // KOReader ships SSH.koplugin on Kindle and Kobo; it is in BUILTIN_PLUGINS, capitalized.
         assert!(is_builtin("SSH"));
         assert_eq!(BUILTIN.len(), 37);
+    }
+
+    #[test]
+    fn built_in_names_match_in_any_case() {
+        // Readers' FAT storage and macOS volumes ignore case: ArchiveViewer.koplugin would
+        // replace archiveviewer.koplugin (#66).
+        assert!(is_builtin("ArchiveViewer"));
+        assert!(is_builtin("ssh"));
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("plugins/archiveviewer.koplugin")).unwrap();
+        let e = remove(dir.path(), "ArchiveViewer").unwrap_err();
+        assert!(e.contains("built-in"), "{e}");
+        assert!(dir.path().join("plugins/archiveviewer.koplugin").is_dir());
     }
 
     #[test]

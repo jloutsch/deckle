@@ -581,3 +581,34 @@ fn storage_info_decodes_capacity_and_free_space() {
     assert_eq!(got.volume_label, "");
     assert!(deckle_transport::ptp::StorageInfo::decode(&bytes[..20]).is_err());
 }
+
+#[test]
+fn a_name_too_long_for_a_ptp_string_is_refused_before_anything_is_sent() {
+    // A PTP string's count byte holds at most 255 UTF-16 units, the terminator included; a
+    // longer name wrapped the count and sent a malformed ObjectInfo (#32).
+    let fits = "a".repeat(254);
+    let e = encode_string(&fits);
+    assert_eq!(e[0], 255);
+    assert_eq!(decode_string(&e).unwrap().0, fits);
+
+    // 254 characters, but the emoji is two UTF-16 units.
+    let long = format!("{}\u{1F600}", "a".repeat(253));
+    let open = || {
+        let mut mtp = Mtp::new(Box::new(Fake {
+            script: vec![(
+                cmd(op::OPEN_SESSION, 0, &[1]),
+                vec![ok(op::OPEN_SESSION, 0, &[])],
+            )],
+            ..Default::default()
+        }));
+        mtp.open_session().unwrap();
+        mtp
+    };
+    for e in [
+        open().send_file(1, 2, &long, b"x").unwrap_err(),
+        open().make_folder(1, 2, &long).unwrap_err(),
+        open().rename(3, &long).unwrap_err(),
+    ] {
+        assert!(e.to_string().contains("255"), "{e}");
+    }
+}

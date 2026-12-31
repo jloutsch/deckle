@@ -1469,7 +1469,7 @@ deckle koreader plugins rollback appstore         # the copy the last change kep
   plugin) with a `main.lua`, nothing outside it, and under 20 MB unpacked.
 - KOReader's built-in plugins are never replaced or removed. On a reader they share the
   `plugins/` folder with yours, so Deckle tells them apart by KOReader's own list of built-in
-  names.
+  names, in any letter case (a reader's storage ignores case).
 - What a change replaces or removes is kept in `deckle-backup/plugins/` in KOReader's folder,
   and where each plugin came from in `deckle-plugins.json` beside it.
 - `deckle koreader backup` now includes your added plugins and `patches/`, and

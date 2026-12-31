@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A calibre `search:` shelf that matches many books now fills.** Deckle read what calibredb
+  printed only after calibredb finished, so a search printing more than about 64 KB of book
+  ids (roughly ten thousand books) stalled until it was stopped at 60 seconds, and the shelf came
+  back empty. Deckle now reads while calibredb prints.
+- **KOReader's built-in plugins are protected in any letter case.** A plugin archive holding
+  `ArchiveViewer.koplugin` could replace the built-in `archiveviewer.koplugin`, since a
+  reader's storage ignores case; it is now refused, and so is removing it.
+- **A file name too long for MTP is refused instead of sent garbled.** A file or folder name
+  over 254 UTF-16 units was sent to a Kindle over MTP with a wrong length byte, so the file
+  details the Kindle received were malformed; that book's send now fails with a message
+  saying the name is too long.
+
 - **A hostile KPF can no longer crash or stall the KFX conversion.** A KPF whose shared
   structures name each other in a chain thousands deep crashed Deckle; one past 128 levels is
   now refused with a message saying so. A KPF of many fragments without a content features list
