@@ -142,7 +142,7 @@ finish. Deckle sets one each morning:
 </table>
 
 Pick a time and the paper builds every morning; a Mac asleep at 5:30 builds it when it wakes. A
-source that fails prints "unavailable today" and the paper still comes out. **Stop the presses**
+source that fails prints "unavailable today" and the paper still comes out. **Skip the next paper**
 skips a morning. Only the newest three papers stay on the reader. Deckle notices which sections
 you actually reach and suggests changes, on this machine only.
 

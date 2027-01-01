@@ -3,8 +3,8 @@ name: release
 # reviews and publishes it. It runs only for a version tag or by hand (workflow_dispatch):
 # pull requests are checked by ci.yml and don't build installers. macOS builds are signed and
 # notarized when the Apple secrets exist, and Windows builds are signed with Azure Artifact
-# Signing when the Azure secrets exist (docs/release.md); without them each platform builds
-# unsigned with a warning. Updater bundles are always signed with TAURI_SIGNING_PRIVATE_KEY, and
+# Signing when the Azure secrets exist (docs/release.md). Without them a release fails, since
+# its notes say both are signed; a dry run builds each unsigned with a warning. Updater bundles are always signed with TAURI_SIGNING_PRIVATE_KEY, and
 # the release's latest.json is what installed copies read once the draft is published.
 #
 # A dry run (workflow_dispatch with dry_run, on any branch, no tag) builds, signs, notarizes and
@@ -87,12 +87,17 @@ jobs:
         shell: bash
         env:
           HAS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
         run: |
           echo "APPLE_SIGNED=$HAS_CERTIFICATE" >> "$GITHUB_ENV"
           if [ "$HAS_CERTIFICATE" = true ]; then
             echo "Signing with the Developer ID certificate and notarizing."
-          else
+          elif [ "$DRY_RUN" = true ]; then
             echo "::warning::No Apple secrets: the macOS build is ad-hoc signed and not notarized."
+          else
+            # The release notes (tools/release-notes.sh) say the Mac build is signed and notarized.
+            echo "::error::No Apple secrets: a release must be signed and notarized. Use dry_run to build without them."
+            exit 1
           fi
       # Windows: Azure Artifact Signing (account casavargas, profile casavargas-public-trust, the
       # same setup as Beltr and DebridDownloader). Tauri's signCommand
@@ -108,12 +113,18 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'  # Windows PowerShell's progress bar crawls downloads
           $missing = 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET' |
             Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
           if ($missing) {
+            if ($env:DRY_RUN -ne 'true') {
+              # The release notes (tools/release-notes.sh) say the Windows build is code-signed.
+              Write-Host "::error::No Azure signing secrets ($($missing -join ', ')): a release must be code-signed. Use dry_run to build without them."
+              exit 1
+            }
             Write-Host "::warning::No Azure signing secrets ($($missing -join ', ')): the Windows build is unsigned."
             exit 0
           }

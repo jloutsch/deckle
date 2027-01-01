@@ -20,11 +20,18 @@ export default function RemarkableCard({
   const change = (p: Partial<RemarkableConfig>) => onSave({ ...current, ...p });
   return (
     <section className="remarkable" aria-label="reMarkable">
-      <p className="muted small">
-        The paper as a PDF laid out for your reMarkable, crossword and all, so you can write on it. Turn on Settings → Storage →
-        USB web interface on the tablet; the paper goes over the next time it's plugged in. Deckle can't delete from a reMarkable,
-        so older papers stay until you remove them.
-      </p>
+      {current.transport === "ssh" ? (
+        <p className="muted small">
+          The paper as a PDF laid out for your reMarkable, crossword and all, so you can write on it. It goes over SSH into a
+          Deckle folder on the tablet, and older papers there are removed as new ones arrive.
+        </p>
+      ) : (
+        <p className="muted small">
+          The paper as a PDF laid out for your reMarkable, crossword and all, so you can write on it. Turn on Settings → Storage →
+          USB web interface on the tablet; the paper goes over the next time it's plugged in. Deckle can't delete from a reMarkable
+          over its web interface, so older papers stay until you remove them.
+        </p>
+      )}
       {current.enabled && (
         <>
           <div className="export-row">

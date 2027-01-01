@@ -647,7 +647,7 @@ checks the feeds first, under the same twice-an-hour limit.
 Each `[[feeds]]` entry is its own section, in order. Besides a plain RSS/Atom `url`, an entry
 can take a Google News **topic** (`WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`,
 `SPORTS`, `SCIENCE`, `HEALTH`), more feeds in `urls`, and a `full_text` setting. Tick topics in
-the Daily tab (**The paper → Topics**) or write them in `digest.toml`:
+the Daily tab (**Sections → Your feeds**, then add a news topic) or write them in `digest.toml`:
 
 ```toml
 [[feeds]]
@@ -699,7 +699,7 @@ Panthers", "Rust", "e-ink readers", "Moore County Schools". Each `[[interests]]`
 section, and every morning Deckle searches Google News for it (the name in quotes, or your own
 `query`), merges in any `also` searches and `feeds`, keeps only the stories whose headline names
 the interest, and prints the top story whole with the rest as briefs. Add them in the Daily tab
-(**The paper → Your interests**), from the terminal, or in the file:
+(**Sections → Your interests**), from the terminal, or in the file:
 
 ```toml
 sections = ["reading", "weather", "local", "interests", "feeds", ...]
@@ -786,7 +786,7 @@ the same.
 Keep up with a relative's town or a trip: each extra place gets its own local news section,
 printed right after your own Local and built the same way (its Google News search and any local
 feeds, merged, newest first). The search is the place's name unless you give your own. Weather, the almanac and the cover stay on your place. Add places in
-the Daily tab (**The paper → Other places**), or in `digest.toml`:
+the Daily tab (**Sections → Local news**), or in `digest.toml`:
 
 ```toml
 [[local.places]]
@@ -864,7 +864,8 @@ a suggestion under **Deckle noticed** in the Editions room, beside How far you r
   highlights in books, and words you looked up.
 
 It's on by default and lives in `interests.json` beside `readership.json` (per paper). Turn it
-off in **The paper → Your interests** or with `[learning] enabled = false`. Taps need
+off in **Paper settings… → Learning what you like** (in the menu under the paper's name) or
+with `[learning] enabled = false`. Taps need
 `[sync] readership`; highlights are read from the Kindle whenever learning is on.
 
 ```bash
@@ -917,7 +918,7 @@ where frost is rare (under 15 years in 30) gets no frost line.
 
 **Your Day** adds today's events from your calendars, plus one line when rain or snow is likely
 during one of them ("Rain likely around 4 PM, during School pickup."). Private and confidential
-events print as "Busy". Add calendars in the Daily tab's **The paper → Your Day**, or in
+events print as "Busy". Add calendars in the Daily tab's **Sections → Weather & almanac**, or in
 `digest.toml`:
 
 ```toml
@@ -1275,7 +1276,7 @@ deckle digest subscribe yourpaper.com --test    # sign in only, to check the pas
 deckle digest subscribe yourpaper.com --forget  # remove the account, keychain entry and session
 ```
 
-The same fields are in **Daily → The paper → Subscriptions**: site, username, a write-only
+The same fields are in **Daily → Sections → Subscribed papers**: site, username, a write-only
 password, **Save password**, **Test sign-in** and **Remove**. `deckle digest lint <url>` prints
 `signed in as <user> at <site>` (or why it couldn't) before its usual report.
 
@@ -1315,8 +1316,8 @@ keep = 7                         # editions kept in the folder; 0 keeps all
 books = false                    # also the long reads, not only the paper
 ```
 
-Or use **Delivery → Export folders** on the Daily tab: **Add folder…** opens on iCloud Drive on a
-Mac.
+Or use **Delivery → Export folders** on the Daily tab: **+ Add a folder** opens on iCloud Drive
+on a Mac.
 
 - **Color.** With any `photos = "color"` export, the stories' photos are kept in color and the
   run also writes a color edition beside the paper (`color/` in the build folder). The Kindle's
@@ -1898,7 +1899,8 @@ paper on this computer must also be removed or corrected before setup can succee
 
 ## The AI editor
 
-In **Daily → The paper → AI editor**, turn on cross-feed duplicate removal, short news-section
+In **Daily → Paper settings… → AI editor** (in the menu under the paper's name), turn on
+cross-feed duplicate removal, short news-section
 briefs, AI-written horoscopes and interest scoring. It's off by default. The editor runs where
 **Settings → AI** says, the same choice as X-Ray and chapter recaps, with the key saved there,
 in the system keychain (or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` in the environment running
