@@ -271,3 +271,44 @@ fn stop_takes_the_paper_it_is_given() {
     );
     assert!(!config_dir(home.path()).join("press.json").exists());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn stop_for_a_paper_takes_that_papers_press_time() {
+    // The main paper's job at 00:00, kid's at 23:59: kid's next press is today, main's tomorrow.
+    // `--paper kid stop` took the main job's time with kid's days and stopped tomorrow.
+    use deckle_digest::chrono::{Local, NaiveTime, Timelike};
+    let now = Local::now();
+    if now.time() >= NaiveTime::from_hms_opt(23, 58, 0).unwrap() || now.time().hour() == 0 {
+        return; // too close to either press time to say which day is next
+    }
+    let (home, _) = setup();
+    let dir = config_dir(home.path());
+    std::fs::create_dir_all(dir.join("papers")).unwrap();
+    std::fs::write(dir.join("papers/kid.toml"), "sections = [\"horoscope\"]\n").unwrap();
+    let agents = home.path().join("Library/LaunchAgents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let job = |h: u8, m: u8| {
+        format!(
+            "<plist><dict><key>StartCalendarInterval</key><dict><key>Hour</key><integer>{h}\
+             </integer><key>Minute</key><integer>{m}</integer></dict></dict></plist>"
+        )
+    };
+    std::fs::write(agents.join("com.casavargas.deckle.digest.plist"), job(0, 0)).unwrap();
+    std::fs::write(
+        agents.join("com.casavargas.deckle.digest.kid.plist"),
+        job(23, 59),
+    )
+    .unwrap();
+    let o = deckle(home.path())
+        .args(["--json", "digest", "--paper", "kid", "stop"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(
+        v["stopped"],
+        now.date_naive().format("%Y-%m-%d").to_string(),
+        "{v}"
+    );
+}

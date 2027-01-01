@@ -3029,11 +3029,9 @@ fn next_cache() -> PathBuf {
 }
 
 /// Tomorrow's paper as of `now`, from local files.
-fn next_paper(
-    cfg: &deckle_digest::Config,
-    now: deckle_digest::chrono::DateTime<deckle_digest::chrono_tz::Tz>,
-) -> deckle_digest::next::plan::NextPaper {
-    let at = match &cfg.paper {
+/// The press time of this paper's own OS job.
+fn paper_at(cfg: &deckle_digest::Config) -> Option<(u8, u8)> {
+    match &cfg.paper {
         None => schedule_at(),
         Some(paper) => deckle_digest::schedule::status()
             .papers
@@ -3041,7 +3039,14 @@ fn next_paper(
             .find(|p| p.slug == paper.slug)
             .and_then(|p| p.at)
             .and_then(|at| deckle_digest::schedule::parse_at(&at).ok()),
-    };
+    }
+}
+
+fn next_paper(
+    cfg: &deckle_digest::Config,
+    now: deckle_digest::chrono::DateTime<deckle_digest::chrono_tz::Tz>,
+) -> deckle_digest::next::plan::NextPaper {
+    let at = paper_at(cfg);
     let state = cfg
         .state_file("readership.json")
         .unwrap_or_else(deckle_readership::state_path);
@@ -4172,12 +4177,12 @@ fn digest(
                             deckle_digest::tz::local_tz()
                         };
                         let now = deckle_digest::chrono::Utc::now().with_timezone(&tz);
-                        // No OS job to ask in a container: the main paper's own `[schedule]`.
+                        // No OS job to ask in a container: the paper's own `[schedule]`.
                         let next = if daemon_install() {
                             deckle_digest::schedule::config_next_press(&cfg.schedule, now)
                         } else {
                             deckle_digest::press::scheduled(
-                                schedule_at(),
+                                paper_at(&cfg),
                                 None,
                                 now,
                                 &cfg.schedule.days,
