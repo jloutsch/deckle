@@ -5,8 +5,8 @@
 - **Send after a failure sends only what's left.** In Books, clicking **Send** again after a send
   where some books failed converted and sent the finished books again too. It now leaves out a
   book already sent to that Kindle as it is. A book exported to a folder or sent to another
-  Kindle goes, and so does one whose send options changed since (EBOK/PDOC, cover, details,
-  book style, direction). Once every book was sent, **Send** sends them all again. An export to
+  Kindle goes, and so does one changed since: its EBOK/PDOC, cover, details, book style or
+  direction, or the default EBOK/PDOC, X-Ray or Word Wise in Settings. Once every book was sent, **Send** sends them all again. An export to
   a folder takes every book, and the summary at the end of a run counts only that run.
 - **A finished book's report opens during a send.** The **…** menu of a book that's done or
   failed now opens while the rest of the send goes on, for **Show report**. What changes a book

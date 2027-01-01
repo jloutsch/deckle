@@ -299,7 +299,8 @@ function Deckle() {
   // Fixed details show in the queue at once: the row is read again from the library's copy.
   const refreshRow = async (book: BookState) => {
     const [row] = await api.inspectBooks([book.path]);
-    if (row) setBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, title: row.title, authors: row.authors, author_list: row.author_list, series: row.series, cover: row.cover ?? b.cover } : b)));
+    // Its details changed, so the copy on a Kindle is out of date: the next Send takes it.
+    setBooks((prev) => prev.map((b) => (b.id !== book.id ? b : row ? { ...b, title: row.title, authors: row.authors, author_list: row.author_list, series: row.series, cover: row.cover ?? b.cover, sentAs: null } : { ...b, sentAs: null })));
     await loadCatalog();
   };
 
@@ -520,12 +521,14 @@ function Deckle() {
     if (picked !== undefined) saveSettings({ ...settings, previewer_path: picked });
   };
 
-  /** What a book is sent as on `target`: the Kindle (or reMarkable) and the book's send options.
-   * `null` for an export to a folder, which takes every book (`toSend`). */
+  /** What a book is sent as on `target`: the Kindle (or reMarkable), the book's send options, and
+   * the settings that change every book it makes (default EBOK/PDOC, X-Ray, Word Wise). `null`
+   * for an export to a folder, which takes every book (`toSend`). Edit details clears a row's
+   * `sentAs` itself (`refreshRow`). */
   const sendAs = (target: RunTarget | null) => (b: BookState): string | null =>
     !target || target.kind === "folder"
       ? null
-      : JSON.stringify([target.kind === "remarkable" ? "remarkable" : targetKey, b.cdeOverride, b.asin, b.coverPick, b.edit ?? null, b.upgradeOf, settings.book_presets[b.path] ?? null, readsRtl(b, settings.book_directions)]);
+      : JSON.stringify([target.kind === "remarkable" ? "remarkable" : targetKey, b.cdeOverride, b.asin, b.coverPick, b.edit ?? null, b.upgradeOf, settings.book_presets[b.path] ?? null, readsRtl(b, settings.book_directions), settings.cde, settings.xray, settings.word_wise]);
   const runnable = toSend(books, sendAs(deviceTarget));
   // Library first, the queue docked beside it; with no library, the queue is the whole tab.
   const docked = !!catalog && catalog.entries.length > 0;
