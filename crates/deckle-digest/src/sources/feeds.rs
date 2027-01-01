@@ -201,8 +201,13 @@ fn story_link(links: &[feed_rs::model::Link]) -> Option<String> {
     links
         .iter()
         .find(|l| {
-            l.rel.as_deref().is_none_or(|r| r == "alternate")
-                && l.media_type.as_deref().is_none_or(|t| t.contains("html"))
+            l.rel.as_deref().is_none_or(|r| {
+                r.eq_ignore_ascii_case("alternate")
+                    || r.eq_ignore_ascii_case("http://www.iana.org/assignments/relation/alternate")
+            }) && l
+                .media_type
+                .as_deref()
+                .is_none_or(|t| t.to_ascii_lowercase().contains("html"))
         })
         .or(links.first())
         .map(|l| l.href.clone())
@@ -947,6 +952,14 @@ mod tests {
 <entry><title>Only replies</title><id>2</id>
 <link rel="replies" href="https://blog.example.test/feeds/456/comments/default"/>
 </entry>
+<entry><title>Capitals</title><id>4</id>
+<link rel="self" href="https://blog.example.test/feeds/4"/>
+<link rel="ALTERNATE" type="TEXT/HTML" href="https://blog.example.test/2026/caps.html"/>
+</entry>
+<entry><title>IANA</title><id>5</id>
+<link rel="self" href="https://blog.example.test/feeds/5"/>
+<link rel="http://www.iana.org/assignments/relation/alternate" href="https://blog.example.test/2026/iana.html"/>
+</entry>
 <entry><title>No rel</title><id>3</id>
 <link rel="self" href="https://blog.example.test/feeds/789"/>
 <link href="https://blog.example.test/2026/plain.html"/>
@@ -971,6 +984,16 @@ mod tests {
         assert_eq!(
             link("No rel").as_deref(),
             Some("https://blog.example.test/2026/plain.html")
+        );
+        // Media types (RFC 2045) and registered relation names (RFC 8288) ignore case, and
+        // RFC 4287 §4.2.7.2 makes the IANA address the same relation as "alternate".
+        assert_eq!(
+            link("Capitals").as_deref(),
+            Some("https://blog.example.test/2026/caps.html")
+        );
+        assert_eq!(
+            link("IANA").as_deref(),
+            Some("https://blog.example.test/2026/iana.html")
         );
     }
 

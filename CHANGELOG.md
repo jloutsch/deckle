@@ -12,7 +12,10 @@
 - **A Deckle stopped while saving no longer blocks saves to the reading queue.** It left
   `reading.lock` behind, and every bookmarklet save, Inbox scan and morning commit after it
   failed after 2 seconds until the file was removed by hand. The lock is now held by the
-  system for the running Deckle, and let go when it exits.
+  system for the running Deckle, and let go when it exits. `reading.lock` now stays beside
+  `reading.jsonl`, and an earlier version of Deckle reads it as held: after going back to an
+  earlier version, or with an earlier `deckle` command still installed, delete `reading.lock`
+  before saving with it.
 
 - **`deckle digest --paper <name> stop` uses that paper.** It read only `digest.toml`, so
   `--paper` was ignored: a paper name that doesn't exist still stopped the presses, and the
