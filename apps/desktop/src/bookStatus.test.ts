@@ -13,7 +13,7 @@ function done(overrides: Partial<BookState> = {}): BookState {
   return {
     id: "a", path: "/b.epub", title: "T", authors: "A", author_list: ["A"], series: null, cover: null, mode: "full", reason: "", warnings: [], error: null, comic_rtl: null, fixed_layout: false,
     status: "done", stage: null, delivered: "/k/b.kfx", pages: 496, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null,
-    cdeOverride: null, asin: null, showReport: false, replaced: [], exported: false, upgradeOf: null, coverPick: null,
+    cdeOverride: null, asin: null, showReport: false, replaced: [], exported: false, upgradeOf: null, coverPick: null, sentAs: null,
     ...overrides,
   };
 }
@@ -58,14 +58,43 @@ test("line: joined, in the worst tone", () =>
   ).toEqual({ text: "Sent · 496 pages · X-Ray · 2 warnings", tone: "warn", title: "a\nb" }));
 test("line: a failure wins", () => expect(statusLine([{ text: "1 note", tone: "warn" }, { text: "Can't convert", tone: "fail" }])?.tone).toBe("fail"));
 
-test("a send after a partial failure leaves out the books already sent (#27)", () => {
-  const rows = [done({ id: "a" }), done({ id: "b", status: "failed" }), done({ id: "c", status: "idle" }), done({ id: "d", mode: "error", status: "idle" })];
-  expect(toSend(rows).map((r) => r.id)).toEqual(["b", "c"]);
+// What a row was sent as: the target and the book's send options (App.tsx's sendKey).
+const asOn = (target: string) => (r: BookState) => `${target}|${r.cdeOverride ?? ""}`;
+
+test("a send after a partial failure leaves out the books already sent there (#27)", () => {
+  const rows = [
+    done({ id: "a", sentAs: "kindle-a|" }),
+    done({ id: "b", status: "failed" }),
+    done({ id: "c", status: "idle" }),
+    done({ id: "d", mode: "error", status: "idle" }),
+  ];
+  expect(toSend(rows, asOn("kindle-a")).map((r) => r.id)).toEqual(["b", "c"]);
 });
 
-test("when every book was sent, Send sends them all again, to another Kindle say", () => {
-  expect(toSend([done({ id: "a" }), done({ id: "b" }), done({ id: "e", mode: "error", status: "idle" })]).map((r) => r.id)).toEqual(["a", "b"]);
-  expect(toSend([])).toEqual([]);
+test("a book sent to another Kindle, or exported, is sent to this one", () => {
+  const rows = [done({ id: "a", sentAs: "kindle-a|" }), done({ id: "b", sentAs: "folder" }), done({ id: "c", status: "failed" })];
+  expect(toSend(rows, asOn("kindle-b")).map((r) => r.id)).toEqual(["a", "b", "c"]);
+});
+
+test("a sent book changed since is sent again", () => {
+  const rows = [done({ id: "a", sentAs: "kindle-a|", cdeOverride: "pdoc" }), done({ id: "b", status: "failed" })];
+  expect(toSend(rows, asOn("kindle-a")).map((r) => r.id)).toEqual(["a", "b"]);
+});
+
+test("once every book was sent there, Send sends them all again", () => {
+  const rows = [done({ id: "a", sentAs: "kindle-a|" }), done({ id: "b", sentAs: "kindle-a|" }), done({ id: "e", mode: "error", status: "idle" })];
+  expect(toSend(rows, asOn("kindle-a")).map((r) => r.id)).toEqual(["a", "b"]);
+  expect(toSend([], asOn("kindle-a"))).toEqual([]);
+});
+
+test("an export to a folder takes every book it's given", () => {
+  const rows = [done({ id: "a", sentAs: "folder" }), done({ id: "b", status: "idle" })];
+  expect(toSend(rows, () => null).map((r) => r.id)).toEqual(["a", "b"]);
+});
+
+test("the run summary counts only the books in that run", () => {
+  const rows = [done({ id: "a" }), done({ id: "b" }), done({ id: "c", exported: true })];
+  expect(runSummary(rows, new Set(["b"]))).toBe(runSummary([done({ id: "b" })]));
 });
 
 test("during a run a finished row's menu opens, a row still waiting doesn't (#108)", () => {

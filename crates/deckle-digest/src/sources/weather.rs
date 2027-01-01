@@ -215,7 +215,7 @@ fn deg(v: f64) -> String {
 }
 
 /// The page's footer credit (almanac design §4).
-const CREDIT: &str = "Forecast: Open-Meteo · Sky and moon worked out on your Mac";
+const CREDIT: &str = "Forecast: Open-Meteo · Sky and moon worked out by Deckle";
 
 /// The weather page as numbers, for a native reader (edition bundle design §6.5). Temperatures
 /// are in the paper's units; times are local RFC 3339.

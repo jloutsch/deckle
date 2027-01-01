@@ -37,7 +37,9 @@ export function statusLine(chips: Chip[]): Chip | null {
 }
 
 /** One line for the notice bar when a run ends out of sight (Settings open): what went where. */
-export function runSummary(books: BookState[]): string | null {
+/** How a run went. `ran`: the ids of the books that run took; the others' statuses are older. */
+export function runSummary(all: BookState[], ran?: Set<string>): string | null {
+  const books = ran ? all.filter((b) => ran.has(b.id)) : all;
   const done = books.filter((b) => b.status === "done");
   const failed = books.filter((b) => b.status === "failed").length;
   if (done.length === 0 && failed === 0) return null;
@@ -46,11 +48,17 @@ export function runSummary(books: BookState[]): string | null {
   return `Done: ${parts.filter(Boolean).join(", ")}`;
 }
 
-/** What Send sends: the books not sent yet, or all of them again once every one was (to another
- * Kindle, say). A send after a partial failure sent the finished books again (#27). */
-export function toSend<T extends Pick<BookState, "mode" | "status">>(books: T[]): T[] {
+/** What a run to a target takes. `as(book)` is what the book would be sent as now (the target
+ * and its send options), `null` for an export to a folder, which takes every book. A book done
+ * and sent as that already is left out, so a send after a partial failure no longer sends the
+ * finished books again (#27); one sent elsewhere, or changed since, goes. Once every book was
+ * sent as it is, they all go again. */
+export function toSend<T extends Pick<BookState, "mode" | "status" | "sentAs">>(books: T[], as: (book: T) => string | null): T[] {
   const sendable = books.filter((b) => b.mode !== "error");
-  const pending = sendable.filter((b) => b.status !== "done");
+  const pending = sendable.filter((b) => {
+    const now = as(b);
+    return now === null || b.status !== "done" || b.sentAs !== now;
+  });
   return pending.length ? pending : sendable;
 }
 

@@ -3,15 +3,18 @@
 ## Unreleased
 
 - **Send after a failure sends only what's left.** In Books, clicking **Send** again after a send
-  where some books failed converted and sent the finished books again too. It now sends the
-  books not yet sent; once every book was sent, **Send** sends them all again, to another
-  Kindle say.
+  where some books failed converted and sent the finished books again too. It now leaves out a
+  book already sent to that Kindle as it is. A book exported to a folder or sent to another
+  Kindle goes, and so does one whose send options changed since (EBOK/PDOC, cover, details,
+  book style, direction). Once every book was sent, **Send** sends them all again. An export to
+  a folder takes every book, and the summary at the end of a run counts only that run.
 - **A finished book's report opens during a send.** The **…** menu of a book that's done or
   failed now opens while the rest of the send goes on, for **Show report**. What changes a book
   (book style, direction, EBOK/PDOC, edit details, remove) stays off until the send ends.
 - **Windows and Linux say their own names.** The app said "this Mac" and "Show in Finder" on
   every computer. It now says "this PC" and "File Explorer" on Windows, "this computer" and
-  "the file manager" on Linux, and "the server" in the web app.
+  "the file manager" on Linux, and "the server" in the web app, the welcome screen included.
+  The almanac page's credit reads "Sky and moon worked out by Deckle", not "on your Mac".
 - **Switching Kindles shows the right shelf.** With two Kindles connected, a slow Kindle's shelf
   could arrive after choosing the other one and replace it, and **Remove** then named the first
   Kindle's files on the second. An answer for a Kindle no longer chosen is now dropped, on the

@@ -908,7 +908,7 @@ columns. The almanac has:
 - A meteor shower paragraph when one is active.
 
 Only the forecast comes from the network (Open-Meteo, the same single request as before).
-**The sun, moon, seasons and showers are worked out on your Mac**, so the almanac still prints
+**The sun, moon, seasons and showers are worked out by Deckle itself**, so the almanac still prints
 when the forecast is down.
 
 The frost dates come from a 30-year climate record (1991–2020) for your place: one request to

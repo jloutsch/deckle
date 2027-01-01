@@ -27,7 +27,7 @@ function isOpenAiHost(endpoint: string): boolean {
   }
 }
 
-/** "Anthropic", "Ollama on this Mac", …: the provider as the other pages name it. */
+/** "Anthropic", "Ollama on this PC", …: the provider as the other pages name it. */
 export function providerName(s: Pick<Settings, "llm_provider" | "llm_endpoint">): string {
   switch (s.llm_provider) {
     case "anthropic":
@@ -53,7 +53,7 @@ export function sendsOnline(s: Pick<Settings, "llm_provider" | "llm_endpoint">):
 export const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 const gib = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
 
-/** Why this model: the machine's memory, when known. `here` is "this Mac" or "the server". */
+/** Why this model: the machine's memory, when known. `here` is where Deckle runs (here.ts). */
 export function whyThisModel(rec: LlmRecommendation, here = thisHost): string {
   const size = `a ${gb(rec.download)} download`;
   return rec.memory ? `${size}, picked for the ${gib(rec.memory)} of memory on ${here}` : size;

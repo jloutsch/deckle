@@ -74,7 +74,7 @@ const DEFAULT_SETTINGS: Settings = {
 /** Link files and saved pages become articles (web-article design); everything else is a book. */
 const ARTICLE_FILE = /\.(webloc|url|html?)$/i;
 function toState(row: BookRow): BookState {
-  return { ...row, status: "idle", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null, cdeOverride: null, asin: null, showReport: false, replaced: [], exported: false, upgradeOf: null, coverPick: null };
+  return { ...row, status: "idle", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null, cdeOverride: null, asin: null, showReport: false, replaced: [], exported: false, upgradeOf: null, coverPick: null, sentAs: null };
 }
 
 /** The web app asks for its password first, and again when the session ends (a 401). */
@@ -246,6 +246,8 @@ function Deckle() {
   // The catalog and the chips are for the Kindle chosen now: an answer for one chosen before is
   // dropped (#27).
   const catalogReads = useRef(newest()).current;
+  /** The books the current run took, and what each is sent as (`sendAs`). */
+  const running = useRef(new Map<string, string | null>());
   const loadCatalog = useCallback(async () => {
     const current = catalogReads();
     try {
@@ -399,6 +401,7 @@ function Deckle() {
                 xray: e.status === "done" ? (e.xray ?? null) : b.xray,
                 wordWise: e.status === "done" ? (e.word_wise ?? null) : b.wordWise,
                 replaced: e.status === "done" ? (e.replaced ?? []) : b.replaced,
+                sentAs: e.status === "done" ? (running.current.get(b.id) ?? null) : e.status === "failed" ? null : b.sentAs,
               },
         ),
       );
@@ -408,7 +411,7 @@ function Deckle() {
       // Settings hide the rows and the footer: say how the run went.
       if (settingsOpen.current) {
         setBooks((prev) => {
-          const summary = runSummary(prev);
+          const summary = runSummary(prev, new Set(running.current.keys()));
           if (summary) setNotice(summary);
           return prev;
         });
@@ -517,7 +520,13 @@ function Deckle() {
     if (picked !== undefined) saveSettings({ ...settings, previewer_path: picked });
   };
 
-  const runnable = toSend(books);
+  /** What a book is sent as on `target`: the Kindle (or reMarkable) and the book's send options.
+   * `null` for an export to a folder, which takes every book (`toSend`). */
+  const sendAs = (target: RunTarget | null) => (b: BookState): string | null =>
+    !target || target.kind === "folder"
+      ? null
+      : JSON.stringify([target.kind === "remarkable" ? "remarkable" : targetKey, b.cdeOverride, b.asin, b.coverPick, b.edit ?? null, b.upgradeOf, settings.book_presets[b.path] ?? null, readsRtl(b, settings.book_directions)]);
+  const runnable = toSend(books, sendAs(deviceTarget));
   // Library first, the queue docked beside it; with no library, the queue is the whole tab.
   const docked = !!catalog && catalog.entries.length > 0;
   const expanded = docked && review;
@@ -554,13 +563,16 @@ function Deckle() {
   };
 
   const start = async (target: RunTarget) => {
+    const runnable = toSend(books, sendAs(target));
     if (runnable.length === 0 || busy) return;
     // Nothing waits for Kindle Previewer: the built-in converter makes the other books, and a
     // fixed-layout book fails on its own row, saying it needs Previewer.
     setNotice(null);
     setReview(true);
     setBusy(true);
-    const sending = new Set(runnable.map((b) => b.id));
+    const as = sendAs(target);
+    running.current = new Map(runnable.map((b) => [b.id, as(b)]));
+    const sending = running.current;
     setBooks((prev) =>
       prev.map((b) => (!sending.has(b.id) ? b : { ...b, status: "queued", exported: target.kind === "folder", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null })),
     );

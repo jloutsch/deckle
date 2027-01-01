@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { emailLine, statusLine } from "./shelfView";
 import type { ShelfStatus } from "./types";
+import { Here } from "./here";
 
 /** What From Your Shelf last read from a Kindle, and a way to forget it (shelf design §7). */
 /** `inPaper`: the section is on. Off, the card stays only while a snapshot is kept, so it can be forgotten. */
@@ -37,7 +38,7 @@ export default function Shelf({ inPaper }: { inPaper: boolean }) {
       ) : (
         !status.enabled && (
           <p className="muted small">
-            {caps.web ? "Deckle isn't reading your Kindle for it." : "This Mac isn't reading your Kindle for it."} Turn it on in Settings → Kindles.
+            {caps.web ? "Deckle isn't reading your Kindle for it." : `${Here} isn't reading your Kindle for it.`} Turn it on in Settings → Kindles.
           </p>
         )
       )}

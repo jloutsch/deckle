@@ -17,6 +17,7 @@ import type { FaceKey } from "./mastheadView";
 import { STEPS, clock, dateline, firstSave, mainAt, saveLine, scheduleLine } from "./onboarding";
 import { DATE_LOCALE, rich, useI18n } from "./i18n";
 import type { StepKey } from "./onboarding";
+import { host } from "./here";
 import type { SettingsPage } from "./settingsIndex";
 import type { DailyState, ReadingEntry, ScheduleStatus } from "./types";
 
@@ -87,7 +88,7 @@ function MiniPaper({ page, title, face, at, save }: { page: StepKey; title: stri
 export default function Welcome({ onDone, onNotice, onSettings }: { onDone: (goDaily: boolean) => void; onNotice: (m: string) => void; onSettings?: (page: SettingsPage) => void }) {
   const caps = useCapabilities();
   const { t } = useI18n();
-  const machine = t(caps.web ? "machine.server" : "machine.mac");
+  const machine = t(caps.web ? "machine.server" : `machine.${host}`);
   const [step, setStep] = useState(0);
   const [daily, setDaily] = useState<DailyState | null>(null);
   const [schedule, setSchedule] = useState<ScheduleStatus | null>(null);

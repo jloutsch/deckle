@@ -104,7 +104,10 @@ export default function KindleView({ target, targetKey, device, busy, onResend, 
   const load = useCallback(async () => {
     const current = reads();
     if (!target) {
+      // The read this replaces is dropped, so it won't clear "Reading…" itself.
       setShelf(null);
+      setLoading(false);
+      setError(null);
       return;
     }
     setLoading(true);

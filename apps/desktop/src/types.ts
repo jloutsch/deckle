@@ -51,6 +51,8 @@ export interface BookState extends BookRow {
   edit?: BookEdit | null;
   /** The cover picked in Before you send; null: the book's own. */
   coverPick: CoverChoice | null;
+  /** What the book was last sent as, once done: the target and its send options (`sendKey`). */
+  sentAs: string | null;
 }
 
 /** A cover picked on the Books tab (Books and Kindle design §8). */
