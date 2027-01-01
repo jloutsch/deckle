@@ -293,3 +293,36 @@ fn a_saved_page_attaches_to_its_pending_url() {
     assert!(e.file.as_ref().unwrap().ends_with("s.html"));
     assert_eq!((e.tries, e.note.as_deref()), (0, None), "a fresh start");
 }
+
+#[test]
+fn a_lock_left_by_a_process_that_is_gone_is_taken_over() {
+    // A Deckle killed while saving left reading.lock behind, and every save after it failed
+    // after 2 s (#41).
+    let dir = tempfile::tempdir().unwrap();
+    let q = queue(&dir);
+    std::fs::write(dir.path().join("reading.lock"), b"").unwrap();
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        q.add_url("https://ex.com/a", None, "cli", now()).unwrap(),
+        Added::New(_)
+    ));
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn a_lock_another_writer_holds_still_waits_then_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let q = queue(&dir);
+    let held = std::fs::File::create(dir.path().join("reading.lock")).unwrap();
+    held.lock().unwrap();
+    let e = q
+        .add_url("https://ex.com/a", None, "cli", now())
+        .unwrap_err();
+    assert!(e.contains("another Deckle is saving"), "{e}");
+    drop(held);
+    assert!(q.add_url("https://ex.com/a", None, "cli", now()).is_ok());
+}

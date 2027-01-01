@@ -115,8 +115,11 @@ static CANONICAL: LazyLock<[Regex; 2]> = LazyLock::new(|| {
     ]
 });
 
-/// Holds `<queue>.lock` while alive: one writer at a time.
-struct Lock(PathBuf);
+/// Holds an OS lock on `<queue>.lock` while alive: one writer at a time. The OS lets go when
+/// the holder exits, so a Deckle killed mid-save blocks no one (#41). The file stays.
+struct Lock {
+    _file: std::fs::File,
+}
 
 impl Lock {
     fn take(queue: &Path) -> Result<Lock, String> {
@@ -125,32 +128,30 @@ impl Lock {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let start = Instant::now();
         loop {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(_) => return Ok(Lock(path)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            match file.try_lock() {
+                Ok(()) => return Ok(Lock { _file: file }),
+                Err(std::fs::TryLockError::WouldBlock) => {
                     if start.elapsed() > Duration::from_secs(2) {
                         return Err(format!(
-                            "{} is locked (another Deckle is saving); remove it if none is",
+                            "{} is locked (another Deckle is saving); try again",
                             path.display()
                         ));
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                Err(e) => return Err(format!("{}: {e}", path.display())),
+                Err(std::fs::TryLockError::Error(e)) => {
+                    return Err(format!("{}: {e}", path.display()));
+                }
             }
         }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
     }
 }
 

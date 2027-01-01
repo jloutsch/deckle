@@ -187,12 +187,25 @@ pub fn parse(
                 source: None,
                 published,
                 paragraphs: html_paragraphs(&html),
-                link: e.links.first().map(|l| l.href.clone()),
+                link: story_link(&e.links),
             })
         })
         .collect();
     items.sort_by_key(|i| std::cmp::Reverse(i.published));
     Ok((feed.title.map(|t| clean_line(&t.content)), items))
+}
+
+/// The story's address: the entry's `alternate` link (or one with no `rel`) that is a page,
+/// else its first. Blogger lists `replies`, `edit` and `self` before it (#38).
+fn story_link(links: &[feed_rs::model::Link]) -> Option<String> {
+    links
+        .iter()
+        .find(|l| {
+            l.rel.as_deref().is_none_or(|r| r == "alternate")
+                && l.media_type.as_deref().is_none_or(|t| t.contains("html"))
+        })
+        .or(links.first())
+        .map(|l| l.href.clone())
 }
 
 /// Google News items: "Headline - Source", and a description that only repeats the link.
@@ -918,6 +931,48 @@ pub fn feed_section_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_atom_entry_links_to_its_alternate_not_its_first_link() {
+        // Blogger lists replies, edit and self before the story: the comments feed was fetched
+        // as the article (#38).
+        let atom = br#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+<title>Blog</title>
+<entry><title>Story</title><id>1</id>
+<link rel="replies" type="application/atom+xml" href="https://blog.example.test/feeds/123/comments/default"/>
+<link rel="edit" type="application/atom+xml" href="https://blog.example.test/feeds/123/edit"/>
+<link rel="self" type="application/atom+xml" href="https://blog.example.test/feeds/123"/>
+<link rel="alternate" type="text/html" href="https://blog.example.test/2026/story.html"/>
+</entry>
+<entry><title>Only replies</title><id>2</id>
+<link rel="replies" href="https://blog.example.test/feeds/456/comments/default"/>
+</entry>
+<entry><title>No rel</title><id>3</id>
+<link rel="self" href="https://blog.example.test/feeds/789"/>
+<link href="https://blog.example.test/2026/plain.html"/>
+</entry>
+</feed>"#;
+        let (_, items) = parse(atom, Utc::now(), 48).unwrap();
+        let link = |t: &str| {
+            items
+                .iter()
+                .find(|i| i.title == t)
+                .and_then(|i| i.link.clone())
+        };
+        assert_eq!(
+            link("Story").as_deref(),
+            Some("https://blog.example.test/2026/story.html")
+        );
+        assert_eq!(
+            link("Only replies").as_deref(),
+            Some("https://blog.example.test/feeds/456/comments/default"),
+            "with no alternate, the first link as before"
+        );
+        assert_eq!(
+            link("No rel").as_deref(),
+            Some("https://blog.example.test/2026/plain.html")
+        );
+    }
 
     #[test]
     fn a_login_in_an_address_is_never_part_of_its_host() {

@@ -258,3 +258,17 @@ fn an_escaped_publisher_url_decodes_whole() {
         Some("https://www.legacy.com/us/obituaries/name/brenda-sural-obituary?id=62868594")
     );
 }
+
+#[test]
+fn characters_xml_forbids_are_left_out() {
+    // U+FFFE and U+FFFF kept the section file from being well-formed XML (#41).
+    let url = "https://www.npr.org/2026/10/20/g-s1-148975/nigeria-confirms-ebola-case";
+    let html = fixture("article-npr.html").replacen("Ebola", "Ebola\u{FFFE}\u{FFFF}", 3);
+    let a = extract(&html, url).expect("extracts");
+    assert!(!a.xhtml.contains(['\u{FFFE}', '\u{FFFF}']));
+    roxmltree::Document::parse(&format!("<div>{}</div>", a.xhtml)).unwrap();
+    assert_eq!(
+        deckle_digest::esc("a\u{FFFE}b\u{FFFF}c\u{FFFD}"),
+        "abc\u{FFFD}"
+    );
+}

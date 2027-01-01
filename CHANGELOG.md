@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Stories from Blogger and other Atom feeds open the story.** An Atom entry that listed its
+  comments feed, edit or self link before the story's own link was fetched from the first one,
+  so each story from the feed fell back to a brief, with the wrong Source line and saved
+  address. The Daily now takes the entry's story link (`rel="alternate"`, or no `rel`, as a
+  page), and the first link only when there is none.
+- **U+FFFE and U+FFFF are left out of the Daily.** A page or feed holding either made a section
+  file that wasn't well-formed XML.
+- **A Deckle stopped while saving no longer blocks saves to the reading queue.** It left
+  `reading.lock` behind, and every bookmarklet save, Inbox scan and morning commit after it
+  failed after 2 seconds until the file was removed by hand. The lock is now held by the
+  system for the running Deckle, and let go when it exits.
+
 - **`deckle digest --paper <name> stop` uses that paper.** It read only `digest.toml`, so
   `--paper` was ignored: a paper name that doesn't exist still stopped the presses, and the
   next date came from the main paper's schedule. It now refuses a paper that isn't there and

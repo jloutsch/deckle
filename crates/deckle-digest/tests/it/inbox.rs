@@ -99,7 +99,8 @@ fn a_busy_queue_leaves_the_file_for_the_next_scan() {
     let (_d, q, inbox) = setup();
     write(&inbox.join("later.txt"), "https://ex.com/later\n");
     std::fs::create_dir_all(q.path.parent().unwrap()).unwrap();
-    std::fs::write(q.path.with_extension("lock"), b"").unwrap(); // another writer holds it
+    let held = std::fs::File::create(q.path.with_extension("lock")).unwrap();
+    held.lock().unwrap(); // another writer holds it
     let r = scan(&inbox, &q, later());
     assert_eq!(r.queued, 0);
     assert!(r.unreadable.is_empty(), "{:?}", r.unreadable);
