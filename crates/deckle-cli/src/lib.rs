@@ -3028,7 +3028,6 @@ fn next_cache() -> PathBuf {
         .join("next.json")
 }
 
-/// Tomorrow's paper as of `now`, from local files.
 /// The press time of this paper's own OS job.
 fn paper_at(cfg: &deckle_digest::Config) -> Option<(u8, u8)> {
     match &cfg.paper {
@@ -3042,6 +3041,7 @@ fn paper_at(cfg: &deckle_digest::Config) -> Option<(u8, u8)> {
     }
 }
 
+/// Tomorrow's paper as of `now`, from local files.
 fn next_paper(
     cfg: &deckle_digest::Config,
     now: deckle_digest::chrono::DateTime<deckle_digest::chrono_tz::Tz>,
