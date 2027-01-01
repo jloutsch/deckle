@@ -92,7 +92,8 @@ is safe. Drop an Unreadable file back in to try again.
 
 ### Save recipe bookmarklet
 
-Copy it from the Cookbook tab (**Copy**, under Add a recipe) or print it with
+Copy it from the Cookbook tab, under Add a recipe (**Open the install page** or **Copy Save recipe**
+on the desktop, **Copy** in the web app), or print it with
 `deckle save --bookmarklet`, then add a bookmark in your browser and paste it as the address.
 On a recipe page, click it: a small popup says "Sent to your cookbook", and the recipe appears
 after the next scan (every few seconds). It needs Deckle running (the app, or

@@ -106,7 +106,11 @@ export default function Online({ settings, set, onPage }: Props) {
             <strong>The Daily</strong>
             <p className="muted">
               Each edition loads the feeds, sites and saved links you chose, and so does reviewing or previewing one in the Press Room,
-              Editorial desk, Next edition or Design studio. With Email to Kindle set up, the edition goes through your own mail account.
+              Editorial desk, Next edition or Design studio. Your place's location goes to Open-Meteo for the weather and almanac, and
+              a town you search for goes to its place search. What you follow and your towns go to Google News as searches, and On This
+              Day and the lottery load from Wikimedia and New York State. Your calendars are fetched for Your Day. A subscribed paper
+              gets your username and password when Deckle signs in. With Email to Kindle set up, the edition goes through your own mail
+              account.
             </p>
           </div>
         </div>
@@ -139,6 +143,18 @@ export default function Online({ settings, set, onPage }: Props) {
               Saving a recipe loads its page. Engravings send the recipe's title, its chapter's name and up to eight ingredient names to the
               image service you choose, with your own key, for each recipe you ask it to draw.
             </p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>Web articles</strong>
+            <p className="muted">A web address, or a saved link or page, added on the Books tab loads the article and its pictures.</p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>The Rabbit Hole</strong>
+            <p className="muted">In the Workshop, it loads the Wikipedia article you start from, the articles it links to, and their pictures.</p>
           </div>
         </div>
         <div className="online-row">

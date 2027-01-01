@@ -647,7 +647,7 @@ checks the feeds first, under the same twice-an-hour limit.
 Each `[[feeds]]` entry is its own section, in order. Besides a plain RSS/Atom `url`, an entry
 can take a Google News **topic** (`WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`,
 `SPORTS`, `SCIENCE`, `HEALTH`), more feeds in `urls`, and a `full_text` setting. Tick topics in
-the Daily tab (**Sections → Your feeds**, then add a news topic) or write them in `digest.toml`:
+the Daily tab (**Sections → + Add a section → A news topic**) or write them in `digest.toml`:
 
 ```toml
 [[feeds]]
@@ -699,7 +699,7 @@ Panthers", "Rust", "e-ink readers", "Moore County Schools". Each `[[interests]]`
 section, and every morning Deckle searches Google News for it (the name in quotes, or your own
 `query`), merges in any `also` searches and `feeds`, keeps only the stories whose headline names
 the interest, and prints the top story whole with the rest as briefs. Add them in the Daily tab
-(**Sections → Your interests**), from the terminal, or in the file:
+(**Sections → + Add a section → Something you follow**), from the terminal, or in the file:
 
 ```toml
 sections = ["reading", "weather", "local", "interests", "feeds", ...]
@@ -786,7 +786,7 @@ the same.
 Keep up with a relative's town or a trip: each extra place gets its own local news section,
 printed right after your own Local and built the same way (its Google News search and any local
 feeds, merged, newest first). The search is the place's name unless you give your own. Weather, the almanac and the cover stay on your place. Add places in
-the Daily tab (**Sections → Local news**), or in `digest.toml`:
+the Daily tab (**Sections → + Add a section → Another town**), or in `digest.toml`:
 
 ```toml
 [[local.places]]
