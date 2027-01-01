@@ -1028,6 +1028,8 @@ pub fn esc(s: &str) -> String {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
             c if (c as u32) < 0x20 && !matches!(c, '\n' | '\t') => {}
+            // Not characters in XML: a section file holding one isn't well-formed (#41).
+            '\u{FFFE}' | '\u{FFFF}' => {}
             c => out.push(c),
         }
     }
