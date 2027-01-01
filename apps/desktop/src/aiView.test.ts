@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import { Here, here } from "./here";
 import { afterPull, aiChoice, aiSummary, checklist, choose, providerName, pullLine, sendsOnline, whyThisModel } from "./aiView";
 import type { LlmCheck, LlmRecommendation, Settings } from "./types";
 
@@ -23,7 +24,7 @@ describe("the three choices", () => {
     expect(choose(kept, "off").llm_provider).toBe("off");
   });
   it("names the provider and knows what goes online", () => {
-    expect(providerName({ llm_provider: "ollama", llm_endpoint: "" })).toBe("Ollama on this Mac");
+    expect(providerName({ llm_provider: "ollama", llm_endpoint: "" })).toBe(`Ollama on ${here}`);
     expect(providerName({ llm_provider: "ollama", llm_endpoint: "http://nas.local:11434" })).toBe("Ollama on your network");
     expect(providerName({ llm_provider: "openai", llm_endpoint: "http://localhost:1234/v1" })).toBe("your own server");
     expect(providerName({ llm_provider: "openai", llm_endpoint: "" })).toBe("OpenAI");
@@ -44,8 +45,8 @@ describe("the three choices", () => {
   });
   it("summarises the page in a line", () => {
     expect(aiSummary(base)).toBe("Off");
-    expect(aiSummary({ ...base, llm_provider: "ollama" }, "qwen3:4b")).toBe("On this Mac: qwen3:4b through Ollama");
-    expect(aiSummary({ ...base, llm_provider: "ollama", llm_model: "gemma3:4b" })).toBe("On this Mac: gemma3:4b through Ollama");
+    expect(aiSummary({ ...base, llm_provider: "ollama" }, "qwen3:4b")).toBe(`${Here}: qwen3:4b through Ollama`);
+    expect(aiSummary({ ...base, llm_provider: "ollama", llm_model: "gemma3:4b" })).toBe(`${Here}: gemma3:4b through Ollama`);
     expect(aiSummary({ ...base, llm_provider: "anthropic", llm_model: "claude-haiku-5-5" })).toBe("Online: Anthropic, claude-haiku-5-5");
   });
 });
@@ -67,7 +68,7 @@ describe("the checklist", () => {
     const missing: LlmCheck = { ...up, server: { Ok: { version: "0.12.3", models: [] } }, installed: false };
     expect(rows({ check: missing })).toEqual([
       ["Ollama", "ok", "0.12.3 is running", ""],
-      ["qwen3:4b", "todo", "not installed. A 2.6 GB download, picked for the 8 GB of memory on this Mac.", "download"],
+      ["qwen3:4b", "todo", `not installed. A 2.6 GB download, picked for the 8 GB of memory on ${here}.`, "download"],
       ["Try it", "wait", "", ""],
     ]);
     expect(rows({ check: missing, pullError: "no space" })[1][2]).toBe("the download failed: no space");
@@ -80,7 +81,7 @@ describe("the checklist", () => {
     expect(rows({ check: { ...up, model: "gemma3:4b", installed: false }, model: "gemma3:4b" })[1]).toEqual(["gemma3:4b", "todo", "not installed.", "download"]);
   });
   it("explains the model", () => {
-    expect(whyThisModel(rec)).toBe("a 2.6 GB download, picked for the 8 GB of memory on this Mac");
+    expect(whyThisModel(rec)).toBe(`a 2.6 GB download, picked for the 8 GB of memory on ${here}`);
     expect(whyThisModel({ ...rec, memory: null })).toBe("a 2.6 GB download");
     expect(whyThisModel(rec, "the server")).toBe("a 2.6 GB download, picked for the 8 GB of memory on the server");
   });

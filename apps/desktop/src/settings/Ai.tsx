@@ -6,6 +6,7 @@ import type { CheckRow, Pull } from "../aiView";
 import { useCapabilities } from "../capabilities";
 import type { LlmCheck, LlmRecommendation, Settings } from "../types";
 import { Link } from "./Row";
+import { here as thisHost } from "../here";
 
 interface Props {
   settings: Settings;
@@ -102,7 +103,7 @@ export default function Ai({ settings, onChange }: Props) {
     stop: "Stop",
     try: check?.answered ? "Try again" : "Try it",
   };
-  const here = caps.web ? "the server" : "this Mac";
+  const here = caps.web ? "the server" : thisHost;
   const rows = checklist({ check, checking, rec, pull, pullError, model: settings.llm_model.trim(), here });
   const installed = check && "Ok" in check.server ? check.server.Ok.models : [];
   const modelChoices = Array.from(new Set([rec?.model ?? "", ...installed.map((m) => m.name)].filter(Boolean)));
@@ -220,7 +221,7 @@ export default function Ai({ settings, onChange }: Props) {
               <label>
                 <span className="tk-label">Endpoint</span>
                 <input type="text" value={settings.llm_endpoint} onChange={(e) => patch({ llm_endpoint: e.target.value })} placeholder="https://api.openai.com/v1" />
-                <span className="muted small">LM Studio on this Mac: http://localhost:1234/v1, no key.</span>
+                <span className="muted small">LM Studio on {here}: http://localhost:1234/v1, no key.</span>
               </label>
             )}
             <label>

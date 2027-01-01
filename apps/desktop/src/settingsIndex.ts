@@ -2,6 +2,7 @@
 import { aiSummary, providerName, sendsOnline } from "./aiView";
 import { PREVIEWER_REASON } from "./web/gates";
 import type { DeviceRow, LibraryStatus, PreviewerStatus, Settings, SourcesStatus } from "./types";
+import { here } from "./here";
 
 /** The Settings pages (Settings redesign §2). */
 export type SettingsPage = "overview" | "sending" | "library" | "books" | "reading" | "ai" | "kindles" | "koreader" | "highlights" | "online" | "about";
@@ -155,8 +156,8 @@ export function onlineOn(s: Pick<Settings, "metadata_fill" | "amazon_match" | "w
 
 /** Overview's line on what goes online. */
 export function onlineLine(names: string[]): string {
-  if (names.length === 0) return "Nothing optional goes online. Everything happens on this Mac.";
-  return `${plural(names.length, "feature")} go${names.length === 1 ? "es" : ""} online: ${list(names)}. Everything else stays on this Mac.`;
+  if (names.length === 0) return `Nothing optional goes online. Everything happens on ${here}.`;
+  return `${plural(names.length, "feature")} go${names.length === 1 ? "es" : ""} online: ${list(names)}. Everything else stays on ${here}.`;
 }
 
 /** The notes beside the sidebar's pages: what needs doing there, and how many online features are on. */

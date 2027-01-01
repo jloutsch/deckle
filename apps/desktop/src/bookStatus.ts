@@ -45,3 +45,17 @@ export function runSummary(books: BookState[]): string | null {
   const parts = [exported > 0 && `${exported} exported`, done.length - exported > 0 && `${done.length - exported} sent`, failed > 0 && `${failed} failed`];
   return `Done: ${parts.filter(Boolean).join(", ")}`;
 }
+
+/** What Send sends: the books not sent yet, or all of them again once every one was (to another
+ * Kindle, say). A send after a partial failure sent the finished books again (#27). */
+export function toSend<T extends Pick<BookState, "mode" | "status">>(books: T[]): T[] {
+  const sendable = books.filter((b) => b.mode !== "error");
+  const pending = sendable.filter((b) => b.status !== "done");
+  return pending.length ? pending : sendable;
+}
+
+/** Whether a row's "…" menu opens: during a run, once its book has finished, for its report
+ * (#108). What changes a book stays off in the menu until the run ends. */
+export function menuOpens(book: Pick<BookState, "status">, busy: boolean): boolean {
+  return !busy || book.status === "done" || book.status === "failed";
+}

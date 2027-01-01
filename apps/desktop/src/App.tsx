@@ -18,7 +18,8 @@ import Library from "./Library";
 import { bindable } from "./bindList";
 import ArticleField from "./ArticleField";
 import { parseAddresses } from "./articles";
-import { runSummary } from "./bookStatus";
+import { runSummary, toSend } from "./bookStatus";
+import { newest } from "./newest";
 import CookbookView from "./CookbookView";
 import type { Incoming } from "./CookbookAdd";
 import DailyView from "./DailyView";
@@ -242,12 +243,18 @@ function Deckle() {
   }, [tab]);
   const reader = readers.find((r) => r.key === readerKey) ?? null;
 
+  // The catalog and the chips are for the Kindle chosen now: an answer for one chosen before is
+  // dropped (#27).
+  const catalogReads = useRef(newest()).current;
   const loadCatalog = useCallback(async () => {
+    const current = catalogReads();
     try {
-      setCatalog(await api.libraryCatalog(targetKey));
+      const read = await api.libraryCatalog(targetKey);
+      if (current()) setCatalog(read);
     } catch {
-      setCatalog(null);
+      if (current()) setCatalog(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey]);
   // Again after each send: what's on the Kindle changed.
   useEffect(() => {
@@ -309,13 +316,19 @@ function Deckle() {
       return;
     }
     const target: RunTarget = deviceTarget ?? { kind: "folder", path: "" };
+    let stale = false;
     api
       .planBooks(
         runnable.map((b) => ({ id: b.id, path: b.path, cde: b.cdeOverride, asin: b.asin })),
         target,
       )
-      .then((rows) => setPlans(Object.fromEntries(rows.map((r) => [r.id, r]))))
+      .then((rows) => {
+        if (!stale) setPlans(Object.fromEntries(rows.map((r) => [r.id, r])));
+      })
       .catch(() => {});
+    return () => {
+      stale = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [books.map((b) => `${b.id}:${b.cdeOverride ?? ""}:${b.asin ?? ""}`).join("|"), targetKey, devices.length, settings.cde]);
 
@@ -504,7 +517,7 @@ function Deckle() {
     if (picked !== undefined) saveSettings({ ...settings, previewer_path: picked });
   };
 
-  const runnable = books.filter((b) => b.mode !== "error");
+  const runnable = toSend(books);
   // Library first, the queue docked beside it; with no library, the queue is the whole tab.
   const docked = !!catalog && catalog.entries.length > 0;
   const expanded = docked && review;
@@ -547,8 +560,9 @@ function Deckle() {
     setNotice(null);
     setReview(true);
     setBusy(true);
+    const sending = new Set(runnable.map((b) => b.id));
     setBooks((prev) =>
-      prev.map((b) => (b.mode === "error" ? b : { ...b, status: "queued", exported: target.kind === "folder", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null })),
+      prev.map((b) => (!sending.has(b.id) ? b : { ...b, status: "queued", exported: target.kind === "folder", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null })),
     );
     try {
       await api.runBooks(

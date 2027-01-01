@@ -3,6 +3,7 @@ import { providerName } from "../aiView";
 import type { SettingsPage } from "../settingsIndex";
 import type { Settings } from "../types";
 import { Switch } from "./Row";
+import { here } from "../here";
 
 interface Props {
   settings: Settings;
@@ -25,7 +26,7 @@ function Example({ level, on }: { level: number; on: boolean }) {
 
 /** The chapter recaps toggle's help (AI extras design §8). */
 const RECAPS_HELP =
-  "Adds a short AI-written recap at the end of each chapter. Uses the AI setting: with a service online the book's text is sent to it and billed to your key; on this Mac nothing leaves it.";
+  `Adds a short AI-written recap at the end of each chapter. Uses the AI setting: with a service online the book's text is sent to it and billed to your key; on ${here} nothing leaves it.`;
 
 /** Reading aids (Settings redesign §6): Word Wise, X-Ray and chapter recaps, help that appears while you read. */
 export default function ReadingAids({ settings, set, onPage }: Props) {

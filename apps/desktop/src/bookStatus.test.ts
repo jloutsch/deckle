@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { expect, test } from "vitest";
-import { beforeChip, doneChips, runSummary, statusLine } from "./bookStatus";
+import { beforeChip, doneChips, menuOpens, runSummary, statusLine, toSend } from "./bookStatus";
 import type { BookState, Mode, PlanRow, WordWiseSummary } from "./types";
 
 const on = { xray: true, word_wise: true };
@@ -57,3 +57,21 @@ test("line: joined, in the worst tone", () =>
     ]),
   ).toEqual({ text: "Sent · 496 pages · X-Ray · 2 warnings", tone: "warn", title: "a\nb" }));
 test("line: a failure wins", () => expect(statusLine([{ text: "1 note", tone: "warn" }, { text: "Can't convert", tone: "fail" }])?.tone).toBe("fail"));
+
+test("a send after a partial failure leaves out the books already sent (#27)", () => {
+  const rows = [done({ id: "a" }), done({ id: "b", status: "failed" }), done({ id: "c", status: "idle" }), done({ id: "d", mode: "error", status: "idle" })];
+  expect(toSend(rows).map((r) => r.id)).toEqual(["b", "c"]);
+});
+
+test("when every book was sent, Send sends them all again, to another Kindle say", () => {
+  expect(toSend([done({ id: "a" }), done({ id: "b" }), done({ id: "e", mode: "error", status: "idle" })]).map((r) => r.id)).toEqual(["a", "b"]);
+  expect(toSend([])).toEqual([]);
+});
+
+test("during a run a finished row's menu opens, a row still waiting doesn't (#108)", () => {
+  expect(menuOpens(done(), true)).toBe(true);
+  expect(menuOpens(done({ status: "failed" }), true)).toBe(true);
+  expect(menuOpens(done({ status: "queued" }), true)).toBe(false);
+  expect(menuOpens(done({ status: "running" }), true)).toBe(false);
+  expect(menuOpens(done({ status: "queued" }), false)).toBe(true);
+});

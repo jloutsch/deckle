@@ -2,6 +2,7 @@
 // The AI page (local-model design §3): which of the three choices is on, and the "On this
 // computer" checklist as the page shows it. Pure, so it's tested without a backend.
 import type { LlmCheck, LlmPullEvent, LlmRecommendation, Settings } from "./types";
+import { Here, here as thisHost } from "./here";
 
 export type AiChoice = "off" | "local" | "hosted";
 
@@ -34,7 +35,7 @@ export function providerName(s: Pick<Settings, "llm_provider" | "llm_endpoint">)
     case "openai":
       return s.llm_endpoint.trim() && !isOpenAiHost(s.llm_endpoint.trim()) ? "your own server" : "OpenAI";
     case "ollama":
-      return s.llm_endpoint.trim() && !/localhost|127\.0\.0\.1/.test(s.llm_endpoint) ? "Ollama on your network" : "Ollama on this Mac";
+      return s.llm_endpoint.trim() && !/localhost|127\.0\.0\.1/.test(s.llm_endpoint) ? "Ollama on your network" : `Ollama on ${thisHost}`;
     default:
       return "the provider you pick";
   }
@@ -53,13 +54,13 @@ export const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 const gib = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
 
 /** Why this model: the machine's memory, when known. `here` is "this Mac" or "the server". */
-export function whyThisModel(rec: LlmRecommendation, here = "this Mac"): string {
+export function whyThisModel(rec: LlmRecommendation, here = thisHost): string {
   const size = `a ${gb(rec.download)} download`;
   return rec.memory ? `${size}, picked for the ${gib(rec.memory)} of memory on ${here}` : size;
 }
 
 /** What to expect, so a 20-minute book isn't a surprise. */
-export const expectation = (here = "this Mac") => `A novel's recaps take about 20 minutes on ${here} and happen in the background; the morning paper's editor takes a minute or two.`;
+export const expectation = (here = thisHost) => `A novel's recaps take about 20 minutes on ${here} and happen in the background; the morning paper's editor takes a minute or two.`;
 
 export interface Pull {
   model: string;
@@ -132,6 +133,6 @@ export function checklist(a: { check: LlmCheck | null; checking: boolean; rec: L
 export function aiSummary(s: Pick<Settings, "llm_provider" | "llm_endpoint" | "llm_model">, rec?: string): string {
   const c = aiChoice(s);
   if (c === "off") return "Off";
-  if (c === "local") return `On this Mac: ${s.llm_model.trim() || rec || "the recommended model"} through Ollama`;
+  if (c === "local") return `${Here}: ${s.llm_model.trim() || rec || "the recommended model"} through Ollama`;
   return `Online: ${providerName(s)}${s.llm_model.trim() ? `, ${s.llm_model.trim()}` : ""}`;
 }
