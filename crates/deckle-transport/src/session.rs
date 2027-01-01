@@ -44,6 +44,17 @@ pub enum MtpError {
     /// The data phase ended before the length it announced: a cable pulled mid-read.
     #[error("the device sent {got} of {expected} bytes and stopped")]
     ShortData { got: usize, expected: usize },
+    #[error("the name is {units} UTF-16 units long; MTP allows {max}", max = crate::ptp::MAX_STRING_UNITS)]
+    NameTooLong { units: usize },
+}
+
+/// A name longer than a PTP string holds would be sent malformed.
+fn check_name(name: &str) -> Result<(), MtpError> {
+    let units = name.encode_utf16().count();
+    if units > crate::ptp::MAX_STRING_UNITS {
+        return Err(MtpError::NameTooLong { units });
+    }
+    Ok(())
 }
 
 /// A container's header: length, kind, code, transaction id.
@@ -277,6 +288,7 @@ impl Mtp {
 
     /// Creates a folder and returns its handle.
     pub fn make_folder(&mut self, storage: u32, parent: u32, name: &str) -> Result<u32, MtpError> {
+        check_name(name)?;
         let info = ObjectInfo {
             storage_id: storage,
             format: fmt::ASSOCIATION,
@@ -317,6 +329,7 @@ impl Mtp {
         name: &str,
         bytes: &[u8],
     ) -> Result<u32, MtpError> {
+        check_name(name)?;
         let info = ObjectInfo {
             storage_id: storage,
             format: fmt::UNDEFINED,
@@ -383,6 +396,7 @@ impl Mtp {
 
     /// Renames an object: SetObjectPropValue on its ObjectFileName.
     pub fn rename(&mut self, handle: u32, name: &str) -> Result<(), MtpError> {
+        check_name(name)?;
         self.transact(
             op::SET_OBJECT_PROP_VALUE,
             &[handle, u32::from(prop::OBJECT_FILE_NAME)],
