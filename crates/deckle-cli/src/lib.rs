@@ -174,6 +174,15 @@ fn resolve_target(to: &str) -> Result<Target, String> {
     Ok(Target::Folder(dir))
 }
 
+/// `--from` for a command that only reads: a folder must already be there, so a mistyped one
+/// is refused rather than made and read as empty.
+fn resolve_source(from: &str) -> Result<Target, String> {
+    if from != "device" && !Path::new(from).is_dir() {
+        return Err(format!("no folder at {from}"));
+    }
+    resolve_target(from)
+}
+
 /// Every connected Kindle: mass storage first, then MTP.
 fn connected_kindles() -> Vec<Target> {
     let mut out: Vec<Target> = detect_mass_storage()
@@ -1911,7 +1920,7 @@ fn koreader_cmd(json: bool, action: cli::KoreaderCommand) -> Result<ExitCode, St
 /// `deckle words`: reads `vocab.db` over one connection (one MTP session), never writing to the
 /// Kindle, and defines words only from a Word Wise database already on this machine.
 fn words_cmd(json: bool, from: &str, action: cli::WordsCommand) -> Result<ExitCode, String> {
-    let target = resolve_target(from)?;
+    let target = resolve_source(from)?;
     let read = match &target {
         // A copy of a Kindle's drive (a backup, say) has the same layout.
         Target::Folder(dir) => {
@@ -1971,7 +1980,7 @@ fn highlights_cmd(
             }
         }
         None => {
-            let target = resolve_target(from)?;
+            let target = resolve_source(from)?;
             deckle_core::clippings::read_on(&mut deckle_core::deliver::Conn::new(&target))
                 .map_err(|e| e.to_string())
         }
@@ -2048,7 +2057,11 @@ fn highlights_cmd(
                             .collect::<Vec<_>>()
                             .join("\n")
                     })?;
-                    Ok(ExitCode::SUCCESS)
+                    Ok(if o.report.failed.is_empty() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    })
                 }
                 Err(e) => {
                     eprintln!("{e}");
@@ -4143,7 +4156,8 @@ fn digest(
             Ok(ExitCode::SUCCESS)
         }
         cli::DigestCommand::Stop { undo, date } => {
-            let cfg = load_digest_config(&path)?;
+            // The stop is one date for every paper; `--paper` picks whose schedule names it.
+            let cfg = paper_config(&path, paper)?;
             let stop = if undo {
                 None
             } else {

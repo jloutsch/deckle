@@ -129,3 +129,54 @@ fn export_without_a_folder_says_how() {
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("--to"));
 }
+
+#[cfg(unix)]
+#[test]
+fn export_that_writes_nothing_it_should_fails() {
+    // A notes folder Deckle can't write to: the failures were printed and the exit was 0 (#36).
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let kindle = kindle_with_clippings(tmp.path(), "");
+    let out = tmp.path().join("notes");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let o = deckle(tmp.path())
+        .args(["highlights", "--from"])
+        .arg(&kindle)
+        .args(["export", "--to"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("error:"),
+        "{o:?}"
+    );
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+}
+
+#[test]
+fn a_from_folder_that_is_not_there_is_refused_and_not_made() {
+    // `--from typo-dir` made the folder and said there were no highlights (#36).
+    let tmp = tempfile::tempdir().unwrap();
+    let typo = tmp.path().join("typo-dir");
+    let csv = tmp.path().join("words.csv");
+    let csv = csv.to_str().unwrap();
+    for args in [
+        vec!["highlights", "list"],
+        vec!["words", "anki", "--to", csv],
+    ] {
+        let o = deckle(tmp.path())
+            .args([args[0], "--from"])
+            .arg(&typo)
+            .args(&args[1..])
+            .output()
+            .unwrap();
+        assert!(!o.status.success(), "{args:?}: {o:?}");
+        assert!(
+            String::from_utf8_lossy(&o.stderr).contains("typo-dir"),
+            "{args:?}: {o:?}"
+        );
+        assert!(!typo.exists(), "{args:?}");
+    }
+}

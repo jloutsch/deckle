@@ -248,3 +248,26 @@ fn long_tomorrow() -> String {
         .format("%A, %B %-d")
         .to_string()
 }
+
+#[test]
+fn stop_takes_the_paper_it_is_given() {
+    // `--paper` was ignored: a paper that doesn't exist stopped the presses anyway (#35).
+    let (home, _) = setup();
+    let o = deckle(home.path())
+        .args([
+            "digest",
+            "--paper",
+            "no-such-paper",
+            "stop",
+            "--date",
+            &tomorrow(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!o.status.success(), "{o:?}");
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("no-such-paper"),
+        "{o:?}"
+    );
+    assert!(!config_dir(home.path()).join("press.json").exists());
+}

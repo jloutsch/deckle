@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`deckle digest --paper <name> stop` uses that paper.** It read only `digest.toml`, so
+  `--paper` was ignored: a paper name that doesn't exist still stopped the presses, and the
+  next date came from the main paper's schedule. It now refuses a paper that isn't there and
+  takes the date from the named paper's schedule, as the app does.
+- **`deckle highlights export` exits 1 when a notes file couldn't be written.** It printed
+  each error and exited 0.
+- **`--from <folder>` on `deckle highlights` and `deckle words` must name a folder that's
+  there.** A mistyped folder was made, then read as a Kindle with no highlights or words; it
+  is now refused with "no folder at …".
+
 - **A calibre `search:` shelf that matches many books now fills.** Deckle read what calibredb
   printed only after calibredb finished, so a search printing more than about 64 KB of book
   ids (roughly ten thousand books) stalled until it was stopped at 60 seconds, and the shelf came
