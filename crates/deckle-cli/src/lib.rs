@@ -174,6 +174,15 @@ fn resolve_target(to: &str) -> Result<Target, String> {
     Ok(Target::Folder(dir))
 }
 
+/// `--from` for a command that only reads: a folder must already be there, so a mistyped one
+/// is refused rather than made and read as empty.
+fn resolve_source(from: &str) -> Result<Target, String> {
+    if from != "device" && !Path::new(from).is_dir() {
+        return Err(format!("no folder at {from}"));
+    }
+    resolve_target(from)
+}
+
 /// Every connected Kindle: mass storage first, then MTP.
 fn connected_kindles() -> Vec<Target> {
     let mut out: Vec<Target> = detect_mass_storage()
@@ -1911,7 +1920,7 @@ fn koreader_cmd(json: bool, action: cli::KoreaderCommand) -> Result<ExitCode, St
 /// `deckle words`: reads `vocab.db` over one connection (one MTP session), never writing to the
 /// Kindle, and defines words only from a Word Wise database already on this machine.
 fn words_cmd(json: bool, from: &str, action: cli::WordsCommand) -> Result<ExitCode, String> {
-    let target = resolve_target(from)?;
+    let target = resolve_source(from)?;
     let read = match &target {
         // A copy of a Kindle's drive (a backup, say) has the same layout.
         Target::Folder(dir) => {
@@ -1971,7 +1980,7 @@ fn highlights_cmd(
             }
         }
         None => {
-            let target = resolve_target(from)?;
+            let target = resolve_source(from)?;
             deckle_core::clippings::read_on(&mut deckle_core::deliver::Conn::new(&target))
                 .map_err(|e| e.to_string())
         }
@@ -2048,7 +2057,11 @@ fn highlights_cmd(
                             .collect::<Vec<_>>()
                             .join("\n")
                     })?;
-                    Ok(ExitCode::SUCCESS)
+                    Ok(if o.report.failed.is_empty() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    })
                 }
                 Err(e) => {
                     eprintln!("{e}");
@@ -3015,12 +3028,9 @@ fn next_cache() -> PathBuf {
         .join("next.json")
 }
 
-/// Tomorrow's paper as of `now`, from local files.
-fn next_paper(
-    cfg: &deckle_digest::Config,
-    now: deckle_digest::chrono::DateTime<deckle_digest::chrono_tz::Tz>,
-) -> deckle_digest::next::plan::NextPaper {
-    let at = match &cfg.paper {
+/// The press time of this paper's own OS job.
+fn paper_at(cfg: &deckle_digest::Config) -> Option<(u8, u8)> {
+    match &cfg.paper {
         None => schedule_at(),
         Some(paper) => deckle_digest::schedule::status()
             .papers
@@ -3028,7 +3038,15 @@ fn next_paper(
             .find(|p| p.slug == paper.slug)
             .and_then(|p| p.at)
             .and_then(|at| deckle_digest::schedule::parse_at(&at).ok()),
-    };
+    }
+}
+
+/// Tomorrow's paper as of `now`, from local files.
+fn next_paper(
+    cfg: &deckle_digest::Config,
+    now: deckle_digest::chrono::DateTime<deckle_digest::chrono_tz::Tz>,
+) -> deckle_digest::next::plan::NextPaper {
+    let at = paper_at(cfg);
     let state = cfg
         .state_file("readership.json")
         .unwrap_or_else(deckle_readership::state_path);
@@ -4143,7 +4161,8 @@ fn digest(
             Ok(ExitCode::SUCCESS)
         }
         cli::DigestCommand::Stop { undo, date } => {
-            let cfg = load_digest_config(&path)?;
+            // The stop is one date for every paper; `--paper` picks whose schedule names it.
+            let cfg = paper_config(&path, paper)?;
             let stop = if undo {
                 None
             } else {
@@ -4158,12 +4177,12 @@ fn digest(
                             deckle_digest::tz::local_tz()
                         };
                         let now = deckle_digest::chrono::Utc::now().with_timezone(&tz);
-                        // No OS job to ask in a container: the main paper's own `[schedule]`.
+                        // No OS job to ask in a container: the paper's own `[schedule]`.
                         let next = if daemon_install() {
                             deckle_digest::schedule::config_next_press(&cfg.schedule, now)
                         } else {
                             deckle_digest::press::scheduled(
-                                schedule_at(),
+                                paper_at(&cfg),
                                 None,
                                 now,
                                 &cfg.schedule.days,

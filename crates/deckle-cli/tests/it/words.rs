@@ -54,6 +54,7 @@ fn anki_writes_a_csv_from_a_drive_copy() {
 #[test]
 fn a_folder_without_a_vocabulary_builder_is_an_error() {
     let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("empty")).unwrap();
     let o = deckle(tmp.path())
         .args(["words", "--from"])
         .arg(tmp.path().join("empty"))
