@@ -142,7 +142,7 @@ finish. Deckle sets one each morning:
 </table>
 
 Pick a time and the paper builds every morning; a Mac asleep at 5:30 builds it when it wakes. A
-source that fails prints "unavailable today" and the paper still comes out. **Stop the presses**
+source that fails prints "unavailable today" and the paper still comes out. **Skip the next paper**
 skips a morning. Only the newest three papers stay on the reader. Deckle notices which sections
 you actually reach and suggests changes, on this machine only.
 
@@ -379,6 +379,8 @@ Deckle goes online only for:
 | Metadata fill (Open Library) | each book sent | off |
 | The KOReader plugin store (GitHub) | when you open it, search it or install from it | only when you ask |
 | A recipe's page, for the Kitchen Book | when you save the recipe | only when you ask |
+| A web article and its pictures, on the Books tab | when you add a web address or a saved page | only when you ask |
+| Wikipedia articles and their pictures, for the Workshop's Rabbit Hole | when you make one | only when you ask |
 | Engravings for the Kitchen Book, from an image service you choose, with your own key | each recipe you ask it to draw | off |
 
 <p align="center">

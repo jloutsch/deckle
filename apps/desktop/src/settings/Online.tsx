@@ -103,6 +103,68 @@ export default function Online({ settings, set, onPage }: Props) {
         <div className="online-head">Only when you ask</div>
         <div className="online-row">
           <div>
+            <strong>The Daily</strong>
+            <p className="muted">
+              Each edition loads the feeds, sites and saved links you chose, and so does reviewing or previewing one in the Press Room,
+              Editorial desk, Next edition or Design studio. Your place's location goes to Open-Meteo for the weather and almanac, and
+              a town you search for goes to its place search. What you follow and your towns go to Google News as searches, and On This
+              Day and the lottery load from Wikimedia and New York State. Your calendars are fetched for Your Day. A subscribed paper
+              gets your username and password when Deckle signs in. With Email to Kindle set up, the edition goes through your own mail
+              account.
+            </p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>The AI model for the Daily and puzzle books</strong>
+            <p className="muted">
+              The Daily's AI editor sends the stories' text, and a puzzle book asks for its clues and theme, to{" "}
+              <strong className="to">{local ? `${provider}, so nowhere online` : ai ? provider : "the AI model's service"}</strong>. Each is off until
+              you turn it on.
+            </p>
+            <button className="link-action" onClick={() => onPage("ai")}>
+              AI →
+            </button>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>The local model</strong>
+            <p className="muted">Ollama downloads it when you press Download under AI, or run deckle llm pull.</p>
+            <button className="link-action" onClick={() => onPage("ai")}>
+              AI →
+            </button>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>The Kitchen Book</strong>
+            <p className="muted">
+              Saving a recipe loads its page. Engravings send the recipe's title, its chapter's name and up to eight ingredient names to the
+              image service you choose, with your own key, for each recipe you ask it to draw.
+            </p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>Web articles</strong>
+            <p className="muted">A web address, or a saved link or page, added on the Books tab loads the article and its pictures.</p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>The Rabbit Hole</strong>
+            <p className="muted">In the Workshop, it loads the Wikipedia article you start from, the articles it links to, and their pictures.</p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
+            <strong>The Time Machine</strong>
+            <p className="muted">Opening it, or a page not saved yet, asks the Library of Congress for newspaper details, scans and transcripts.</p>
+          </div>
+        </div>
+        <div className="online-row">
+          <div>
             <strong>The KOReader plugin store</strong>
             <p className="muted">
               Opening the store asks GitHub for Deckle's recommended list, and searching, details and installs ask GitHub too. Nothing about your
@@ -131,7 +193,7 @@ export default function Online({ settings, set, onPage }: Props) {
           </div>
         </div>
       </section>
-      <p className="muted small">A Kindle itself may ask Amazon about books sent as Kindle books. The Daily's news comes from the sites you choose on the Daily tab.</p>
+      <p className="muted small">A Kindle itself may ask Amazon about books sent as Kindle books.</p>
     </div>
   );
 }

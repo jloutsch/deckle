@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Settings → Online & privacy lists every time Deckle goes online.** The page said it did,
+  but left out the Daily's sources and email delivery, the AI model's use for the Daily and
+  puzzle books, the local model's download, the Kitchen Book's recipe pages and engravings,
+  the Time Machine, web articles and the Workshop's Rabbit Hole. Each now has its row, and the
+  Daily's says where your location, searches and a subscribed paper's password go. The README's
+  table gains the last two.
+- **The docs name the Daily tab as it is.** Paths such as "The paper → Topics" now point to
+  the room or panel that has the setting (**Sections → Your feeds**, **Paper settings… → AI
+  editor**, …), and the README, the Cookbook page and the export folders say **Skip the next
+  paper**, **Copy** and **+ Add a folder**, as the app does. A reMarkable's note on removing
+  documents points to `transport = "ssh"` in `digest.toml`, and its Delivery card no longer says
+  Deckle can't delete from it when it's set up over SSH.
+- **A release can't go out unsigned.** Its notes say the Mac build is signed and notarized and
+  the Windows build code-signed, but a release without the signing secrets went on with a
+  warning and published unsigned builds. It now stops; a dry run still builds without them.
+
 - **Send after a failure sends only what's left.** In Books, clicking **Send** again after a send
   where some books failed converted and sent the finished books again too. It now leaves out a
   book already sent to that Kindle as it is. A book exported to a folder or sent to another

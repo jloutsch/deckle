@@ -76,7 +76,8 @@ pub fn readers_list() -> Vec<ReaderRow> {
             can_remove: false,
             remove_note: Some(
                 "The tablet's USB web interface can't delete. Remove documents on the tablet, or \
-                 set up SSH (Daily → Delivery → reMarkable) to remove them here."
+                 set `transport = \"ssh\"` under `[remarkable]` in digest.toml to remove them \
+                 here."
                     .into(),
             ),
         });

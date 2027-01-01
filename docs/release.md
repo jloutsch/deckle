@@ -92,8 +92,9 @@ get the email. Publish data releases with `--latest=false`.
 
 ## macOS signing and notarization (owner, one time)
 
-Without these secrets the `.app` is ad-hoc signed: Gatekeeper blocks a double-click and users
-must right-click → Open once. With them, the workflow signs with Developer ID
+Without these secrets a release fails at this step, since its notes say the Mac build is signed
+and notarized; a dry run goes on with an ad-hoc signed `.app`, which Gatekeeper blocks on a
+double-click until it's right-clicked → Open once. With them, the workflow signs with Developer ID
 and notarizes.
 
 1. Apple Developer account → Certificates → **Developer ID Application** (Xcode → Settings →
@@ -131,8 +132,8 @@ and DebridDownloader. The pieces:
 
 Repository secrets (Settings → Secrets and variables → Actions), from the Entra app registration
 that has the **Artifact Signing Certificate Profile Signer** role on the `casavargas` account:
-`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`. Without them the Windows build is
-unsigned and the log warns. A new certificate may still trigger SmartScreen until it has
+`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`. Without them a release fails, since
+its notes say the Windows build is code-signed; a dry run builds it unsigned and the log warns. A new certificate may still trigger SmartScreen until it has
 reputation.
 
 ## Word Wise database
