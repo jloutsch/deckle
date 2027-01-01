@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import { here } from "./here";
 import { INDEX, PAGES, onlineLine, onlineOn, pageNotes, pageSummary, searchSettings, setupChecks, setupHeading } from "./settingsIndex";
 import type { DeviceRow, Settings } from "./types";
 
@@ -78,10 +79,10 @@ describe("Overview", () => {
     expect(onlineOn({ metadata_fill: true, amazon_match: false, wikipedia: true, llm_provider: "anthropic", llm_endpoint: "" })).toEqual(["Open Library details", "Wikipedia summaries", "the AI model (Anthropic)"]);
     expect(onlineOn({ metadata_fill: false, amazon_match: false, wikipedia: false, llm_provider: "ollama", llm_endpoint: "" })).toEqual([]);
     expect(onlineLine(["Open Library details", "Wikipedia summaries", "the AI model (Anthropic)"])).toBe(
-      "3 features go online: Open Library details, Wikipedia summaries and the AI model (Anthropic). Everything else stays on this Mac.",
+      `3 features go online: Open Library details, Wikipedia summaries and the AI model (Anthropic). Everything else stays on ${here}.`,
     );
-    expect(onlineLine(["Wikipedia summaries"])).toBe("1 feature goes online: Wikipedia summaries. Everything else stays on this Mac.");
-    expect(onlineLine([])).toBe("Nothing optional goes online. Everything happens on this Mac.");
+    expect(onlineLine(["Wikipedia summaries"])).toBe(`1 feature goes online: Wikipedia summaries. Everything else stays on ${here}.`);
+    expect(onlineLine([])).toBe(`Nothing optional goes online. Everything happens on ${here}.`);
   });
 });
 

@@ -18,7 +18,8 @@ import Library from "./Library";
 import { bindable } from "./bindList";
 import ArticleField from "./ArticleField";
 import { parseAddresses } from "./articles";
-import { runSummary } from "./bookStatus";
+import { runSummary, toSend } from "./bookStatus";
+import { newest } from "./newest";
 import CookbookView from "./CookbookView";
 import type { Incoming } from "./CookbookAdd";
 import DailyView from "./DailyView";
@@ -73,7 +74,7 @@ const DEFAULT_SETTINGS: Settings = {
 /** Link files and saved pages become articles (web-article design); everything else is a book. */
 const ARTICLE_FILE = /\.(webloc|url|html?)$/i;
 function toState(row: BookRow): BookState {
-  return { ...row, status: "idle", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null, cdeOverride: null, asin: null, showReport: false, replaced: [], exported: false, upgradeOf: null, coverPick: null };
+  return { ...row, status: "idle", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null, cdeOverride: null, asin: null, showReport: false, replaced: [], exported: false, upgradeOf: null, coverPick: null, sentAs: null };
 }
 
 /** The web app asks for its password first, and again when the session ends (a 401). */
@@ -242,12 +243,20 @@ function Deckle() {
   }, [tab]);
   const reader = readers.find((r) => r.key === readerKey) ?? null;
 
+  // The catalog and the chips are for the Kindle chosen now: an answer for one chosen before is
+  // dropped (#27).
+  const catalogReads = useRef(newest()).current;
+  /** The books the current run took, and what each is sent as (`sendAs`). */
+  const running = useRef(new Map<string, string | null>());
   const loadCatalog = useCallback(async () => {
+    const current = catalogReads();
     try {
-      setCatalog(await api.libraryCatalog(targetKey));
+      const read = await api.libraryCatalog(targetKey);
+      if (current()) setCatalog(read);
     } catch {
-      setCatalog(null);
+      if (current()) setCatalog(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey]);
   // Again after each send: what's on the Kindle changed.
   useEffect(() => {
@@ -290,7 +299,8 @@ function Deckle() {
   // Fixed details show in the queue at once: the row is read again from the library's copy.
   const refreshRow = async (book: BookState) => {
     const [row] = await api.inspectBooks([book.path]);
-    if (row) setBooks((prev) => prev.map((b) => (b.id === book.id ? { ...b, title: row.title, authors: row.authors, author_list: row.author_list, series: row.series, cover: row.cover ?? b.cover } : b)));
+    // Its details changed, so the copy on a Kindle is out of date: the next Send takes it.
+    setBooks((prev) => prev.map((b) => (b.id !== book.id ? b : row ? { ...b, title: row.title, authors: row.authors, author_list: row.author_list, series: row.series, cover: row.cover ?? b.cover, sentAs: null } : { ...b, sentAs: null })));
     await loadCatalog();
   };
 
@@ -309,13 +319,19 @@ function Deckle() {
       return;
     }
     const target: RunTarget = deviceTarget ?? { kind: "folder", path: "" };
+    let stale = false;
     api
       .planBooks(
         runnable.map((b) => ({ id: b.id, path: b.path, cde: b.cdeOverride, asin: b.asin })),
         target,
       )
-      .then((rows) => setPlans(Object.fromEntries(rows.map((r) => [r.id, r]))))
+      .then((rows) => {
+        if (!stale) setPlans(Object.fromEntries(rows.map((r) => [r.id, r])));
+      })
       .catch(() => {});
+    return () => {
+      stale = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [books.map((b) => `${b.id}:${b.cdeOverride ?? ""}:${b.asin ?? ""}`).join("|"), targetKey, devices.length, settings.cde]);
 
@@ -386,6 +402,7 @@ function Deckle() {
                 xray: e.status === "done" ? (e.xray ?? null) : b.xray,
                 wordWise: e.status === "done" ? (e.word_wise ?? null) : b.wordWise,
                 replaced: e.status === "done" ? (e.replaced ?? []) : b.replaced,
+                sentAs: e.status === "done" ? (running.current.get(b.id) ?? null) : e.status === "failed" ? null : b.sentAs,
               },
         ),
       );
@@ -395,7 +412,7 @@ function Deckle() {
       // Settings hide the rows and the footer: say how the run went.
       if (settingsOpen.current) {
         setBooks((prev) => {
-          const summary = runSummary(prev);
+          const summary = runSummary(prev, new Set(running.current.keys()));
           if (summary) setNotice(summary);
           return prev;
         });
@@ -504,7 +521,15 @@ function Deckle() {
     if (picked !== undefined) saveSettings({ ...settings, previewer_path: picked });
   };
 
-  const runnable = books.filter((b) => b.mode !== "error");
+  /** What a book is sent as on `target`: the Kindle (or reMarkable), the book's send options, and
+   * the settings that change every book it makes (default EBOK/PDOC, X-Ray, Word Wise). `null`
+   * for an export to a folder, which takes every book (`toSend`). Edit details clears a row's
+   * `sentAs` itself (`refreshRow`). */
+  const sendAs = (target: RunTarget | null) => (b: BookState): string | null =>
+    !target || target.kind === "folder"
+      ? null
+      : JSON.stringify([target.kind === "remarkable" ? "remarkable" : targetKey, b.cdeOverride, b.asin, b.coverPick, b.edit ?? null, b.upgradeOf, settings.book_presets[b.path] ?? null, readsRtl(b, settings.book_directions), settings.cde, settings.xray, settings.word_wise]);
+  const runnable = toSend(books, sendAs(deviceTarget));
   // Library first, the queue docked beside it; with no library, the queue is the whole tab.
   const docked = !!catalog && catalog.entries.length > 0;
   const expanded = docked && review;
@@ -541,14 +566,18 @@ function Deckle() {
   };
 
   const start = async (target: RunTarget) => {
+    const runnable = toSend(books, sendAs(target));
     if (runnable.length === 0 || busy) return;
     // Nothing waits for Kindle Previewer: the built-in converter makes the other books, and a
     // fixed-layout book fails on its own row, saying it needs Previewer.
     setNotice(null);
     setReview(true);
     setBusy(true);
+    const as = sendAs(target);
+    running.current = new Map(runnable.map((b) => [b.id, as(b)]));
+    const sending = running.current;
     setBooks((prev) =>
-      prev.map((b) => (b.mode === "error" ? b : { ...b, status: "queued", exported: target.kind === "folder", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null })),
+      prev.map((b) => (!sending.has(b.id) ? b : { ...b, status: "queued", exported: target.kind === "folder", stage: null, delivered: null, pages: null, runWarnings: [], runError: null, shipped: null, xray: null, wordWise: null })),
     );
     try {
       await api.runBooks(

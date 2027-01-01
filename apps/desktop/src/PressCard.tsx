@@ -9,6 +9,7 @@ import { daysLine } from "./dailyRooms";
 import { pressLine } from "./pagePlan";
 import { DAYS } from "./papersView";
 import type { Day, Press } from "./types";
+import { Here, here, host } from "./here";
 
 const DAY_NAMES: Record<Day, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
 
@@ -55,7 +56,7 @@ export default function PressCard({
   const on = !!press?.at;
   return (
     <section className="card press-card" aria-label="When it goes to press">
-      <div className="press-head" title={on ? (caps.schedule === "config" ? `The server builds it at ${press?.at}.` : `A Mac asleep at ${press?.at} builds it when it wakes.`) : undefined}>
+      <div className="press-head" title={on ? (caps.schedule === "config" ? `The server builds it at ${press?.at}.` : host === "computer" ? `${Here} builds it at ${press?.at}.` : `Asleep at ${press?.at}, ${here} builds it when it wakes.`) : undefined}>
         <span className={`press-dot ${press?.stopped ? "stopped" : on ? "on" : ""}`} aria-hidden="true" />
         <strong className="press-line">{press ? pressLine(press, now) : "…"}</strong>
         <input className="switch" type="checkbox" aria-label="Build it every morning" checked={on} onChange={(e) => onSchedule(e.target.checked)} />

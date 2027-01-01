@@ -143,7 +143,7 @@ fn golden_page() {
         "Orionids",
         "School pickup",
         "Rain likely around 4 PM, during School pickup.",
-        "Forecast: Open-Meteo · Sky and moon worked out on your Mac",
+        "Forecast: Open-Meteo · Sky and moon worked out by Deckle",
     ] {
         assert!(got.contains(want), "missing {want:?}");
     }

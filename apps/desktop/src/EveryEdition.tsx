@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { latestOnly, monthGrid, sizeLine } from "./morgueView";
 import type { MorgueDay, MorgueDetail, MorgueHit, MorgueMonth } from "./types";
+import { fileManager } from "./here";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -223,7 +224,7 @@ export default function EveryEdition({ onFolder, disabled, building }: { onFolde
                   Open
                 </button>
                 <button className="ghost" onClick={() => api.reveal(detail.epub).catch((e) => setError(String(e)))}>
-                  Show in Finder
+                  Show in {fileManager}
                 </button>
               </>
             )}

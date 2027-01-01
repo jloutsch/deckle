@@ -13,6 +13,7 @@ import { loadMastheadFonts } from "./mastheadFonts";
 import { FACES, faceFamily, fontFileName, mastheadChoice, mastheadValue } from "./mastheadView";
 import type { Face } from "./mastheadView";
 import type { DailyConfig, KnownKindle } from "./types";
+import { here } from "./here";
 
 type Edit = (f: (c: DailyConfig) => void, how?: "now" | "typing") => void;
 
@@ -181,7 +182,7 @@ export default function PaperSheet({
               checked={draft.learning?.enabled ?? true}
               onChange={(e) => edit((c) => (c.learning = { window_days: 14, min_stories: 3, nudges: false, ...(c.learning ?? {}), enabled: e.target.checked }), "now")}
             />
-            Notice what I tap and highlight in the paper, on this Mac
+            Notice what I tap and highlight in the paper, on {here}
           </label>
           <label className="check sub">
             <input

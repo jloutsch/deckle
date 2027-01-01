@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { barTone, headline, howFar } from "./readershipView";
 import type { Noticed, ReadershipSuggestion, ReadershipView } from "./types";
+import { here } from "./here";
 
 /** How far you read the paper, per section, with suggested edits (readership design §7). */
 export default function Readership({ paper = null, onApplied }: { paper?: string | null; onApplied?: () => void }) {
@@ -31,7 +32,7 @@ export default function Readership({ paper = null, onApplied }: { paper?: string
       <div className="readership-head">
         <div>
           <h3>How far you read</h3>
-          <p className="muted small">Each time the Kindle connects, Deckle notes how far you got in each edition, from the Kindle's own reading position. A Kobo or PocketBook running KOReader counts too. It stays on this Mac.</p>
+          <p className="muted small">Each time the Kindle connects, Deckle notes how far you got in each edition, from the Kindle's own reading position. A Kobo or PocketBook running KOReader counts too. It stays on {here}.</p>
         </div>
         {view.enabled && r.opened >= 3 && (
           <div className="readership-numbers">

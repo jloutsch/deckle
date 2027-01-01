@@ -37,11 +37,33 @@ export function statusLine(chips: Chip[]): Chip | null {
 }
 
 /** One line for the notice bar when a run ends out of sight (Settings open): what went where. */
-export function runSummary(books: BookState[]): string | null {
+/** How a run went. `ran`: the ids of the books that run took; the others' statuses are older. */
+export function runSummary(all: BookState[], ran?: Set<string>): string | null {
+  const books = ran ? all.filter((b) => ran.has(b.id)) : all;
   const done = books.filter((b) => b.status === "done");
   const failed = books.filter((b) => b.status === "failed").length;
   if (done.length === 0 && failed === 0) return null;
   const exported = done.filter((b) => b.exported).length;
   const parts = [exported > 0 && `${exported} exported`, done.length - exported > 0 && `${done.length - exported} sent`, failed > 0 && `${failed} failed`];
   return `Done: ${parts.filter(Boolean).join(", ")}`;
+}
+
+/** What a run to a target takes. `as(book)` is what the book would be sent as now (the target
+ * and its send options), `null` for an export to a folder, which takes every book. A book done
+ * and sent as that already is left out, so a send after a partial failure no longer sends the
+ * finished books again (#27); one sent elsewhere, or changed since, goes. Once every book was
+ * sent as it is, they all go again. */
+export function toSend<T extends Pick<BookState, "mode" | "status" | "sentAs">>(books: T[], as: (book: T) => string | null): T[] {
+  const sendable = books.filter((b) => b.mode !== "error");
+  const pending = sendable.filter((b) => {
+    const now = as(b);
+    return now === null || b.status !== "done" || b.sentAs !== now;
+  });
+  return pending.length ? pending : sendable;
+}
+
+/** Whether a row's "…" menu opens: during a run, once its book has finished, for its report
+ * (#108). What changes a book stays off in the menu until the run ends. */
+export function menuOpens(book: Pick<BookState, "status">, busy: boolean): boolean {
+  return !busy || book.status === "done" || book.status === "failed";
 }

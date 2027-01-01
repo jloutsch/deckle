@@ -9,6 +9,7 @@ import { OTHER_CHAPTER, addChapter, canRemoveChapter, illustrateProgress, illust
 import { debounce, saveQueue } from "./saveQueue";
 import Icon from "./Icon";
 import type { CookbookBook, CookbookConfig, CookbookIllustrateEvent } from "./types";
+import { here } from "./here";
 
 /** Illustrate all while it runs, as the tab keeps it (so closing the sheet doesn't lose it). */
 export interface IllustrateRun {
@@ -377,7 +378,7 @@ export default function BookSheet({
                 />
               </label>
               <p className="muted small">
-                Stored in Deckle's settings on this Mac and used only for illustrations; empty uses OPENAI_API_KEY from the environment. It goes only to the endpoint above and is never written to cookbook.toml.
+                Stored in Deckle's settings on {here} and used only for illustrations; empty uses OPENAI_API_KEY from the environment. It goes only to the endpoint above and is never written to cookbook.toml.
               </p>
               <div className="paper-actions">
                 <button className="ghost" disabled={running} onClick={illustrateAll}>

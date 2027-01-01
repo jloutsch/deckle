@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useState } from "react";
 import type { DrawerTab } from "./BookDrawer";
-import { beforeChip, doneChips, statusLine, type Chip } from "./bookStatus";
+import { beforeChip, doneChips, menuOpens, statusLine, type Chip } from "./bookStatus";
 import Icon from "./Icon";
 import { PRESETS } from "./presets";
 import type { BookState, PlanRow, Settings, StylePreset } from "./types";
@@ -164,7 +164,7 @@ export default function BookRowView({ book, busy, plan, settings, preset, onPres
         )}
       </div>
       <div className="row-menu">
-        <button className="icon" aria-label="Book options" onClick={() => setMenuOpen((o) => !o)} disabled={busy}>
+        <button className="icon" aria-label="Book options" onClick={() => setMenuOpen((o) => !o)} disabled={!menuOpens(book, busy)}>
           <Icon name="dots" size={18} />
         </button>
         {menuOpen && (
@@ -181,29 +181,29 @@ export default function BookRowView({ book, busy, plan, settings, preset, onPres
                 onChange={(e) => onDirection(e.target.checked)} />
               Reads right to left
             </label>}
-            <button onClick={() => { onOverride(book.id, "ebok"); setMenuOpen(false); }} disabled={effectiveCde === "ebok" || book.mode === "error" || book.mode === "ready"}>
+            <button onClick={() => { onOverride(book.id, "ebok"); setMenuOpen(false); }} disabled={busy || effectiveCde === "ebok" || book.mode === "error" || book.mode === "ready"}>
               Prefer features (EBOK)
             </button>
-            <button onClick={() => { onOverride(book.id, "pdoc"); setMenuOpen(false); }} disabled={effectiveCde === "pdoc" || book.mode === "error" || book.mode === "ready"}>
+            <button onClick={() => { onOverride(book.id, "pdoc"); setMenuOpen(false); }} disabled={busy || effectiveCde === "pdoc" || book.mode === "error" || book.mode === "ready"}>
               Prefer cover (PDOC)
             </button>
             {book.cdeOverride && (
-              <button onClick={() => { onOverride(book.id, null); setMenuOpen(false); }}>Use default</button>
+              <button onClick={() => { onOverride(book.id, null); setMenuOpen(false); }} disabled={busy}>Use default</button>
             )}
             {onOpen && (
-              <button onClick={() => { onOpen(book.id, "details"); setMenuOpen(false); }}>
+              <button onClick={() => { onOpen(book.id, "details"); setMenuOpen(false); }} disabled={busy}>
                 Edit details…
               </button>
             )}
             {onEditSend && (
-              <button onClick={() => { onEditSend(book.id); setMenuOpen(false); }} disabled={book.mode === "error" || book.mode === "ready"}>
+              <button onClick={() => { onEditSend(book.id); setMenuOpen(false); }} disabled={busy || book.mode === "error" || book.mode === "ready"}>
                 Change title &amp; author for this send…
               </button>
             )}
             <button onClick={() => { onToggleReport(book.id); setMenuOpen(false); }}>
               {book.showReport ? "Hide report" : "Show report"}
             </button>
-            <button className="danger" onClick={() => { onRemove(book.id); setMenuOpen(false); }}>
+            <button className="danger" onClick={() => { onRemove(book.id); setMenuOpen(false); }} disabled={busy}>
               Remove
             </button>
           </div>

@@ -2,7 +2,7 @@
 // The Kindle tab (Books and Kindle design §7, Kindle tab redesign §2–3), in tabs: the Shelf (what's
 // worth a look, what you're reading, then every book as covers), Upgrades, Highlights, Words, and
 // This Kindle (space, make room, back up and restore).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import Highlights from "./Highlights";
 import Icon from "./Icon";
@@ -13,6 +13,7 @@ import Unplugged from "./Unplugged";
 import { KINDLE_ROOMS, SHELF_FROMS, SHELF_SHOWS, SHELF_SORTS, canBeBetter, continueReading, coverLine, progressLine, shelfBooks, showCounts, tabCounts, titleOf, updatable, worthALook } from "./kindleRooms";
 import type { KindleRoom, ShelfFrom, ShelfShow, ShelfSort } from "./kindleRooms";
 import ThisKindle from "./ThisKindle";
+import { newest } from "./newest";
 import Upgrades from "./Upgrades";
 import WordsAnki from "./WordsAnki";
 import type { BookEdit, DeviceBookRow, EditSource, DeviceRow, DeviceShelf, RunTarget, UpgradeClass, UpgradeOf } from "./types";
@@ -97,20 +98,29 @@ export default function KindleView({ target, targetKey, device, busy, onResend, 
   const [upgradesOpened, setUpgradesOpened] = useState(false);
   const [upgradesCount, setUpgradesCount] = useState<number | null>(null);
 
+  // A slow Kindle's shelf that arrives after another Kindle was chosen is dropped, or Remove
+  // would send its file names to the one now shown (#27).
+  const reads = useRef(newest()).current;
   const load = useCallback(async () => {
+    const current = reads();
     if (!target) {
+      // The read this replaces is dropped, so it won't clear "Reading…" itself.
       setShelf(null);
+      setLoading(false);
+      setError(null);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      setShelf(await api.deviceBooks(target));
+      const read = await api.deviceBooks(target);
+      if (!current()) return;
+      setShelf(read);
       setReadAt(new Date());
     } catch (e) {
-      setError(String(e));
+      if (current()) setError(String(e));
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey]);

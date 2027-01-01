@@ -3,6 +3,7 @@ import type { SettingsPage } from "../settingsIndex";
 import type { Settings } from "../types";
 import { Switch } from "./Row";
 import { aiChoice, providerName } from "../aiView";
+import { here } from "../here";
 
 interface Props {
   settings: Settings;
@@ -26,7 +27,7 @@ export default function Online({ settings, set, onPage }: Props) {
       title: "AI model for X-Ray",
       sends: "text from the book",
       to: local ? `${provider}, so nowhere online` : provider,
-      why: local ? "Better character lists, written on this Mac." : "Better character lists. Turning it on picks Anthropic; choose a service or this Mac under AI.",
+      why: local ? `Better character lists, written on ${here}.` : `Better character lists. Turning it on picks Anthropic; choose a service or ${here} under AI.`,
       on: ai,
       toggle: (on) => set("llm_provider", on ? "anthropic" : "off"),
       page: "ai",
@@ -65,7 +66,7 @@ export default function Online({ settings, set, onPage }: Props) {
   ];
   return (
     <div className="set-stack">
-      <p className="overview-lead">Deckle works on this Mac. These are the only times it goes online, what it sends, and where. Everything optional is off until you turn it on.</p>
+      <p className="overview-lead">Deckle works on {here}. These are the only times it goes online, what it sends, and where. Everything optional is off until you turn it on.</p>
       <section className="set-card online-rows" aria-label="You choose">
         <div className="online-head">You choose</div>
         {rows.map((r) => (
