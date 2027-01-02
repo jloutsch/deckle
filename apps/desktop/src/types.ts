@@ -710,6 +710,12 @@ export interface RunResult {
   log: string;
 }
 
+/** `daily-finished`: a run's result, and which run it was (Send now or Preview, and its paper). */
+export interface DailyFinished extends RunResult {
+  send: boolean;
+  paper: string;
+}
+
 export interface ScheduleStatus {
   at: string | null;
   watch: boolean;

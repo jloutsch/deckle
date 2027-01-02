@@ -2,15 +2,15 @@
 // The Daily's Preview and Send now run, kept above the Daily tab (#25): the tab unmounts when
 // another is chosen, and a run it started, with its result, must still be there when it comes
 // back. App listens for `daily-finished` once; the tab reads this store.
-import type { RunResult } from "./types";
+import type { DailyFinished, RunResult } from "./types";
 
 export type RunKind = "preview" | "send";
 
-/** The run in progress, or the last one's result. `paper` is the slug it was for. */
+/** The run this window started, or the last run's result. `paper` is the slug it was for. */
 export interface DailyRun {
   running: RunKind | null;
   paper: string | null;
-  result: { r: RunResult; send: boolean; paper: string | null } | null;
+  result: { r: RunResult; send: boolean; paper: string } | null;
 }
 
 export const IDLE: DailyRun = { running: null, paper: null, result: null };
@@ -20,11 +20,14 @@ export interface DailyRuns {
   subscribe: (f: () => void) => () => void;
   /** Marks a run started and clears the last result; false when one is running already. */
   start: (kind: RunKind, paper: string) => boolean;
-  /** `daily-finished`: the result, as a send or a preview by what was started. A result with no
-   * run started here (another window's, say) is shown as a preview on every paper. */
-  finish: (r: RunResult) => void;
+  /** `daily-finished`: the result, as the backend says the run was (a send or a preview, and its
+   * paper), so a run another window started shows as what it was too. */
+  finish: (r: DailyFinished) => void;
   /** The run never started (the backend refused it). */
   fail: () => void;
+  /** The tab was left: a result already shown goes, as it did before (#25). A run still going
+   * stays, and so does a result that comes in after. */
+  left: () => void;
 }
 
 export function createDailyRuns(): DailyRuns {
@@ -47,12 +50,15 @@ export function createDailyRuns(): DailyRuns {
       set({ running: kind, paper, result: null });
       return true;
     },
-    finish: (r) => set({ running: null, paper: null, result: { r, send: state.running === "send", paper: state.paper } }),
+    finish: (r) => set({ running: null, paper: null, result: { r, send: r.send, paper: r.paper } }),
     fail: () => set({ ...state, running: null, paper: null }),
+    left: () => {
+      if (!state.running && state.result) set({ ...state, result: null });
+    },
   };
 }
 
 /** Whether `run`'s result belongs on paper `paper`'s tab. */
-export const resultFor = (run: DailyRun, paper: string) => (run.result && (run.result.paper === null || run.result.paper === paper) ? run.result : null);
+export const resultFor = (run: DailyRun, paper: string) => (run.result?.paper === paper ? run.result : null);
 
 export const dailyRuns = createDailyRuns();

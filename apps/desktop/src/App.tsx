@@ -630,6 +630,10 @@ function Deckle() {
   const clearDone = () => setBooks((p) => p.filter((b) => b.status !== "done"));
 
   const doneCount = books.filter((b) => b.status === "done").length;
+  // Leaving the Daily tab clears a result already shown there; a run still going stays (#25).
+  useEffect(() => {
+    if (tab !== "daily") dailyRuns.left();
+  }, [tab]);
   pasteReady.current = tab === "books" && settingsPage === null && !busy;
   cookbookPasteReady.current = tab === "cookbook" && settingsPage === null;
   settingsOpen.current = settingsPage !== null;

@@ -4,8 +4,9 @@
 
 - **Leaving the Daily tab during a run keeps it.** Choosing another tab while **Send now** or
   **Preview** ran turned the buttons back on and lost the result, or showed a send as a
-  preview. The run and its result now stay until you come back. A second click while one runs
-  is refused ("The paper is already being made"), where it built the edition and sent it again.
+  preview. The run and its result now stay until you come back. A second run while one is going,
+  from another window say, is refused ("The paper is already being made"), where it built the
+  edition and sent it again.
 - **Settings → Online & privacy lists every time Deckle goes online.** The page said it did,
   but left out the Daily's sources and email delivery, the AI model's use for the Daily and
   puzzle books, the local model's download, the Kitchen Book's recipe pages and engravings,

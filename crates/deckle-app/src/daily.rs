@@ -300,6 +300,18 @@ pub struct RunResult {
     pub log: String,
 }
 
+/// `daily-finished`: the run's result, and which run it was, so every window (or browser)
+/// shows it as what it was, on its paper's tab (#25).
+#[derive(Clone, Debug, Serialize)]
+struct Finished {
+    #[serde(flatten)]
+    result: RunResult,
+    /// Send now, not Preview.
+    send: bool,
+    /// The paper's slug; `main` for the main paper.
+    paper: String,
+}
+
 /// The arguments for the app's own binary acting as the CLI, for paper `paper` (`None`: main).
 pub fn run_args(send: bool, preview_dir: &Path, paper: Option<&str>) -> Vec<String> {
     let mut a = vec!["digest".to_owned(), "--json".to_owned()];
@@ -725,10 +737,15 @@ fn daily_run_in(
         };
         // Free before saying so, so a run started on hearing it isn't refused.
         drop(running);
-        // Strings, a bool and the CLI's own JSON: serialising it can't fail.
+        let finished = Finished {
+            result,
+            send,
+            paper: paper.unwrap_or_else(|| "main".to_owned()),
+        };
+        // Strings, bools and the CLI's own JSON: serialising it can't fail.
         events.emit(
             "daily-finished",
-            serde_json::to_value(result).unwrap_or(serde_json::Value::Null),
+            serde_json::to_value(finished).unwrap_or(serde_json::Value::Null),
         );
     });
     Ok(())
@@ -1280,6 +1297,9 @@ mod tests {
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["report"]["title"], "The Morning Deckle");
         assert_eq!(result["log"], "inbox: saved 1");
+        // Which run it was, for a window that didn't start it.
+        assert_eq!(result["send"], false, "{result}");
+        assert_eq!(result["paper"], "main", "{result}");
     }
 
     /// A second Preview or Send now while one runs is refused, not built and sent again; once

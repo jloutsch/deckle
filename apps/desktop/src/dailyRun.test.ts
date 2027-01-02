@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { createDailyRuns, resultFor } from "./dailyRun";
-import type { RunResult } from "./types";
+import type { DailyFinished } from "./types";
 
-const done: RunResult = { ok: true, report: { title: "The Morning Deckle" }, log: "" } as RunResult;
+const finished = (send: boolean, paper = "main"): DailyFinished => ({ ok: true, report: { title: "The Morning Deckle" }, log: "", send, paper });
 
 describe("the Daily's run (#25)", () => {
   it("refuses a second run while one is going", () => {
@@ -20,12 +20,22 @@ describe("the Daily's run (#25)", () => {
     runs.start("send", "main");
     // The tab closes mid-run: its subscription goes, the run does not.
     unsubscribe();
+    runs.left();
     expect(runs.get().running).toBe("send");
-    runs.finish(done);
+    const r = finished(true);
+    runs.finish(r);
     // The tab opens again and finds the result.
     expect(runs.get().running).toBeNull();
-    expect(runs.get().result).toEqual({ r: done, send: true, paper: "main" });
+    expect(runs.get().result).toEqual({ r, send: true, paper: "main" });
     expect(runs.start("preview", "main")).toBe(true);
+  });
+
+  it("clears a result once the tab it showed on is left", () => {
+    const runs = createDailyRuns();
+    runs.start("preview", "main");
+    runs.finish(finished(false));
+    runs.left();
+    expect(runs.get().result).toBeNull();
   });
 
   it("tells its subscribers, and starting again clears the last result", () => {
@@ -33,7 +43,7 @@ describe("the Daily's run (#25)", () => {
     let told = 0;
     runs.subscribe(() => told++);
     runs.start("preview", "main");
-    runs.finish(done);
+    runs.finish(finished(false));
     expect(told).toBe(2);
     runs.start("preview", "main");
     expect(runs.get().result).toBeNull();
@@ -50,14 +60,17 @@ describe("the Daily's run (#25)", () => {
   it("shows a result on the paper it was for", () => {
     const runs = createDailyRuns();
     runs.start("preview", "weekend");
-    runs.finish(done);
-    expect(resultFor(runs.get(), "weekend")?.r).toBe(done);
+    const r = finished(false, "weekend");
+    runs.finish(r);
+    expect(resultFor(runs.get(), "weekend")?.r).toBe(r);
     expect(resultFor(runs.get(), "main")).toBeNull();
   });
 
-  it("shows a result it didn't start as a preview, on any paper", () => {
+  it("shows a run another window started as what the backend says it was", () => {
     const runs = createDailyRuns();
-    runs.finish(done);
-    expect(resultFor(runs.get(), "main")).toEqual({ r: done, send: false, paper: null });
+    const r = finished(true, "weekend");
+    runs.finish(r);
+    expect(resultFor(runs.get(), "weekend")).toEqual({ r, send: true, paper: "weekend" });
+    expect(resultFor(runs.get(), "main")).toBeNull();
   });
 });
