@@ -23,6 +23,7 @@ import { newest } from "./newest";
 import CookbookView from "./CookbookView";
 import type { Incoming } from "./CookbookAdd";
 import DailyView from "./DailyView";
+import { dailyRuns } from "./dailyRun";
 import PuzzlesView from "./PuzzlesView";
 import Welcome from "./Welcome";
 import ConverterOffer from "./ConverterOffer";
@@ -407,6 +408,8 @@ function Deckle() {
         ),
       );
     });
+    // The Daily's run ends here, not in its tab, which may be closed by then (#25).
+    const unlistenDaily = api.onDailyFinished(dailyRuns.finish);
     const unlistenFinished = api.onRunFinished(() => {
       setBusy(false);
       // Settings hide the rows and the footer: say how the run went.
@@ -464,6 +467,7 @@ function Deckle() {
       unlistenDrop.then((f) => f());
       unlistenProgress.then((f) => f());
       unlistenFinished.then((f) => f());
+      unlistenDaily.then((f) => f());
     };
   }, [addPaths, addArticles, refreshDevices]);
 

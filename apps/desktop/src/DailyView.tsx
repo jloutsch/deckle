@@ -11,7 +11,7 @@ import { useCapabilities } from "./capabilities";
 import type { SettingsPage } from "./settingsIndex";
 import Unavailable from "./web/Unavailable";
 import { SMTP_ENV, passwordReason } from "./web/gates";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { setupSavedExport, setupWithRefresh } from "./pressView";
 import { debounce, saveQueue } from "./saveQueue";
 import PressRoom from "./PressRoom";
@@ -22,6 +22,7 @@ import SectionsTab from "./SectionsTab";
 import type { Change } from "./SectionsTab";
 import { platform } from "./platform";
 import { api } from "./api";
+import { dailyRuns, resultFor } from "./dailyRun";
 import BookmarkletInstall from "./BookmarkletInstall";
 import { ROOMS, goesLine, stopLine, toggleDay } from "./dailyRooms";
 import PaperSheet from "./PaperSheet";
@@ -92,9 +93,9 @@ export default function DailyView({
   const [planStale, setPlanStale] = useState(false);
   const failed = useRef<string | null>(null);
   const [preview, setPreview] = useState<EditionPreview | null>(null);
-  const [running, setRunning] = useState<null | "preview" | "send">(null);
-  const runningRef = useRef<null | "preview" | "send">(null);
-  const [result, setResult] = useState<{ r: RunResult; send: boolean } | null>(null);
+  // Kept above the tab (#25), so leaving it during a run loses neither the run nor its result.
+  const dailyRun = useSyncExternalStore(dailyRuns.subscribe, dailyRuns.get);
+  const running = dailyRun.running;
   const [reading, setReading] = useState<ReadingEntry[]>([]);
   const [saveUrl, setSaveUrl] = useState("");
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
@@ -187,17 +188,15 @@ export default function DailyView({
   const refreshSideRef = useRef(refreshSide);
   refreshSideRef.current = refreshSide;
 
+  // A run finishing (App hears it, even with the tab closed) refreshes what it changed.
+  // A result already there when the tab opens is left to the tab's own first load.
+  const finished = dailyRun.result;
+  const seen = useRef(finished);
   useEffect(() => {
-    const un = api.onDailyFinished((r) => {
-      setResult({ r, send: runningRef.current === "send" });
-      runningRef.current = null;
-      setRunning(null);
-      refreshSideRef.current();
-    });
-    return () => {
-      un.then((f) => f());
-    };
-  }, []);
+    if (!finished || finished === seen.current) return;
+    seen.current = finished;
+    refreshSideRef.current();
+  }, [finished]);
 
   // Everything below follows the selected paper.
   useEffect(() => {
@@ -205,7 +204,6 @@ export default function DailyView({
     loadPapers();
     refreshSide();
     refreshNext();
-    setResult(null);
     const onFocus = () => refreshNext();
     window.addEventListener("focus", onFocus);
     const tick = setInterval(() => {
@@ -388,12 +386,9 @@ export default function DailyView({
 
   const run = async (send: boolean, slug = paper) => {
     if (running || editing || !(await saveNow())) return;
-    setResult(null);
-    runningRef.current = send ? "send" : "preview";
-    setRunning(runningRef.current);
+    if (!dailyRuns.start(send ? "send" : "preview", slug)) return;
     api.dailyRun(send, slug === "main" ? null : slug, send ? null : next?.date ?? null).catch((e) => {
-      runningRef.current = null;
-      setRunning(null);
+      dailyRuns.fail();
       onNotice(String(e));
     });
   };
@@ -463,6 +458,9 @@ export default function DailyView({
       </div>
     );
   }
+
+  // A run's result shows on the paper it was for.
+  const result = resultFor(dailyRun, paper);
 
   const switcher = papers && (
     <PaperSwitcher view={papers} selected={paper} onSelect={choosePaper} onSettings={() => setSheetOpen(true)} onCreate={createPaper} />

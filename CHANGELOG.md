@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Leaving the Daily tab during a run keeps it.** Choosing another tab while **Send now** or
+  **Preview** ran turned the buttons back on and lost the result, or showed a send as a
+  preview. The run and its result now stay until you come back. A second click while one runs
+  is refused ("The paper is already being made"), where it built the edition and sent it again.
 - **Settings → Online & privacy lists every time Deckle goes online.** The page said it did,
   but left out the Daily's sources and email delivery, the AI model's use for the Daily and
   puzzle books, the local model's download, the Kitchen Book's recipe pages and engravings,
@@ -9,9 +13,10 @@
   Daily's says where your location, searches and a subscribed paper's password go. The README's
   table gains the last two.
 - **The docs name the Daily tab as it is.** Paths such as "The paper → Topics" now point to
-  the room or panel that has the setting (**Sections → Your feeds**, **Paper settings… → AI
-  editor**, …), and the README, the Cookbook page and the export folders say **Skip the next
-  paper**, **Copy** and **+ Add a folder**, as the app does. A reMarkable's note on removing
+  the room or panel that has the setting (**Sections → + Add a section → A news topic**,
+  **Paper settings… → AI editor**, …), and the README, the Cookbook page and the export folders
+  say **Skip the next paper**, **Open the install page** or **Copy Save recipe** (**Copy** in the
+  web app) and **+ Add a folder**, as the app does. A reMarkable's note on removing
   documents points to `transport = "ssh"` in `digest.toml`, and its Delivery card no longer says
   Deckle can't delete from it when it's set up over SSH.
 - **A release can't go out unsigned.** Its notes say the Mac build is signed and notarized and
