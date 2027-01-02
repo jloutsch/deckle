@@ -249,10 +249,15 @@ impl Sizes {
         self.main_px.filter(|&p| p != 0.0).unwrap_or(16.0)
     }
 
-    /// `_rem` (:7195): a CSS px size against the main text size.
+    /// `_rem` (:7195): a CSS px size against the main text size, never 0 for a size above
+    /// 0: a 32px heading in a 1e6px book rounded to 0 and was divided by (kfxgen b4a3c25,
+    /// #870). 0.0001 is the smallest size 4 places write.
     pub(crate) fn rem(&self, px: Option<f64>) -> f64 {
         match (px, self.main_px) {
-            (Some(px), Some(main)) if px != 0.0 && main != 0.0 => py::round(px / main, 4),
+            (Some(px), Some(main)) if px != 0.0 && main != 0.0 => match py::round(px / main, 4) {
+                0.0 => 0.0001,
+                r => r,
+            },
             _ => 1.0,
         }
     }

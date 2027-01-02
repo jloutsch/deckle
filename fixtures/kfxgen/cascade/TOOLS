@@ -2,4 +2,4 @@ calibre: ebook-convert (calibre 9.21.0)
 kfxgen venv python: 3.13.18
 kfxgen venv lxml: 6.2.1
 TZ: UTC
-month of the run: 2026-12
+month of the run: 2027-01

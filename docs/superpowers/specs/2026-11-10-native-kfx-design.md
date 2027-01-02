@@ -62,7 +62,8 @@ Deckle binary with no Python, no Calibre and no Previewer.
 
 - License GPL-3.0-or-later, SPDX header on every new source file. The port is a derivative of
   kfxgen; `About.tsx:122` already credits kfxgen.
-- **Pinned upstream:** kfxgen 5.26.0, commit `973a52e` (5.26.0 plus #868 and #873; `77a0698`
+- **Pinned upstream:** kfxgen 5.26.0, commit `b4a3c25` (5.26.0 plus #868, #873, #874 and #875;
+  `973a52e`, 5.26.0 plus #868 and #873, until 2027-01-02; `77a0698`
   and `8402740`, 5.26.0 with and without #868, until 2026-12-30; `d43b54f`, 5.24.0 plus #753 to
   #799, until 2026-12-29; `ad38ec8`, 5.24.0 plus #753 to #778, until 2026-11-18). Recorded in
   `crates/deckle-kfxgen/src/lib.rs`, `tools/ref/kfxgen_models.sh` (`KFXGEN_REF`) and
@@ -213,14 +214,15 @@ math or for a `data:` picture is converted again with `unsupported_as_text` on: 
 `alttext` or text (its annotations, such as TeX, left out), the picture as its alt text, each
 with one warning for the book. `native` still refuses them. `auto` is now the default for a new
 install; a settings file from a release before the setting reads as `previewer`. Still refused: SVG pictures, `data:` pictures in SVG or CSS backgrounds,
-WOFF2 fonts, tables holding `epub:switch`, list numbers too large.
+WOFF2 fonts, tables holding `epub:switch` (list numbers too large, until kfxgen ce87d72 read
+those past 1e9 as none).
 
 ## Keeping up with kfxgen
 
 kfxgen is still changing (5.24.0 shipped on 2026-11-11, with #753 to #778 after it). The port
-targets `973a52e` (5.26.0 plus #868 and #873). A sync is its own task: run `KFXGEN_REF=<new> tools/ref/kfxgen_models.sh` (it
+targets `b4a3c25` (5.26.0 plus #868, #873, #874 and #875). A sync is its own task: run `KFXGEN_REF=<new> tools/ref/kfxgen_models.sh` (it
 exports that commit and injects Deckle's dump hook; kfxgen itself is only read), list
-`git log 973a52e..<new>` in kfxgen for files under `plugin/kfxgen/`, port each change, and set
+`git log b4a3c25..<new>` in kfxgen for files under `plugin/kfxgen/`, port each change, and set
 the new commit in the script, the fixtures README and `crates/deckle-kfxgen/src/lib.rs`. The
 model JSON carries a `schema` number; a kfxgen change to the model bumps it.
 
