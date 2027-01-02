@@ -202,7 +202,6 @@ go to Previewer; with the built-in converter chosen on its own they are refused 
 - pictures in table cells and list items (jloutsch/deckle#100), and CSS `clear` on a picture
   in vertical text;
 - some table styles and structures (jloutsch/deckle#107), and tables holding an `<epub:switch>`;
-- list numbers too large to write (2^63 or more);
 - a book past one of the EPUB to KFX [size limits](#size-limits), or one that takes longer
   than 300 seconds to convert (up to twice that when it converts the book again with math or
   `data:` pictures as text). A book at any one limit is converted in under 1 GiB of working

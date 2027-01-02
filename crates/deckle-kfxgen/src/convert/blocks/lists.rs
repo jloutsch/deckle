@@ -9,11 +9,12 @@
 //! blocks (`box.list`, or `box.plain` for a list with no markers); every other list keeps
 //! each item's marker typed into its text.
 //!
-//! Numbers: Python's int has no bound. `start` and `value` are read exactly within an i128
-//! ([`Int`]); a number past that is [`Int::Big`], which no head of 16 characters can spell
-//! (`_already_numbered` is false for it, as in Python). A number that must be written past
-//! what the port can hold stops the file by name: a marker past an i128, a model value past
-//! an i64 ([`TOO_BIG`]).
+//! Numbers: `start` and `value` past `MAX_NUMBER` (1e9) either way are read as none, as kfxgen
+//! reads them since ce87d72 (#869). An item's number counts on from there in an i128 ([`Int`]);
+//! one past that is [`Int::Big`], which no head of 16 characters can spell (`_already_numbered`
+//! is false for it, as in Python). A number that must be written past what the port can hold
+//! stops the file by name: a marker past an i128, a model value past an i64 ([`TOO_BIG`]).
+//! Neither is reached from a book's numbers any more.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,7 +23,7 @@ use super::walk::{HORIZONTAL, Walker};
 use super::{Block, dict_set, s, unsupported};
 use crate::convert::ItemError;
 use crate::convert::inline::{keyword, text_of};
-use crate::convert::inline_style::{Raised, Span};
+use crate::convert::inline_style::{MAX_NUMBER, Raised, Span};
 use crate::convert::resolver::Resolved;
 use crate::css::TEXT_UNIT;
 use crate::dom::{Dom, NodeId};
@@ -135,10 +136,14 @@ impl Int {
 }
 
 /// `_parse_int(value)`: `int(str(value).strip())`, None where that raises (`str(None)` is
-/// `"None"`).
+/// `"None"`) and past [`MAX_NUMBER`] either way: a 20-digit start was written as an int
+/// kfxlib can't read back (kfxgen ce87d72, #869).
 fn parse_int(value: Option<&str>) -> Option<Int> {
     let v = py::strip(value?);
-    py::py_int_wide(v).map(|r| r.map_or(Int::Big, Int::Exact))
+    match py::py_int_wide(v)? {
+        Ok(n) if n.unsigned_abs() <= MAX_NUMBER as u128 => Some(Int::Exact(n)),
+        _ => None,
+    }
 }
 
 /// An [`Int`] written into the model, which holds an i64.
@@ -1284,9 +1289,15 @@ mod tests {
         assert_eq!(int("1.0"), None);
         assert_eq!(int("0x10"), None);
         assert_eq!(int("  -12  "), exact(-12));
-        assert_eq!(int(&"9".repeat(20)), exact(99_999_999_999_999_999_999));
-        assert_eq!(int(&format!("-{}", "9".repeat(40))), Some(Int::Big));
-        assert_eq!(int(&"9".repeat(4300)), Some(Int::Big));
+        // Past `MAX_NUMBER` either way: no number, so kfxlib reads the book back (kfxgen
+        // ce87d72, #869).
+        assert_eq!(int("1000000000"), exact(1_000_000_000));
+        assert_eq!(int("-1000000000"), exact(-1_000_000_000));
+        assert_eq!(int("1000000001"), None);
+        assert_eq!(int("-1000000001"), None);
+        assert_eq!(int(&"9".repeat(20)), None);
+        assert_eq!(int(&format!("-{}", "9".repeat(40))), None);
+        assert_eq!(int(&"9".repeat(4300)), None);
         // `int()` reads at most 4300 digits.
         assert_eq!(int(&"9".repeat(4301)), None);
         assert_eq!(parse_int(None), None);

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Two kinds of unusual book now convert with the built-in Kindle converter.** A book whose
+  main text is huge (a `1000000px` root size, say), with a heading elsewhere more than 20,000
+  times smaller, was refused with "a heading's font size: not 0": the heading's size rounded
+  to 0. A size above 0 is now never written under 0.0001 of the main size, as in kfxgen
+  b4a3c25 (#870). A
+  list with a `start` or `value` past a billion (a 20-digit `<ol start>`) was refused as "list
+  numbers too large"; the list is now numbered as if that number weren't there, as kfxgen
+  numbers it since ce87d72 (#869). The built-in converter now follows kfxgen `b4a3c25`.
 - **Leaving the Daily tab during a run keeps it.** Choosing another tab while **Send now** or
   **Preview** ran turned the buttons back on and lost the result, or showed a send as a
   preview. The run and its result now stay until you come back. A second run while one is going,

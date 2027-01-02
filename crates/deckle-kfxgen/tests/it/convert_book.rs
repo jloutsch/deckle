@@ -503,6 +503,43 @@ fn a_span_margin_of_42_digits_is_no_margin() {
     }
 }
 
+/// QA's book on kfxgen #870: a 1e6px root on the first page only, so the second page's
+/// 32px `<h1>` is 0.00003 of the 1e6px main size, which rounded to 0 at 4 places and was
+/// divided by. Since kfxgen b4a3c25 a size above 0 is never written under 0.0001.
+#[test]
+fn a_small_heading_in_a_huge_main_size_is_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let prose = "words that run on for a while so the paragraph has some length.";
+    let one = format!(
+        "<head><title>p</title><style>html {{ font-size: 1000000px }} \
+         p.d {{ font-size: 2rem; margin-left: 3rem }}</style></head>\
+         <body><h1>One</h1><p class=\"d\">N1 {prose}</p><p>N1b {prose}</p>\
+         <p>N1c {prose}</p></body>"
+    );
+    let two = format!("<h1>Two</h1><p>N2 after {prose}</p>");
+    book_of_pages(
+        &path,
+        &[("c1.xhtml", &one), ("c2.xhtml", &two)],
+        &[("One", "c1.xhtml"), ("Two", "c2.xhtml")],
+    );
+    let got = convert(&path, &ConvertOptions::default()).unwrap();
+    let kfx = generate(&got.model).unwrap();
+    let sizes: Vec<(i64, i32)> = kfx
+        .fragments
+        .iter()
+        .filter(|f| f.ftype.as_str() == "$157")
+        .filter_map(
+            |f| match f.value.as_struct()?.get("$16")?.as_struct()?.get("$307")? {
+                deckle_kfx::ion::Value::Decimal(d) => Some((d.coefficient as i64, d.exponent)),
+                _ => None,
+            },
+        )
+        .collect();
+    assert!(sizes.contains(&(1, -4)), "{sizes:?}");
+    assert!(sizes.iter().all(|&(c, _)| c != 0), "{sizes:?}");
+}
+
 /// [`book_of_pages`] with `meta` in the OPF's metadata and, if given, a PNG `cover.png` that
 /// the metadata names as the cover. A page's content starting `<body` is its whole `<body>`;
 /// one starting `<head` is its head and body.

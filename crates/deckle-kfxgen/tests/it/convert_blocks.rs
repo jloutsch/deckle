@@ -1223,46 +1223,48 @@ fn nested_lists_of_textless_items_are_refused_after_bounded_work() {
     assert!(took < COST_LIMIT, "{took:?}");
 }
 
-/// A list number the model cannot hold stops the file by name; one only read (a typed
-/// marker its item spells out already) does not.
+/// A list number past `MAX_NUMBER` either way is read as no number, as kfxgen reads it since
+/// ce87d72 (#869): a 20-digit start was written as an int kfxlib can't read back.
 #[test]
-fn list_numbers_past_what_the_port_holds() {
-    let refused = |body: &str| match extract(&page(body, "")) {
-        Err(ItemError::Error(Error::Unsupported { feature, .. })) => {
-            assert_eq!(feature, "list numbers too large", "{body}")
-        }
-        other => panic!("{body}: {:?}", other.map(|b| b.blocks.len())),
-    };
+fn list_numbers_past_the_cap_count_as_absent() {
+    let blocks = |body: &str| format!("{:?}", extract(&page(body, "")).unwrap().blocks);
     let big = "9".repeat(20);
     let huge = "9".repeat(40);
-    // A native list writes its start and each item's value and number.
-    refused(&format!("<ol start=\"{big}\"><li>x</li></ol>"));
-    refused(&format!("<ul start=\"{big}\"><li>x</li></ul>"));
-    refused(&format!("<ol><li value=\"-{big}\">x</li></ol>"));
-    // A typed marker is written in full within an i128, and refused past one.
-    let got = extract(&page(
-        &format!("<ol reversed=\"\" start=\"{big}\"><li>x</li></ol>"),
-        "",
-    ))
-    .unwrap();
-    assert_eq!(
-        got.blocks[0].get("text"),
-        Some(&PyValue::Str(format!("{big}. x")))
-    );
-    refused(&format!(
-        "<ol reversed=\"\" start=\"{huge}\"><li>x</li></ol>"
-    ));
-    // Spelt out by hand already, past an i64, in letters: no marker, nothing to write.
-    let body = "<ol type=\"a\" reversed=\"\" start=\"1744349715977154962390\">\
-                <li>zzzzzzzzzzzzzzz. x</li></ol>";
-    let got = extract(&page(body, "")).unwrap();
-    assert_eq!(
-        got.blocks[0].get("text"),
-        Some(&PyValue::Str("zzzzzzzzzzzzzzz. x".into()))
-    );
-    // A marker no text takes (a picture alone) is never written.
-    let body = format!("<ol reversed=\"\" start=\"{huge}\"><li><img src=\"a.png\"/></li></ol>");
-    assert_eq!(extract(&page(&body, "")).unwrap().blocks.len(), 1);
+    let over = "1000000001";
+    for (with, without) in [
+        (
+            format!("<ol start=\"{big}\"><li>x</li></ol>"),
+            "<ol><li>x</li></ol>",
+        ),
+        (
+            format!("<ol start=\"-{over}\"><li>x</li></ol>"),
+            "<ol><li>x</li></ol>",
+        ),
+        (
+            format!("<ul start=\"{big}\"><li>x</li></ul>"),
+            "<ul><li>x</li></ul>",
+        ),
+        (
+            format!("<ol><li>a</li><li value=\"-{big}\">b</li><li>c</li></ol>"),
+            "<ol><li>a</li><li>b</li><li>c</li></ol>",
+        ),
+        (
+            format!("<ol reversed=\"\" start=\"{huge}\"><li>x</li></ol>"),
+            "<ol reversed=\"\"><li>x</li></ol>",
+        ),
+        (
+            "<ol type=\"a\" reversed=\"\" start=\"1744349715977154962390\">\
+             <li>zzzzzzzzzzzzzzz. x</li></ol>"
+                .to_owned(),
+            "<ol type=\"a\" reversed=\"\"><li>zzzzzzzzzzzzzzz. x</li></ol>",
+        ),
+    ] {
+        assert_eq!(blocks(&with), blocks(without), "{with}");
+    }
+    // At the cap the number is kept.
+    let at = blocks("<ol start=\"1000000000\"><li>x</li></ol>");
+    assert_ne!(at, blocks("<ol><li>x</li></ol>"));
+    assert!(at.contains("1000000000"), "{at}");
 }
 
 /// Typed markers, on lists Previewer was not probed on: what the pinned `_list_marker`,

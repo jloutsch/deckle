@@ -25,8 +25,8 @@
 # goes into, or nothing is replaced.
 #
 # Needs a kfxgen repo (KFXGEN, default ../kfxgen-public; only read) with its .venv, and calibre.
-# KFXGEN_REF is the kfxgen commit to take (default 973a52e, v5.26.0 plus #868 and #873, the one the port follows);
-# it must be 973a52e or later, since the port follows that commit. It is exported with git
+# KFXGEN_REF is the kfxgen commit to take (default b4a3c25, v5.26.0 plus #868, #873, #874 and #875, the one the
+# port follows); it must be b4a3c25 or later, since the port follows that commit. It is exported with git
 # archive, and the dump hook (tools/ref/kfxgen_hook) is put into the export.
 # Nothing is written in the kfxgen repo. Calibre runs with its own config folder holding only
 # that export, so your installed plugins (and the Previewer-based "KFX Output") are neither
@@ -42,7 +42,7 @@ ONLY="${KFXGEN_ONLY:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 KFXGEN="$(cd "${KFXGEN:-$ROOT/../kfxgen-public}" && pwd)"
 # The commit the port follows, and the oldest the script takes.
-KFXGEN_MIN=973a52e333f213b52226864ec53b0a03155a56b6
+KFXGEN_MIN=b4a3c25bcb98fc8c535add1837d6dc85544799de
 KFXGEN_REF="${KFXGEN_REF:-$KFXGEN_MIN}"
 PY="${KFXGEN_PYTHON:-$KFXGEN/.venv/bin/python}"
 EBOOK_CONVERT="${EBOOK_CONVERT:-ebook-convert}"

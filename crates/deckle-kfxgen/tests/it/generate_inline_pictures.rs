@@ -63,14 +63,15 @@ fn a_size_past_a_float_is_a_model_error() {
 }
 
 /// A size or shift in other digits is read as `float()` reads it: kfxgen 58b06a0 makes the
-/// same bytes for `w=٣em`, `va=٣pt` and `h=٣em` as for their ASCII forms (31,735, 31,729 and
-/// 31,722 bytes, run on this model), and so does the port.
+/// same bytes for `w=٣em`, `va=٣pt` and `h=٣em` as for their ASCII forms (31,932, 31,926 and
+/// 31,919 bytes, run on this model at b4a3c25, whose 0.0001px text is no longer size 0), and
+/// so does the port.
 #[test]
 fn a_size_in_other_digits_is_read_as_python_reads_it() {
     for (other, ascii, kfxgen_len) in [
-        (("w=\u{663}em", ""), ("w=3em", ""), 31_735),
-        (("", "va=\u{663}pt"), ("", "va=3pt"), 31_729),
-        (("h=\u{663}em", ""), ("h=3em", ""), 31_722),
+        (("w=\u{663}em", ""), ("w=3em", ""), 31_932),
+        (("", "va=\u{663}pt"), ("", "va=3pt"), 31_926),
+        (("h=\u{663}em", ""), ("h=3em", ""), 31_919),
     ] {
         let got = picture_kfx(other.0, other.1).unwrap();
         assert_eq!(got.len(), kfxgen_len, "{other:?}");

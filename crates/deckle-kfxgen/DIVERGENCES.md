@@ -1,6 +1,6 @@
 # Where the port differs from kfxgen
 
-Deliberate differences between `deckle-kfxgen` and kfxgen `973a52e`, each with why. Line
+Deliberate differences between `deckle-kfxgen` and kfxgen `b4a3c25`, each with why. Line
 citations are at `4b81651`, an earlier pin, unless a section names another commit.
 
 ## Unicode version of Python's character classes
@@ -998,14 +998,13 @@ differs:
 
 ## Lists
 
-kfxgen's list code (`src/convert/blocks/lists.rs`, at d43b54f):
+kfxgen's list code (`src/convert/blocks/lists.rs`, at b4a3c25):
 
-- Python's int has no bound, so an `<ol start>` or `<li value>` of any length up to 4,300 digits
-  is a number to kfxgen. The port reads it exactly within an i128. A typed marker past that, or
-  a native list's `start`, an item's `value` or its number past an i64 (the model's integers),
-  stops the file (`Error::Unsupported`, "list numbers too large"), where kfxgen writes the
-  number. A number that is only read, never written (an item that spells out its own marker, a
-  marker no text takes), changes nothing.
+- An `<ol start>` or `<li value>` past 1e9 either way is read as no number by both, since
+  kfxgen ce87d72 (#869). An item's number counting on from there is held in an i128; a typed
+  marker past that, or a native list's number past an i64 (the model's integers), would stop
+  the file (`Error::Unsupported`, "list numbers too large"), where kfxgen writes the number.
+  Neither is reached from a book: it would take more than 9 × 10^18 items.
 - To tell whether a list's items type their own markers, kfxgen joins each item's whole text,
   once for each list round the item. The port reads only the first characters it needs, and
   charges each node it reads to the file's style text budget, so lists nested deep whose items
