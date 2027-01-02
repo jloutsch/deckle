@@ -289,7 +289,7 @@ The same command also runs `corpus_cascade`, which reads each book with `book::r
 compares it with its `cascade/` dump as `book::read_book_matches_every_dump` compares the
 fixtures below; it reads the EPUBs from `DECKLE_KFXGEN_CORPUS_EPUBS`, else from the corpus
 folder's parent (`gutenberg/`), and refuses a corpus whose `TOOLS` is not Calibre 9.21.0 in UTC. The corpus in `gutenberg/models`
-was made again under calibre 9.21.0 from kfxgen `973a52e` on 2026-12-30, and all nine books
+was made again under calibre 9.21.0 from kfxgen `b4a3c25` on 2027-01-02, and all nine books
 match: `corpus_is_byte_identical`, `corpus_matches_calibre`, `corpus_matches_kfxgen`,
 `corpus_finishes_like_kfxgen` and `the_corpus_converts_through_epub_to_kfx` pass.
 

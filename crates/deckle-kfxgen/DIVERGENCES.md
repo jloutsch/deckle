@@ -998,7 +998,7 @@ differs:
 
 ## Lists
 
-kfxgen's list code (`src/convert/blocks/lists.rs`, at d43b54f):
+kfxgen's list code (`src/convert/blocks/lists.rs`, at b4a3c25):
 
 - An `<ol start>` or `<li value>` past 1e9 either way is read as no number by both, since
   kfxgen ce87d72 (#869). An item's number counting on from there is held in an i128; a typed
