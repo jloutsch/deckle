@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
 use deckle_digest::Config;
@@ -297,6 +298,18 @@ pub struct RunResult {
     pub report: Option<serde_json::Value>,
     /// The last lines of stderr (inbox notes, errors).
     pub log: String,
+}
+
+/// `daily-finished`: the run's result, and which run it was, so every window (or browser)
+/// shows it as what it was, on its paper's tab (#25).
+#[derive(Clone, Debug, Serialize)]
+struct Finished {
+    #[serde(flatten)]
+    result: RunResult,
+    /// Send now, not Preview.
+    send: bool,
+    /// The paper's slug; `main` for the main paper.
+    paper: String,
 }
 
 /// The arguments for the app's own binary acting as the CLI, for paper `paper` (`None`: main).
@@ -650,9 +663,22 @@ pub fn edition_preview(paper: Option<String>) -> Option<Preview> {
     Some(preview_of(&newest, outbox))
 }
 
+/// Whether a Preview or Send now is running, in this process (#25).
+static DAILY_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Frees [`DAILY_RUNNING`] when the run ends, however its thread ends.
+struct DailyRunning(&'static AtomicBool);
+
+impl Drop for DailyRunning {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Builds (preview) or runs (send) the edition in a child process; emits `daily-finished`
 /// with a [`RunResult`]. `exe` is the app's own binary, which acts as the CLI, and converts as
-/// the settings in `settings_file` say.
+/// the settings in `settings_file` say. Refuses while another is running, which would build
+/// the same edition and send it again (#25).
 pub fn daily_run(
     events: Arc<dyn Events>,
     exe: PathBuf,
@@ -661,6 +687,34 @@ pub fn daily_run(
     paper: Option<String>,
     date: Option<deckle_digest::chrono::NaiveDate>,
 ) -> Result<(), String> {
+    daily_run_in(
+        &DAILY_RUNNING,
+        events,
+        exe,
+        settings_file,
+        send,
+        paper,
+        date,
+    )
+}
+
+/// [`daily_run`], with the flag that says a run is going.
+fn daily_run_in(
+    flag: &'static AtomicBool,
+    events: Arc<dyn Events>,
+    exe: PathBuf,
+    settings_file: PathBuf,
+    send: bool,
+    paper: Option<String>,
+    date: Option<deckle_digest::chrono::NaiveDate>,
+) -> Result<(), String> {
+    if flag
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("The paper is already being made; wait for it to finish.".into());
+    }
+    let running = DailyRunning(flag);
     let preview = digest_cache().join("preview");
     std::fs::create_dir_all(&preview).map_err(|e| e.to_string())?;
     let mut args = run_args(send, &preview, paper.as_deref());
@@ -681,10 +735,17 @@ pub fn daily_run(
                 log: format!("couldn't start {}: {e}", exe.display()),
             },
         };
-        // Strings, a bool and the CLI's own JSON: serialising it can't fail.
+        // Free before saying so, so a run started on hearing it isn't refused.
+        drop(running);
+        let finished = Finished {
+            result,
+            send,
+            paper: paper.unwrap_or_else(|| deckle_digest::papers::MAIN.to_owned()),
+        };
+        // Strings, bools and the CLI's own JSON: serialising it can't fail.
         events.emit(
             "daily-finished",
-            serde_json::to_value(result).unwrap_or(serde_json::Value::Null),
+            serde_json::to_value(finished).unwrap_or(serde_json::Value::Null),
         );
     });
     Ok(())
@@ -1236,6 +1297,56 @@ mod tests {
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["report"]["title"], "The Morning Deckle");
         assert_eq!(result["log"], "inbox: saved 1");
+        // Which run it was, for a window that didn't start it.
+        assert_eq!(result["send"], false, "{result}");
+        assert_eq!(result["paper"], "main", "{result}");
+    }
+
+    /// A second Preview or Send now while one runs is refused, not built and sent again; once
+    /// the first has said it finished, the next starts (#25).
+    #[cfg(unix)]
+    #[test]
+    fn daily_run_refuses_a_second_run_while_one_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        static FLAG: AtomicBool = AtomicBool::new(false);
+        let dir = tempfile::tempdir().unwrap();
+        let go = dir.path().join("go");
+        let exe = dir.path().join("deckle");
+        // Runs until the test makes `go`.
+        std::fs::write(
+            &exe,
+            format!(
+                "#!/bin/sh\nwhile [ ! -e '{}' ]; do sleep 0.05; done\necho '{{\"title\":\"T\"}}'\n",
+                go.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let settings = dir.path().join("settings.json");
+        let started = |send: bool| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let rec = Arc::new(Recorded {
+                events: Default::default(),
+                done: std::sync::Mutex::new(Some(tx)),
+            });
+            let got = daily_run_in(&FLAG, rec, exe.clone(), settings.clone(), send, None, None);
+            (got, rx)
+        };
+        let (first, finished) = started(true);
+        first.unwrap();
+        for send in [true, false] {
+            let (again, _) = started(send);
+            assert!(again.unwrap_err().contains("already"), "send: {send}");
+        }
+        std::fs::write(&go, b"").unwrap();
+        finished
+            .recv_timeout(std::time::Duration::from_secs(180))
+            .expect("daily-finished");
+        let (next, finished) = started(false);
+        next.unwrap();
+        finished
+            .recv_timeout(std::time::Duration::from_secs(180))
+            .expect("daily-finished");
     }
 
     /// The CLI the Daily starts converts as the app's setting says: Preview (`digest build`)
