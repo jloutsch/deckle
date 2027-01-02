@@ -740,7 +740,7 @@ fn daily_run_in(
         let finished = Finished {
             result,
             send,
-            paper: paper.unwrap_or_else(|| "main".to_owned()),
+            paper: paper.unwrap_or_else(|| deckle_digest::papers::MAIN.to_owned()),
         };
         // Strings, bools and the CLI's own JSON: serialising it can't fail.
         events.emit(
